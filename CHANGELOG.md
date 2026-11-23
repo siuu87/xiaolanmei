@@ -8,6 +8,10 @@
 #
 #
 #
+### 2026-11-23（三十九改）心潮源码入库，修复侧车安装缺目录
+
+- **心潮源码入库**：此前 /xinchao/ 被 .gitignore 排除，VPS 上新 clone 的仓库没有心潮目录，sidecars-setup.sh 第 1 步即报「缺 /opt/xiaolanmei/xinchao」而中断。现放行心潮源码（xinchao-dynamic-mind 4.1.1，101 文件 / 1.1M），仅排除运行时 state / .env / node_modules。VPS 重跑 update.sh 拉到源码后，再跑 sidecars-setup.sh 即可装起心潮。
+
 ### 2026-11-23（三十八改）清理初始欢迎语 + 设置入口去重
 
 - **删除初始欢迎语**：聊天空会话不再显示「我是小蓝莓 🫐 可以陪你聊天…或者随便聊聊」引导气泡；新对话为干净空白聊天区（ChatPage.tsx 移除 WELCOME_TEXT / showWelcome 分支）。
