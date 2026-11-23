@@ -134,9 +134,6 @@ function ConnDot() {
   );
 }
 
-const WELCOME_TEXT =
-  '我是小蓝莓 🫐 可以陪你聊天，也能帮你管理待办、经期和日记。\n\n试试：\n· 「添加待办：买牛奶」\n· 「来了」记经期\n· 「记日记：今天……」写进日记本\n· 或者随便聊聊';
-
 function toPayload(m: ChatMessage): ChatPayloadMessage {
   // 只把内存里的 base64 data URL 发给模型（重载后的消息没有 dataUrl，退化纯文本）
   const images = m.images?.map((i) => i.dataUrl).filter((x): x is string => !!x);
@@ -1796,8 +1793,6 @@ export function ChatPage() {
     }
   };
 
-  const showWelcome = !conversation || conversation.messages.length === 0;
-
   return (
     <div className="relative flex h-full flex-col bg-chat-bg text-foreground">
       {/* 「已记进灵感库」的轻提示：portal 到 body、z 高于抽屉，免得被消息层盖住 */}
@@ -2018,25 +2013,6 @@ export function ChatPage() {
           <div className="flex items-center justify-center py-20 text-sm text-chat-meta">
             加载中…
           </div>
-        ) : showWelcome ? (
-          <>
-            {/* 顶部居中时间戳 */}
-            <DateDivider label={`${fmtDateLabel(Date.now())} · ${fmtTime(Date.now())}`} />
-            <MsgRow
-              mine={false}
-              label={<SenderLabel name={ownerName} />}
-              stamp={<InlineStamp ts={Date.now()} />}
-            >
-              <div
-                className="rounded-[22px] bg-chat-ai px-4 py-3 text-[15px] leading-6 text-chat-ai-fg shadow-[0_1px_2px_hsl(var(--shadow-color)/0.05)]"
-                style={
-                  { '--foreground': 'var(--chat-ai-fg)', '--muted-foreground': 'var(--chat-meta)' } as React.CSSProperties
-                }
-              >
-                <Markdown>{WELCOME_TEXT}</Markdown>
-              </div>
-            </MsgRow>
-          </>
         ) : (
           <>
           {path.map((m, i) => {
