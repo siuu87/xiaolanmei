@@ -372,8 +372,7 @@ export function ToolboxCard({ open, onToggle }: { open: boolean; onToggle: () =>
 /* ---------------------------- D. 底部固定栏 ---------------------------- */
 
 export function StickyFooter() {
-  const navigate = useNavigate();
-  const closeDrawer = useShellStore((s) => s.closeDrawer);
+  const openAppearance = useShellStore((s) => s.openAppearance);
 
   return (
     <div className="sticky bottom-0 flex shrink-0 items-center gap-2 border-t border-border bg-surface px-4 py-2.5">
@@ -385,13 +384,19 @@ export function StickyFooter() {
       </div>
       <button
         type="button"
-        onClick={() => {
-          closeDrawer();
-          navigate('/settings');
-        }}
-        className="rounded-full px-2.5 py-1 text-[11px] text-muted-foreground transition hover:bg-surface-2"
+        onClick={openAppearance}
+        aria-label="系统设置"
+        title="外观自定义"
+        data-testid="drawer-settings"
+        className={cn(
+          'flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition',
+          'hover:bg-foreground/10 hover:text-foreground',
+        )}
       >
-        全部设置
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1 2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
       </button>
     </div>
   );
