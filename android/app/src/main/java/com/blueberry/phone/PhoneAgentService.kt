@@ -136,9 +136,10 @@ class PhoneAgentService : Service() {
             put("ok", result["ok"] == true)
             result["data"]?.let { put("data", it) }
             (result["error"] as? String)?.let { put("error", it) }
+            if (Config.token.isNotBlank()) put("token", Config.token)
         }
         val req = Request.Builder()
-            .url(Config.RESULT_URL)
+            .url(Config.resultUrl())
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
         try {
@@ -149,9 +150,11 @@ class PhoneAgentService : Service() {
     }
 
     private fun uploadScreenshot(b64: String): String? {
-        val body = JSONObject().put("image", b64).toString()
+        val body = JSONObject().put("image", b64).apply {
+            if (Config.token.isNotBlank()) put("token", Config.token)
+        }.toString()
         val req = Request.Builder()
-            .url(Config.SCREENSHOT_URL)
+            .url(Config.screenshotUrl())
             .post(body.toRequestBody("application/json".toMediaType()))
             .build()
         return try {

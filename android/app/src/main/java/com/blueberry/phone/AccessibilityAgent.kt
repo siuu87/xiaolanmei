@@ -204,7 +204,7 @@ object AccessibilityAgent {
             return CmdResult(false, error = "SCREENSHOT_NEEDS_API30")
         }
         val future = CompletableFuture<String?>() // 返回 base64
-        val executor = mainHandler::post
+        val executor = java.util.concurrent.Executor { r -> mainHandler.post(r) }
         svc.takeScreenshot(
             executor,
             object : AccessibilityService.TakeScreenshotCallback {

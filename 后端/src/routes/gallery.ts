@@ -1,14 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import fs from 'node:fs';
-import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { galleryItems } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
 import { syncChatImages } from '../services/gallerySync.js';
-import { openaiCompatibleAdapter } from '../adapters/openaiCompatible.js';
-import { getAdapterConfig, getModelConfig } from './stations.js';
-import { getVisionConfig } from './vision.js';
+import { GALLERY_CATEGORIES, classifyIds, classifyPending, hasVisionModel, queueAutoClassify } from '../services/galleryAI.js';
 
 /**
  * 相册（together → gallery）：本地优先的图片墙。
@@ -16,34 +12,11 @@ import { getVisionConfig } from './vision.js';
  * **不重复存图片本体**：图片本体只有一条上传通道（`POST /api/upload` → `data/uploads`），
  * 这里只存 URL + 元数据（备注 / 标签 / 拍摄时间 / 分类）。
  *
- * 2026-11-24 新增两件事：
+ * 2026-11-24：
  * - `POST /gallery/sync-chat`：把聊天里发过的图登记进相册（幂等）；
- * - `POST /gallery/classify`：用识图模型把照片分到固定类别（自拍 / 合照 / 美食 / …），
- *   写完 `category` + AI 标签 + 一句话描述。没配识图模型时返回可操作的 400。
+ * - `POST /gallery/classify`：手动让识图模型整理照片；
+ *   新图进相册后也会在后台**自动**分类（见 services/galleryAI.ts），不用人点。
  */
-
-/** 相册分类（固定集合，frontend 的筛选条按这个顺序排） */
-export const GALLERY_CATEGORIES = [
-  '自拍',
-  '合照',
-  '美食',
-  '风景',
-  '宠物',
-  '物件',
-  '截图',
-  '表情包',
-  '其他',
-] as const;
-type GalleryCategory = (typeof GALLERY_CATEGORIES)[number];
-
-const UPLOAD_DIR = path.resolve(process.cwd(), 'data', 'uploads');
-
-const CLASSIFY_PROMPT = [
-  '你是「小蓝莓」的相册整理助手，正在帮主人整理 TA 发过来的照片。',
-  '请从下面这些类别里选**一个最贴切**的：自拍、合照、美食、风景、宠物、物件、截图、表情包、其他。',
-  '再给 1~3 个不超过 6 个字的标签（例如：夜景、咖啡、聊天记录、可爱），以及一句 20 字以内的中文描述。',
-  '只输出一个 JSON 对象，形如 {"category":"美食","tags":["咖啡","下午茶"],"note":"桌上的拿铁和可颂"}，不要输出 JSON 以外的任何文字。',
-].join('\n');
 
 /** 标签统一存 JSON 字符串数组；容忍逗号/换行分隔的输入 */
 function parseTags(raw: unknown): string[] {
@@ -76,6 +49,12 @@ function readTags(raw: string | null): string[] {
   } catch {
     return [];
   }
+}
+
+/** 只认固定类别，模型胡说时退回「其他」 */
+function normalizeCategory(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  return (GALLERY_CATEGORIES as readonly string[]).includes(s) ? s : s ? '其他' : '';
 }
 
 interface GalleryBody {
@@ -111,45 +90,6 @@ function toDTO(g: ReturnType<typeof liveRows>[number]) {
     sortOrder: g.sortOrder,
     createdAt: g.createdAt,
   };
-}
-
-/** 只认固定类别，模型胡说时退回「其他」 */
-function normalizeCategory(raw: unknown): GalleryCategory | '' {
-  const s = String(raw ?? '').trim();
-  return (GALLERY_CATEGORIES as readonly string[]).includes(s) ? (s as GalleryCategory) : s ? '其他' : '';
-}
-
-/** `/api/files/xxx.png` → data/uploads/xxx.png → data URL；读不到返回 null */
-function imageDataUrl(url: string): string | null {
-  const m = /^\/api\/files\/([A-Za-z0-9._-]+)$/.exec(url);
-  if (!m) return null;
-  const name = m[1];
-  const full = path.join(UPLOAD_DIR, name);
-  if (!fs.existsSync(full)) return null;
-  const ext = path.extname(name).slice(1).toLowerCase();
-  const mime = ext === 'png' ? 'image/png' : ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : '';
-  if (!mime) return null;
-  const buf = fs.readFileSync(full);
-  if (buf.length > 8 * 1024 * 1024) return null;
-  return `data:${mime};base64,${buf.toString('base64')}`;
-}
-
-/** 从模型输出里抠出第一个 JSON 对象 */
-function parseClassify(raw: string): { category: string; tags: string[]; note: string } | null {
-  const start = raw.indexOf('{');
-  const end = raw.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  try {
-    const obj = JSON.parse(raw.slice(start, end + 1)) as { category?: unknown; tags?: unknown; note?: unknown };
-    const category = normalizeCategory(obj.category);
-    const tags = Array.isArray(obj.tags)
-      ? obj.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 3)
-      : [];
-    const note = typeof obj.note === 'string' ? obj.note.trim().slice(0, 60) : '';
-    return category ? { category, tags, note } : null;
-  } catch {
-    return null;
-  }
 }
 
 export async function galleryRoutes(app: FastifyInstance): Promise<void> {
@@ -247,87 +187,36 @@ export async function galleryRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true };
   });
 
-  /** 把聊天里发过的图补进相册（幂等） */
+  /** 把聊天里发过的图补进相册（幂等），新发现的图顺手排队自动分类 */
   app.post('/gallery/sync-chat', async () => {
     const r = syncChatImages();
-    return { ok: true, ...r };
+    if (r.ids.length) queueAutoClassify(r.ids);
+    return { ok: true, scanned: r.scanned, withImages: r.withImages, added: r.added };
   });
 
   /**
-   * 让他整理照片：逐张调识图模型，写 category / 标签 / 一句话描述。
-   * 每次处理一小批（默认 6 张），前端循环调用直到 remaining = 0，
-   * 这样手机弱网也不会一个请求挂太久。
+   * 手动「他分类」：一次一小批，返回 remaining，前端循环到 0。
+   * 新图的后台自动分类不经过这里（见 services/galleryAI.ts 的队列）。
    */
   app.post('/gallery/classify', async (req, reply) => {
     const body = (req.body ?? {}) as { ids?: string[]; limit?: number };
-    const all = liveRows();
-    let targets = Array.isArray(body.ids) && body.ids.length
-      ? all.filter((g) => body.ids!.includes(g.id))
-      : all.filter((g) => !g.category);
+    const ids = Array.isArray(body.ids) ? body.ids.filter(Boolean) : [];
     const limit = Math.min(Math.max(Number(body.limit) || 6, 1), 12);
-    targets = targets.slice(0, limit);
-    const remaining = Math.max(0, (Array.isArray(body.ids) && body.ids.length
-      ? all.filter((g) => body.ids!.includes(g.id) && !g.category).length
-      : all.filter((g) => !g.category).length) - targets.length);
 
-    if (!targets.length) return { ok: true, classified: 0, failed: 0, remaining: 0 };
-
-    const vision = getVisionConfig();
-    const model = vision.model || getModelConfig().model;
-    if (!model) {
-      reply.code(400).send({ message: '还没配置识图模型：去「设置 → API 站子」加一个模型，并在「模型参数」里选好识图模型' });
-      return;
-    }
-    const adapter = openaiCompatibleAdapter(getAdapterConfig(vision.stationId));
-
-    let classified = 0;
-    let failed = 0;
-    let firstError = '';
-    for (const row of targets) {
-      const dataUrl = imageDataUrl(row.url);
-      if (!dataUrl) {
-        failed += 1;
-        continue;
-      }
-      try {
-        const r = await adapter.complete({
-          model,
-          messages: [
-            { role: 'system', content: CLASSIFY_PROMPT },
-            { role: 'user', content: '请整理这张照片。', images: [dataUrl] },
-          ],
-        });
-        const parsed = parseClassify(r.content ?? '');
-        if (!parsed) {
-          failed += 1;
-          continue;
-        }
-        const tags = [...new Set([...readTags(row.tags), ...parsed.tags])].slice(0, 6);
-        db.update(galleryItems)
-          .set({
-            category: parsed.category,
-            tags: JSON.stringify(tags),
-            note: parsed.note || row.note,
-            updatedAt: now(),
-          })
-          .where(eq(galleryItems.id, row.id))
-          .run();
-        classified += 1;
-      } catch (err) {
-        failed += 1;
-        if (!firstError) firstError = (err as Error).message;
-      }
-    }
-
-    // 一张都没成、又没配过识图模型：大概率是模型不支持看图 / 连不上，
-    // 别回一个「成功但全失败」的 200，让前端能给出可操作提示。
-    if (classified === 0 && failed > 0 && !vision.model) {
+    if (!hasVisionModel()) {
       reply.code(400).send({
-        message: `识图模型没跑通（${firstError || '模型通道不可达'}）：去「设置 → API 站子」加一个能看图的模型，并在「模型参数」里选好识图模型`,
+        message: '还没配置识图模型：去「设置 → API 站子」加一个能看图的模型，并在「模型参数」里选好识图模型',
       });
       return;
     }
-    return { ok: true, classified, failed, remaining, model };
+    const result = ids.length ? await classifyIds(ids) : await classifyPending(limit);
+    if (result.classified === 0 && result.failed > 0) {
+      reply.code(400).send({
+        message: `${result.message ?? '识图失败：检查模型通道'}；去「设置 → API 站子」加一个能看图的模型，并在「模型参数」里选好识图模型`,
+      });
+      return;
+    }
+    return result;
   });
 
   /**

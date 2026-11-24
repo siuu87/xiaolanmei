@@ -21,7 +21,10 @@ class PhoneAccessibilityService : AccessibilityService() {
                 flags =
                     AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
                     AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or
-                    AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                    AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                    // Android 11+：允许无障碍服务截图（配合 xml 的 canTakeScreenshot）
+                    (if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R)
+                        AccessibilityServiceInfo.FLAG_REQUEST_TAKE_SCREENSHOT else 0)
             }
     }
 

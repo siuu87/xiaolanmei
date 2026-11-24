@@ -1,22 +1,52 @@
 package com.blueberry.phone
 
+import android.content.Context
+import android.content.SharedPreferences
+
 /**
- * 后端地址配置。
+ * 后端地址 / 访问令牌配置（2026-11-24）。
  *
- * - 模拟器里访问宿主机用 10.0.2.2；
- * - 真机连同一 Wi-Fi 时填电脑的局域网 IP，例如 http://192.168.0.200:3001。
- * 正式发布应改为可配置（设置页 / BuildConfig），此处先给默认值。
+ * 旧版把 `10.0.2.2:3001`（安卓模拟器专用）写死在代码里 —— 真机上永远连不上。
+ * 现在默认指向公网后端，并且可以在 App 里改（长按/点「服务器设置」），
+ * 存在 SharedPreferences 里，重启仍在。
+ *
+ * 安全：后端如果设置了 `PHONE_CONTROL_TOKEN`，这里必须填同一个 token；
+ * 否则公网上任何人都能给你的手机发指令。
  */
 object Config {
-    const val BACKEND_BASE_URL = "http://10.0.2.2:3001"
+    /** 默认后端（阿里云 ECS）。换成自己的域名后在这里改默认值即可 */
+    const val DEFAULT_BASE_URL = "http://39.107.61.179"
+
+    private const val PREFS = "blueberry_phone"
+    private var prefs: SharedPreferences? = null
+
+    fun init(ctx: Context) {
+        prefs = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    }
+
+    /** 后端根地址，结尾不带 / */
+    var baseUrl: String
+        get() = (prefs?.getString("baseUrl", null) ?: DEFAULT_BASE_URL).trimEnd('/')
+        set(value) {
+            prefs?.edit()?.putString("baseUrl", value.trim().trimEnd('/'))?.apply()
+        }
+
+    /** 手机控制令牌（后端 PHONE_CONTROL_TOKEN，留空表示后端没设） */
+    var token: String
+        get() = prefs?.getString("token", null) ?: ""
+        set(value) {
+            prefs?.edit()?.putString("token", value.trim())?.apply()
+        }
+
+    private fun q(token: String): String = if (token.isNotBlank()) "&token=$token" else ""
 
     // 原生端连接后端的 SSE 长连接（后端把指令作为 command 事件推下来）
     fun streamUrl(clientId: String): String =
-        "$BACKEND_BASE_URL/api/phone-control/stream?clientId=$clientId"
+        "$baseUrl/api/phone-control/stream?clientId=$clientId${q(token)}"
 
     // 原生端执行完把结果按 reqId 回报
-    const val RESULT_URL = "$BACKEND_BASE_URL/api/phone-control/result"
+    fun resultUrl(): String = "$baseUrl/api/phone-control/result"
 
     // 截图二进制（base64）回传后端的落盘地址，返回可访问 URL
-    const val SCREENSHOT_URL = "$BACKEND_BASE_URL/api/phone-control/screenshot"
+    fun screenshotUrl(): String = "$baseUrl/api/phone-control/screenshot"
 }

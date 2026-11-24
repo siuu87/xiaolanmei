@@ -418,7 +418,18 @@ const memoOrganize: BuiltinTool = {
 function phoneResult(res: { ok: boolean; data?: unknown; error?: string }, fallback = ''): string {
   if (!res.ok) return `手机未连接或操作失败：${res.error ?? '未知错误'}`;
   if (res.data == null) return fallback || 'ok';
-  return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+  const raw = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+  // 截图结果里带的是 {url:"/api/phone-control/screenshot/xxx"}：
+  // 直接回一段 Markdown，模型原样贴出来用户就能在聊天里看到图（2026-11-24）
+  try {
+    const obj = raw.trim().startsWith('{') ? (JSON.parse(raw) as { url?: unknown }) : null;
+    if (obj && typeof obj.url === 'string' && obj.url.startsWith('/api/phone-control/screenshot/')) {
+      return `已截好当前屏幕：![手机截图](${obj.url})\n把上面这条 Markdown 图片原样发给用户，再描述你看到了什么。`;
+    }
+  } catch {
+    /* 不是 JSON 就按原文回 */
+  }
+  return raw;
 }
 
 function phoneTool(
@@ -455,7 +466,7 @@ const phoneUiTree = phoneTool(
 
 const phoneScreenshot = phoneTool(
   'phone_screenshot',
-  '截取手机当前屏幕。只读，无需确认。返回图片在后端的可访问地址（仅本地/内网），不会上传到任何外部服务。',
+  '截取手机当前屏幕。只读，无需确认。返回图片在后端的可访问地址（不会上传到任何外部服务）。当用户说「看看我在干嘛 / 截个图给我 / 你现在能看到我手机吗」时用；拿到结果后把 Markdown 图片原样发给用户。需要手机上的小蓝莓 App 已开启无障碍并连着后端。',
   {},
   [],
   'screenshot',

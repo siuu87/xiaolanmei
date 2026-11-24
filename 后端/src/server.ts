@@ -70,6 +70,7 @@ import { rememberMeProxyRoutes } from './routes/rememberMeProxy.js';
 import { seedBuiltinSkills } from './services/skillEngine.js';
 import { seedPersonaModules } from './persona/seed.js';
 import { startMailScheduler } from './services/mailScheduler.js';
+import { startGalleryAutoClassify } from './services/galleryAI.js';
 
 async function main(): Promise<void> {
   // 初始化数据库（建表，幂等）
@@ -183,6 +184,8 @@ async function main(): Promise<void> {
   if (existsSync(webRoot)) {
     console.log(`🌐 完整应用入口: http://localhost:${env.port}/`);
   }
+  // 相册：新图自动分类 + 每 5 分钟补一次积压（没配识图模型会静默跳过）
+  startGalleryAutoClassify();
 }
 
 main().catch((err) => {

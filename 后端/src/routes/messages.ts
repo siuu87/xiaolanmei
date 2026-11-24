@@ -5,6 +5,7 @@ import { messages } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
 import { evolveForMessage } from '../emotion/service.js';
 import { syncMessageImages } from '../services/gallerySync.js';
+import { queueAutoClassify } from '../services/galleryAI.js';
 
 interface CreateMessageBody {
   id?: string;
@@ -95,10 +96,13 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
       })
       .run();
     maybeEvolve(mid, status);
-    // 发过的图即时进相册（幂等，失败不影响消息落库）
+    // 发过的图即时进相册（幂等，失败不影响消息落库），并排队让他自己分类
     try {
-      const added = syncMessageImages(mid);
-      if (added) console.log(`🖼 相册：消息 ${mid} 登记 ${added} 张图`);
+      const addedIds = syncMessageImages(mid);
+      if (addedIds.length) {
+        console.log(`🖼 相册：消息 ${mid} 登记 ${addedIds.length} 张图`);
+        queueAutoClassify(addedIds);
+      }
     } catch (err) {
       console.error('相册登记失败', err);
     }
