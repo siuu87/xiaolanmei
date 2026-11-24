@@ -183,7 +183,7 @@ function PhotoWall() {
     let done = 0;
     let failed = 0;
     try {
-      for (let round = 0; round < 40; round++) {
+      for (let round = 0; round < 60; round++) {
         const r = await classifyGallery({ ids, limit: ids ? ids.length : 6 });
         done += r.classified;
         failed += r.failed;
