@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import rehypeHighlight from 'rehype-highlight';
 import { Check, Copy } from 'lucide-react';
 import 'highlight.js/styles/github-dark.css';
+import { rehypeLeanHighlight } from '@/lib/rehypeLeanHighlight';
 
 /** 代码块（语言标签 + 复制按钮） */
 function CodeBlock({ language, code }: { language?: string; code: string }) {
@@ -78,7 +78,7 @@ export function Markdown({ children, inline = false }: { children: string; inlin
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
-      rehypePlugins={[rehypeHighlight]}
+      rehypePlugins={[rehypeLeanHighlight]}
       components={inline ? inlineComponents : components}
     >
       {children}

@@ -39,6 +39,7 @@ import {
   PhoneOutgoing,
   Gift,
   Timer,
+  PlugZap,
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -92,6 +93,7 @@ import { Flower2, Orbit } from 'lucide-react';
 import { useTimetableStore } from '@/features/schedule/timetableStore';
 import { useShellStore } from '@/stores/shellStore';
 import { useProfileStore } from '@/stores/profileStore';
+import { useStationStore } from '@/stores/stationStore';
 import { useChatStyle, CHAT_STYLE_META, CHAT_STYLE_STORAGE_KEY } from '@/stores/chatStyleStore';
 import { useDietStore } from '@/features/diet/dietStore';
 import { useTasksStore } from './tasksStore';
@@ -130,6 +132,47 @@ function ConnDot() {
     >
       <span className={cn('h-1.5 w-1.5 rounded-full', color)} />
     </span>
+  );
+}
+
+/**
+ * 「还没配模型」提示（2026-11-24）。
+ *
+ * 线上常见情况：站子列表是空的，聊天页只显示一个红点和一句「通道不可达」，
+ * 用户不知道去哪修。这里在输入条上方给一条可点的提示，直接送到
+ * 设置 → API 站子，配好一个 Base URL + Key 就能聊。
+ * 只在探测结果确实是 bad 时出现，检测中 / 正常都不打扰。
+ */
+function ModelSetupHint() {
+  const health = useModelHealth();
+  const loaded = useStationStore((s) => s.loaded);
+  const loadError = useStationStore((s) => s.loadError);
+  const stations = useStationStore((s) => s.stations);
+  const navigate = useNavigate();
+  const closeDrawer = useShellStore((s) => s.closeDrawer);
+
+  // 读不到站子列表（后端/网络问题）时不要误报「还没配置」
+  if (health !== 'bad' || !loaded || loadError || stations.some((s) => s.enabled)) return null;
+
+  return (
+    <button
+      type="button"
+      data-testid="model-setup-hint"
+      onClick={() => {
+        closeDrawer();
+        navigate('/settings');
+      }}
+      className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-left text-[12px] leading-snug text-chat-pill-fg active:opacity-80"
+    >
+      <PlugZap className="h-4 w-4 shrink-0 text-amber-500" />
+      <span className="min-w-0 flex-1">
+        <span className="font-medium">
+          {stations.length ? 'API 站子都没启用' : '还没配置模型'}
+        </span>
+        <span className="text-chat-meta"> · 点这里去「设置 → API 站子」填 Base URL 和 Key，TA 才能回你</span>
+      </span>
+      <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 self-start text-chat-meta" />
+    </button>
   );
 }
 
@@ -1818,6 +1861,8 @@ export function ChatPage() {
       <div
         data-testid="chat-topbar"
         className="pointer-events-none absolute inset-x-0 top-0 z-30 flex min-h-[104px] items-center gap-2.5 bg-transparent px-4"
+        // 刘海 / 挖孔 / 全屏时把按钮往下压，别被状态栏盖住（普通标签页 --safe-t = 0，布局不变）
+        style={{ paddingTop: 'var(--safe-t, 0px)' }}
       >
         {/* 移动端：汉堡 → 主抽屉（桌面有左侧常驻栏，不给重复入口） */}
         <button
@@ -1999,7 +2044,13 @@ export function ChatPage() {
           data-testid="chat-scroller"
           onScroll={onListScroll}
           onClick={onListClick}
-          className="scrollbar-thin h-full overflow-y-auto overscroll-contain bg-chat-bg px-4 pb-[96px] pt-[104px]"
+          className="scrollbar-thin h-full overflow-y-auto overscroll-contain bg-chat-bg px-4"
+          // 顶部留 104px 给悬浮顶栏，再叠一层安全区，消息不会被刘海/状态栏切掉；
+          // 底部留 96px 给输入条，同样叠一层手势条安全区，最后一条消息不会被盖住
+          style={{
+            paddingTop: 'calc(104px + var(--safe-t, 0px))',
+            paddingBottom: 'calc(96px + var(--safe-b, 0px))',
+          }}
         >
           <div className="mx-auto w-full max-w-3xl">
         {!loaded ? (
@@ -2449,8 +2500,12 @@ export function ChatPage() {
       {isChatView && (
       <div
         data-testid="chat-input-bar"
-        className="absolute inset-x-0 bottom-0 z-30 bg-transparent px-4 pb-4 pt-3"
+        className="absolute inset-x-0 bottom-0 z-30 bg-transparent px-4 pt-3"
+        // 底部手势条 / Home 指示条：输入条和发送键再抬一点，别贴到屏幕最边缘
+        style={{ paddingBottom: 'calc(var(--safe-b, 0px) + 1rem)' }}
       >
+        {/* 没有可用模型站子时，别让人对着空对话猜「为什么不回我」 */}
+        <ModelSetupHint />
         {activeSkills.length > 0 && (
           <div className="mx-auto mb-2 flex w-full max-w-3xl flex-wrap gap-1.5">
             {activeSkills.map((s) => (

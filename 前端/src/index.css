@@ -2,38 +2,51 @@
 @tailwind components;
 @tailwind utilities;
 
-/* 数字专用：所有 0-9 用飘逸的 Playfair Display 衬线数字（复用 Google 已加载的同一份字体文件） */
+/* =========================================================
+   字体全部自托管（2026-11-24）
+   - 之前 index.html 里挂 Google Fonts 外链（Inter / Playfair / Averia）+ 这里再引一份
+     fonts.gstatic.com：国内手机经常卡在「等字体」上，首屏白屏 3~10 秒，甚至整站
+     一直用回退字体。现在只保留品牌真正需要的两套拉丁衬线，WOFF2 latin 子集本地发，
+     中文永远走系统字体（MIUI 上是 MiSans，比任何 webfont 都清楚、还省流量）。
+   - 单文件：Playfair 是可变字体，一个 woff2 覆盖 400~700，不用按字重各下一份。
+   ========================================================= */
+@font-face {
+  font-family: 'Playfair Display';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(/fonts/playfair-400.woff2) format('woff2');
+}
+/* 数字专用别名：所有 0-9 用飘逸的 Playfair 衬线数字 */
 @font-face {
   font-family: 'Playfair Digits';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(/fonts/playfair-400.woff2) format('woff2');
+  unicode-range: U+0030-0039;
+}
+/* 深夜来信卡片：复古衬线 */
+@font-face {
+  font-family: 'Averia Serif Libre';
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url(/fonts/averia-300.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Averia Serif Libre';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url(https://fonts.gstatic.com/s/playfairdisplay/v40/nuFiD-vYSZviVYUb_rj3ij__anPXDTzYgA.woff2) format('woff2');
-  unicode-range: U+0030-0039;
+  src: url(/fonts/averia-400.woff2) format('woff2');
 }
 @font-face {
-  font-family: 'Playfair Digits';
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url(https://fonts.gstatic.com/s/playfairdisplay/v40/nuFiD-vYSZviVYUb_rj3ij__anPXDTzYgA.woff2) format('woff2');
-  unicode-range: U+0030-0039;
-}
-@font-face {
-  font-family: 'Playfair Digits';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url(https://fonts.gstatic.com/s/playfairdisplay/v40/nuFiD-vYSZviVYUb_rj3ij__anPXDTzYgA.woff2) format('woff2');
-  unicode-range: U+0030-0039;
-}
-@font-face {
-  font-family: 'Playfair Digits';
+  font-family: 'Averia Serif Libre';
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url(https://fonts.gstatic.com/s/playfairdisplay/v40/nuFiD-vYSZviVYUb_rj3ij__anPXDTzYgA.woff2) format('woff2');
-  unicode-range: U+0030-0039;
+  src: url(/fonts/averia-700.woff2) format('woff2');
 }
 
 @layer base {
@@ -301,24 +314,50 @@
 }
 
 @layer base {
+  /* =========================================================
+     手机端基础修正（2026-11-24，小米 17 Pro / HyperOS）
+     env() 在普通浏览器标签页里是 0，只有「全屏 / 添加到桌面 / 刘海屏」
+     才真正有值，所以下面这些写法在两种模式下都安全：
+     有安全区就让开，没有就不加空。
+     ========================================================= */
+  :root {
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-l: env(safe-area-inset-left, 0px);
+    --safe-r: env(safe-area-inset-right, 0px);
+
+    /* 数字字体栈：默认无衬线（白水主题的干净感），设置里可切回衬线。
+       中文字体优先用手机自带：MIUI/HyperOS 的 MiSans、鸿蒙 HarmonyOS Sans、
+       苹方、思源黑体——比外链 webfont 清楚，也不花流量。 */
+    --font-sans-stack:
+      system-ui, -apple-system, 'MiSans', 'HarmonyOS Sans SC', 'PingFang SC',
+      'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', sans-serif;
+    /* 真衬线栈：数字走自托管 Playfair，中文回退系统宋体/明朝体 */
+    --font-serif-stack:
+      'Playfair Display', Georgia, 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif;
+  }
+  :root[data-num-font='serif'] {
+    --font-sans-stack:
+      'Playfair Digits', system-ui, -apple-system, 'MiSans', 'HarmonyOS Sans SC',
+      'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', sans-serif;
+  }
   * {
     @apply border-border;
+  }
+  html {
+    /* 深色主题下让原生输入框 / 滚动条 / 下拉也走深色，避免亮色「白块」闪一下 */
+    color-scheme: light;
+    /* 横屏时不要在横轴上被安全区顶出横向滚动条 */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  .dark {
+    color-scheme: dark;
   }
   html,
   body,
   #root {
     height: 100%;
-  }
-  :root {
-    /* 数字字体栈：默认无衬线（白水主题的干净感），设置里可切回衬线 */
-    --font-sans-stack:
-      'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC',
-      'Microsoft YaHei', sans-serif;
-  }
-  :root[data-num-font='serif'] {
-    --font-sans-stack:
-      'Playfair Digits', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto,
-      'PingFang SC', 'Microsoft YaHei', sans-serif;
   }
   body {
     @apply bg-background text-foreground;
@@ -332,6 +371,43 @@
     background-attachment: fixed;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+    /* 手机：点按不要那层蓝色高亮（安卓 WebView / MIUI 浏览器都会有） */
+    -webkit-tap-highlight-color: transparent;
+    /* 下拉回弹交给 App 内部滚动容器，页面本身不参与，避免「整页跟着弹」 */
+    overscroll-behavior-y: none;
+    /* 横屏刘海挡住内容时，整页左右让开安全区（竖屏为 0） */
+    padding-left: var(--safe-l);
+    padding-right: var(--safe-r);
+    box-sizing: border-box;
+  }
+  /* 触控：去掉 300ms 双击缩放等待；文字仍可长按选择 */
+  button,
+  a,
+  select,
+  summary,
+  [role='button'],
+  [role='tab'],
+  [role='menuitem'] {
+    touch-action: manipulation;
+  }
+  /* 输入框：只处理「文字输入」这一族，别碰 checkbox / radio / range */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
+  textarea,
+  select {
+    /* 关闭 iOS / 部分安卓 WebView 的输入框内阴影与圆角 */
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  /* iOS（含 WebView）在字号 <16px 的输入框聚焦时会强制放大整页；
+     安卓不会。只在 iOS 上兜底 16px，避免安卓上把设计稿的 13~15px 撑大。 */
+  @supports (-webkit-touch-callout: none) {
+    @media (max-width: 767px) {
+      input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
+      textarea,
+      select {
+        font-size: max(16px, 1em);
+      }
+    }
   }
   ::selection {
     background: hsl(var(--primary) / 0.2);
@@ -340,6 +416,18 @@
   :focus-visible {
     outline: 2px solid hsl(var(--ring) / 0.55);
     outline-offset: 2px;
+  }
+  /* 手机端：固定背景会让地址栏收放 / 键盘弹起时整页重绘（掉帧、闪）。
+     渐变本身是页面级的，用 scroll 视觉几乎没差别。 */
+  @media (max-width: 767px) {
+    body {
+      background-attachment: scroll;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
   }
 }
 
@@ -424,9 +512,7 @@
   }
   /* 标题：浅灰韩系用无衬线，靠字距收紧和字重区分层级（不再用宋体/Playfair） */
   .display {
-    font-family:
-      'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC',
-      'Microsoft YaHei', sans-serif;
+    font-family: var(--font-sans-stack);
     letter-spacing: -0.02em;
   }
   /* 发丝分隔线（渐变收头，比 1px 实线更柔） */
@@ -550,6 +636,34 @@
   /* 内容入场：轻盈上浮，不用动画库 */
   .rise-in {
     animation: rise-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* =========================================================
+     手机端安全区 / 触控目标（2026-11-24）
+     - .safe-top / .safe-bottom：给吸顶栏、底部输入条让出刘海 / 手势条；
+       env() 为 0 时完全等价于原来的 padding，桌面端零影响。
+     - .tap-32 / .tap-40：只给小圆钮（日历翻月、课程表翻周等）扩「可点范围」，
+       视觉尺寸不变，热区到 44px 左右，手指点得中。
+     ========================================================= */
+  .safe-top {
+    padding-top: calc(var(--safe-t, 0px) + 0.625rem);
+  }
+  .safe-bottom {
+    padding-bottom: calc(var(--safe-b, 0px) + 1rem);
+  }
+  .tap-32 {
+    position: relative;
+  }
+  .tap-32::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+    /* 只扩热区，不挡视觉、不参与布局 */
+    border-radius: 9999px;
   }
 }
 

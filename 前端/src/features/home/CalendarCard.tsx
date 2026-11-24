@@ -288,7 +288,7 @@ export function CalendarCard() {
               type="button"
               onClick={() => shiftViewMonth(-1)}
               aria-label="上个月"
-              className="icon-btn h-6 w-6"
+              className="icon-btn tap-32 h-6 w-6"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
@@ -299,7 +299,7 @@ export function CalendarCard() {
               type="button"
               onClick={() => shiftViewMonth(1)}
               aria-label="下个月"
-              className="icon-btn h-6 w-6"
+              className="icon-btn tap-32 h-6 w-6"
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </button>

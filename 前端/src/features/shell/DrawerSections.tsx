@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 主抽屉内容：A 伴侣档案卡 / B 日常生活看板 / C 模块卡 / D 底部固定栏
  *
  * 原则：这里只做「收纳与排版」，所有业务卡片都是直接复用现有组件
@@ -376,7 +376,11 @@ export function StickyFooter() {
   const navigate = useNavigate();
 
   return (
-    <div className="sticky bottom-0 flex shrink-0 items-center gap-2 border-t border-border bg-surface px-4 py-2.5">
+    <div
+      className="sticky bottom-0 flex shrink-0 items-center gap-2 border-t border-border bg-surface px-4 pt-2.5"
+      // 底部手势条：固定栏再让出安全区，不然设置的齿轮会贴着 Home 条
+      style={{ paddingBottom: 'calc(var(--safe-b, 0px) + 0.625rem)' }}
+    >
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
           <CalendarDays className="h-3 w-3" />

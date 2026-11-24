@@ -43,7 +43,7 @@ export function TimetableView({
           type="button"
           onClick={() => setWeek(Math.max(1, week - 1))}
           aria-label="上一周"
-          className="flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted"
+          className="tap-32 flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted"
         >
           <ChevronLeft className="h-4 w-4" />
         </button>
@@ -56,7 +56,7 @@ export function TimetableView({
             onClick={() => setTimesOpen(true)}
             aria-label="上下课时间"
             title="设置上下课时间"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            className="tap-32 flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground"
           >
             <Clock className="h-4 w-4" />
           </button>
@@ -64,7 +64,7 @@ export function TimetableView({
             type="button"
             onClick={() => setWeek(Math.min(totalWeeks, week + 1))}
             aria-label="下一周"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted"
+            className="tap-32 flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -193,7 +193,7 @@ function CourseBlock({ c, onEdit, times }: { c: Course; onEdit: (c: Course) => v
   const height = Math.max(PERIOD_H, (c.endPeriod - c.startPeriod + 1) * PERIOD_H);
   const start = times[c.startPeriod - 1]?.start;
   const end = times[c.endPeriod - 1]?.end;
-  const timeText = start && end ? `${start}–${end}` : '';
+  const timeText = start && end ? `${start}—${end}` : '';
   const subtitle = [c.location, timeText].filter(Boolean).join(' · ');
   return (
     <button

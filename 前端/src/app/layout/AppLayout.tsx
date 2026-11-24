@@ -16,6 +16,7 @@ import { CallRingingLayer } from '@/features/chat/CallRingingLayer';
 import { triggerIncomingCall } from '@/features/chat/callSession';
 import { useOpenSourceStore } from '@/features/openSource/openSourceStore';
 import { useAppHeight } from '@/lib/useAppHeight';
+import { syncThemeColor } from '@/lib/themeColor';
 import { useProfileStore } from '@/stores/profileStore';
 import { getSettings } from '@/lib/api/settings';
 
@@ -90,6 +91,8 @@ export function AppLayout() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
+    // 状态栏 / 原生控件配色跟着主题走（之前写死的 #0b1220 在浅色主题下会留一条黑边）
+    syncThemeColor(theme);
   }, [theme]);
 
   useEffect(() => {

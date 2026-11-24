@@ -42,7 +42,7 @@ type SheetKey = 'accent' | 'font' | 'bubble';
 
 const NUM_FONT_PRESETS: { key: NumFont; name: string; fontFamily: string }[] = [
   { key: 'serif', name: '飘逸衬线', fontFamily: "'Playfair Display', Georgia, serif" },
-  { key: 'sans', name: '现代无衬线', fontFamily: 'Inter, system-ui, sans-serif' },
+  { key: 'sans', name: '现代无衬线', fontFamily: 'system-ui, -apple-system, sans-serif' },
 ];
 
 /* ------------------------------ 弹层 ------------------------------ */

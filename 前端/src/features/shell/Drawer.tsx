@@ -79,8 +79,12 @@ export function Drawer() {
               {/* 抽屉主视图：下钻时**只隐藏不卸载** —— 分组的展开状态、滚动位置、
                   收信匣翻到第几封都要留着，返回时接着刚才的位置看 */}
               <div className={cn('relative flex min-h-0 flex-1 flex-col', section && 'hidden')}>
-                {/* 顶部把手行：只有关闭键（2026-11-04 用户定：去掉「小蓝莓」品牌块） */}
-                <div className="relative flex shrink-0 items-center justify-end px-4 pb-2 pt-4">
+                {/* 顶部把手行：只有关闭键（2026-11-04 用户定：去掉「小蓝莓」品牌块）。
+                    顶部让出安全区：抽屉是盖在整屏上的，刘海/状态栏会压住关闭键。 */}
+                <div
+                  className="relative flex shrink-0 items-center justify-end px-4 pb-2"
+                  style={{ paddingTop: 'calc(var(--safe-t, 0px) + 1rem)' }}
+                >
                   <button
                     type="button"
                     onClick={closeDrawer}
@@ -191,7 +195,10 @@ export function Drawer() {
               exit={{ x: '100%' }}
               transition={{ type: 'spring', stiffness: 360, damping: 32 }}
             >
-              <div className="flex shrink-0 items-center gap-2 border-b border-border bg-page-bg px-3 pb-2.5 pt-3">
+              <div
+                className="flex shrink-0 items-center gap-2 border-b border-border bg-page-bg px-3 pb-2.5"
+                style={{ paddingTop: 'calc(var(--safe-t, 0px) + 0.75rem)' }}
+              >
                 <button
                   type="button"
                   onClick={closeAppearance}

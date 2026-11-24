@@ -1,32 +1,65 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom';
+import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { AppLayout } from './layout/AppLayout';
-import { HomePage } from '@/features/home/HomePage';
-import { TokenPage } from '@/features/home/TokenPage';
-import { TogetherPage } from '@/features/sky/TogetherPage';
-import { WatchTogetherPage } from '@/features/sky/WatchTogetherPage';
-import { GoodnightPage } from '@/features/sky/GoodnightPage';
-import { FoodPage } from '@/features/sky/FoodPage';
-import { FoodDetailPage } from '@/features/sky/FoodDetailPage';
-import { ReadPage } from '@/features/sky/ReadPage';
-import { LibraryPage } from '@/features/sky/LibraryPage';
-import { XinchaoPage } from '@/features/xinchao/XinchaoPage';
-import { TavernPage } from '@/features/tavern/TavernPage';
-import { BookReaderPage } from '@/features/sky/BookReaderPage';
-import { SettingsPage } from '@/features/settings/SettingsPage';
-import { DiaryPage } from '@/features/diary/DiaryPage';
-import { GalleryPage } from '@/features/gallery/GalleryPage';
-import { MemorialPage } from '@/features/memorial/MemorialPage';
-import { WishlistPage } from '@/features/wishlist/WishlistPage';
-import { NotesPage } from '@/features/notes/NotesPage';
-import { SchedulePage } from '@/features/schedule/SchedulePage';
-import { MemoHomePage } from '@/features/memo/MemoHomePage';
-import { GiftBoxPage } from '@/features/gifts/GiftBoxPage';
-import { MomentsPage } from '@/features/moments/MomentsPage';
-import { MePage } from '@/features/me/MePage';
-import { GamesPage } from '@/features/games/GamesPage';
-import { GameEntry } from '@/features/games/GameEntry';
-import { CharacterPage } from '@/features/chat/CharacterPage';
-import { CallsPage, CallDetailPage } from '@/features/chat/CallsPage';
+
+/**
+ * 路由级代码分割（2026-11-24，手机端首屏优化）
+ *
+ * 之前所有页面都是静态 import：`index-*.js` 打出来 1.74 MB（gzip 550 KB），
+ * 手机上首屏要等整包下完才开始渲染——弱网 4G 就是 3~8 秒白屏。
+ * 聊天页是常驻底座（AppLayout 里直接挂），必须留在主包；其余覆盖层页面
+ * 改成进入哪页才下载哪页，首屏只付聊天 + 基础库的代价。
+ *
+ * 用 `lazy(() => import(...).then(m => ({ default: m.Xxx })))` 是因为各页都是
+ * 具名导出；不为了分割把三十个文件都改成 default export。
+ */
+const lazyPage = <T extends string>(loader: () => Promise<Record<T, ComponentType>>, name: T) =>
+  lazy(() => loader().then((m) => ({ default: m[name] })));
+
+const HomePage = lazyPage(() => import('@/features/home/HomePage'), 'HomePage');
+const TokenPage = lazyPage(() => import('@/features/home/TokenPage'), 'TokenPage');
+const TogetherPage = lazyPage(() => import('@/features/sky/TogetherPage'), 'TogetherPage');
+const WatchTogetherPage = lazyPage(() => import('@/features/sky/WatchTogetherPage'), 'WatchTogetherPage');
+const GoodnightPage = lazyPage(() => import('@/features/sky/GoodnightPage'), 'GoodnightPage');
+const FoodPage = lazyPage(() => import('@/features/sky/FoodPage'), 'FoodPage');
+const FoodDetailPage = lazyPage(() => import('@/features/sky/FoodDetailPage'), 'FoodDetailPage');
+const ReadPage = lazyPage(() => import('@/features/sky/ReadPage'), 'ReadPage');
+const LibraryPage = lazyPage(() => import('@/features/sky/LibraryPage'), 'LibraryPage');
+const XinchaoPage = lazyPage(() => import('@/features/xinchao/XinchaoPage'), 'XinchaoPage');
+const TavernPage = lazyPage(() => import('@/features/tavern/TavernPage'), 'TavernPage');
+const BookReaderPage = lazyPage(() => import('@/features/sky/BookReaderPage'), 'BookReaderPage');
+const SettingsPage = lazyPage(() => import('@/features/settings/SettingsPage'), 'SettingsPage');
+const DiaryPage = lazyPage(() => import('@/features/diary/DiaryPage'), 'DiaryPage');
+const GalleryPage = lazyPage(() => import('@/features/gallery/GalleryPage'), 'GalleryPage');
+const MemorialPage = lazyPage(() => import('@/features/memorial/MemorialPage'), 'MemorialPage');
+const WishlistPage = lazyPage(() => import('@/features/wishlist/WishlistPage'), 'WishlistPage');
+const NotesPage = lazyPage(() => import('@/features/notes/NotesPage'), 'NotesPage');
+const SchedulePage = lazyPage(() => import('@/features/schedule/SchedulePage'), 'SchedulePage');
+const MemoHomePage = lazyPage(() => import('@/features/memo/MemoHomePage'), 'MemoHomePage');
+const GiftBoxPage = lazyPage(() => import('@/features/gifts/GiftBoxPage'), 'GiftBoxPage');
+const MomentsPage = lazyPage(() => import('@/features/moments/MomentsPage'), 'MomentsPage');
+const MePage = lazyPage(() => import('@/features/me/MePage'), 'MePage');
+const GamesPage = lazyPage(() => import('@/features/games/GamesPage'), 'GamesPage');
+const GameEntry = lazyPage(() => import('@/features/games/GameEntry'), 'GameEntry');
+const CharacterPage = lazyPage(() => import('@/features/chat/CharacterPage'), 'CharacterPage');
+const CallsPage = lazyPage(() => import('@/features/chat/CallsPage'), 'CallsPage');
+const CallDetailPage = lazyPage(() => import('@/features/chat/CallsPage'), 'CallDetailPage');
+
+/**
+ * 覆盖层懒加载的兜底：只在「切页那一瞬」出现，用和页面同色的不透明底，
+ * 不闪白、不跳布局。聊天页常驻在它下面，所以这个底不会盖住对话。
+ */
+function RoutePending() {
+  return (
+    <div className="min-h-full bg-page-bg" aria-busy="true">
+      <div className="mx-auto flex min-h-[40vh] w-full max-w-md items-center justify-center">
+        <span className="h-5 w-5 animate-spin rounded-full border-2 border-border border-t-foreground/60" />
+      </div>
+    </div>
+  );
+}
+
+const withSuspense = (node: ReactNode) => <Suspense fallback={<RoutePending />}>{node}</Suspense>;
 
 /** 聊天是底座常驻层（AppLayout 里直接挂），路由上留个空位只为给个 URL */
 const Noop = () => null;
@@ -45,44 +78,44 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="/chat" replace /> },
       { path: 'chat', element: <Noop /> },
-      { path: 'home', element: <HomePage /> },
-      { path: 'token', element: <TokenPage /> },
-      { path: 'together', element: <TogetherPage /> },
-      { path: 'watch', element: <WatchTogetherPage /> },
-      { path: 'goodnight', element: <GoodnightPage /> },
+      { path: 'home', element: withSuspense(<HomePage />) },
+      { path: 'token', element: withSuspense(<TokenPage />) },
+      { path: 'together', element: withSuspense(<TogetherPage />) },
+      { path: 'watch', element: withSuspense(<WatchTogetherPage />) },
+      { path: 'goodnight', element: withSuspense(<GoodnightPage />) },
       // 旧「星空」地址重定向到 together，避免旧链接失效
       { path: 'sky', element: <Navigate to="/together" replace /> },
       // together 里的功能星（非 Tab）
-      { path: 'food', element: <FoodPage /> },
-      { path: 'food/:id', element: <FoodDetailPage /> },
-      { path: 'read', element: <ReadPage /> },
-      { path: 'library', element: <LibraryPage /> },
-      { path: 'xinchao', element: <XinchaoPage /> },
-      { path: 'tavern', element: <TavernPage /> },
-      { path: 'read/:id', element: <BookReaderPage /> },
-      { path: 'settings', element: <SettingsPage /> },
+      { path: 'food', element: withSuspense(<FoodPage />) },
+      { path: 'food/:id', element: withSuspense(<FoodDetailPage />) },
+      { path: 'read', element: withSuspense(<ReadPage />) },
+      { path: 'library', element: withSuspense(<LibraryPage />) },
+      { path: 'xinchao', element: withSuspense(<XinchaoPage />) },
+      { path: 'tavern', element: withSuspense(<TavernPage />) },
+      { path: 'read/:id', element: withSuspense(<BookReaderPage />) },
+      { path: 'settings', element: withSuspense(<SettingsPage />) },
       // 详情子页（非 Tab）。gallery 入口在 together；diary 归抽屉「生活小趣味」，路由本身不变。
-      { path: 'diary', element: <DiaryPage /> },
-      { path: 'gallery', element: <GalleryPage /> },
-      { path: 'memorial', element: <MemorialPage /> },
-      { path: 'wishlist', element: <WishlistPage /> },
-      { path: 'moments', element: <MomentsPage /> },
-      { path: 'notes', element: <NotesPage /> },
+      { path: 'diary', element: withSuspense(<DiaryPage />) },
+      { path: 'gallery', element: withSuspense(<GalleryPage />) },
+      { path: 'memorial', element: withSuspense(<MemorialPage />) },
+      { path: 'wishlist', element: withSuspense(<WishlistPage />) },
+      { path: 'moments', element: withSuspense(<MomentsPage />) },
+      { path: 'notes', element: withSuspense(<NotesPage />) },
       // 一封来信的独立阅读页：内容由 AppLayout 叠在侧边栏之上（这里渲染空）
       { path: 'letter/:id', element: <Noop /> },
-      { path: 'schedule', element: <SchedulePage /> },
-      { path: 'memo', element: <MemoHomePage /> },
-      { path: 'gifts', element: <GiftBoxPage /> },
+      { path: 'schedule', element: withSuspense(<SchedulePage />) },
+      { path: 'memo', element: withSuspense(<MemoHomePage />) },
+      { path: 'gifts', element: withSuspense(<GiftBoxPage />) },
       // 我的资料页（设计稿 130:62 版式；入口在首页刊头点头像）
-      { path: 'me', element: <MePage /> },
+      { path: 'me', element: withSuspense(<MePage />) },
       // 游戏屋（2026-11-11）：卡片墙 + 对战页
-      { path: 'games', element: <GamesPage /> },
-      { path: 'games/:gameId', element: <GameEntry /> },
+      { path: 'games', element: withSuspense(<GamesPage />) },
+      { path: 'games/:gameId', element: withSuspense(<GameEntry />) },
       // 他的资料页（设计稿 97:4 版式；入口在首页 / 抽屉点 TA 头像；2026-11-10 改为就地编辑）
-      { path: 'partner', element: <CharacterPage /> },
+      { path: 'partner', element: withSuspense(<CharacterPage />) },
       // 通话记录两级页（设计稿 130:4 / 126:58；入口在角色页 / 我的页统计卡「通话」）
-      { path: 'calls', element: <CallsPage /> },
-      { path: 'calls/:id', element: <CallDetailPage /> },
+      { path: 'calls', element: withSuspense(<CallsPage />) },
+      { path: 'calls/:id', element: withSuspense(<CallDetailPage />) },
       // 兜底：未知路径（含已移除的旧路由）回聊天底座，避免客户端 404，也不把人扔回首页
       { path: '*', element: <Navigate to="/chat" replace /> },
     ],

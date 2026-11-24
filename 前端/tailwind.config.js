@@ -135,12 +135,37 @@ export default {
         sm: 'calc(var(--radius) - 4px)',
       },
       fontFamily: {
-        // 浅灰韩系：全站统一无衬线，数字按设置可切回 Playfair（见 index.css 的 --font-sans-stack）
-        sans: ['Inter', 'system-ui', '-apple-system', '"PingFang SC"', '"Microsoft YaHei"', 'sans-serif'],
-        // 眉标 / 小标题沿用同一套无衬线，仅靠字距与字重区分
-        serif: ['Inter', 'system-ui', '-apple-system', '"PingFang SC"', '"Microsoft YaHei"', 'sans-serif'],
+        // 无衬线：系统字体优先（小米 MiSans / 鸿蒙 / 苹方），中文不再依赖外链 webfont
+        sans: [
+          'system-ui',
+          '-apple-system',
+          '"MiSans"',
+          '"HarmonyOS Sans SC"',
+          '"PingFang SC"',
+          '"Noto Sans CJK SC"',
+          '"Microsoft YaHei"',
+          'sans-serif',
+        ],
+        // 眉标 / 小标题：真衬线（数字走自托管 Playfair，中文回退系统宋体/明朝体）
+        serif: [
+          '"Playfair Display"',
+          'Georgia',
+          '"Songti SC"',
+          '"STSong"',
+          '"Noto Serif CJK SC"',
+          'serif',
+        ],
         // 页面标题：无衬线 + 收紧字距（.display 里有 letter-spacing）
-        display: ['Inter', 'system-ui', '-apple-system', '"PingFang SC"', '"Microsoft YaHei"', 'sans-serif'],
+        display: [
+          'system-ui',
+          '-apple-system',
+          '"MiSans"',
+          '"HarmonyOS Sans SC"',
+          '"PingFang SC"',
+          '"Noto Sans CJK SC"',
+          '"Microsoft YaHei"',
+          'sans-serif',
+        ],
         // 信箱「深夜来信 Live」卡片专用：复古优雅的衬线体
         letter: ['"Averia Serif Libre"', '"Playfair Display"', 'Georgia', 'serif'],
       },
