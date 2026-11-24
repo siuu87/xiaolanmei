@@ -6,12 +6,22 @@
  * 和其他交互，避免到处抢手势。起手区按视口实时算，横竖屏切换自动跟着变。
  * pointer 与 touch 两套都监听，谁先成功算谁（去重），全程 passive、不 preventDefault。
  *
+ * 2026-11-24：用户手机是「系统侧滑返回」手势。最左缘那一小条（SYSTEM_BACK_ZONE）
+ * 让给系统原路返回，抽屉从它往里起手——这样贴边滑=系统返回，稍往里滑=开抽屉，
+ * 两者不打架。左上角汉堡按钮仍是最稳的兜底入口。
+ *
  * 起手点仍排掉：[data-no-drawer-swipe] 明确标记的块、输入框/文本域/可编辑区、
  * 以及自己能横向滚动的容器。
  */
 import { useEffect } from 'react';
 
-/** 左半屏起手区：每次按下时按当前视口宽度算，横竖屏切换不用重启页面 */
+/**
+ * 屏幕最左缘留给「系统侧滑返回」手势的宽度（px）。
+ * Android / iOS 的边缘返回一般从最左 ~20-30px 起手，这里取 28 让开。
+ * 贴着屏幕边缘往右滑 = 系统原路返回；从 28px 往右的左半屏 = 开抽屉。
+ */
+const SYSTEM_BACK_ZONE = 28;
+/** 左半屏起手区上界：每次按下时按当前视口宽度算，横竖屏切换不用重启页面 */
 const edgeZone = () => (typeof window === 'undefined' ? 44 : window.innerWidth / 2);
 /** 判定为「右滑唤出」的最小水平位移（真机手指不如模拟精准，48→36 更灵敏） */
 const MIN_DX = 36;
@@ -38,8 +48,8 @@ export function useEdgeSwipe(onSwipe: () => void, enabled = true): void {
     let firedAt = 0;
 
     const begin = (x: number, y: number, target: EventTarget | null) => {
-      // 只认屏幕左半边起手
-      if (x > edgeZone()) {
+      // 最左缘那一小条让给系统侧滑返回；抽屉只在它往里到半屏之间起手
+      if (x < SYSTEM_BACK_ZONE || x > edgeZone()) {
         tracking = false;
         return;
       }

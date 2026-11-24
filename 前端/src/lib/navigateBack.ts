@@ -1,20 +1,21 @@
 /**
- * 统一的「返回上一级」语义（2026-11-23 用户定：所有页面退出回上一级，不再一律回 chat）。
+ * 统一的「返回上一级」语义（2026-11-24 用户定：所有页面都按点击进来的方向原路返回）。
  *
- * react-router v6 里 location.key 为 'default' 表示这是会话里第一条历史（深链直接打开），
- * 此时 navigate(-1) 会毫无反应甚至退回站外，所以回退到 /chat 兜底。
+ * 有应用内历史（location.key 非 'default'）就 navigate(-1)，和手机系统侧滑返回手势
+ * 走的是同一条历史栈，行为一致；只有深链直接打开（会话里第一条历史，没有来路）
+ * 才用 fallback 兜底，默认回聊天底座 /chat。
  *
- * 用法：在组件里 `const back = useBack();` 然后 `onClick={back}`。
+ * 用法：在组件里 `const back = useBack(fallback?);` 然后 `onClick={back}`。
  */
 import { useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
-export function useBack(): () => void {
+export function useBack(fallback?: string): () => void {
   const navigate = useNavigate();
   const location = useLocation();
   return useCallback(() => {
-    // 有上一条应用内历史就退回去；深链直达（首条历史）才回聊天
+    // 有上一条应用内历史就原路返回；深链直达（没来路）才用兜底
     if (location.key && location.key !== 'default') navigate(-1);
-    else navigate('/chat');
-  }, [navigate, location.key]);
+    else navigate(fallback || '/chat');
+  }, [navigate, location.key, fallback]);
 }

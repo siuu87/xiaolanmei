@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useBack } from '@/lib/navigateBack';
@@ -20,7 +19,7 @@ export interface PageShellProps {
   title: string;
   /** 标题上方的小号英文眉标，如 DIARY */
   eyebrow?: string;
-  /** 返回目标，默认回聊天底座 */
+  /** 深链直达（没来路）时的返回兜底目标；有来路一律原路返回。默认回聊天底座 */
   backTo?: string;
   /** 是否显示返回键（从侧边栏进来的「首页」不需要） */
   showBack?: boolean;
@@ -58,8 +57,8 @@ export function PageShell({
   testId,
   children,
 }: PageShellProps) {
-  const navigate = useNavigate();
-  const goBack = useBack();
+  // 有来路一律原路返回；backTo 只在深链直达时兜底（系统侧滑返回走同一条历史栈）
+  const goBack = useBack(backTo);
 
   return (
     <div
@@ -87,7 +86,7 @@ export function PageShell({
             {showBack && (
               <button
                 type="button"
-                onClick={() => (backTo ? navigate(backTo) : goBack())}
+                onClick={goBack}
                 aria-label="返回"
                 className="icon-btn h-8 w-8 shrink-0"
               >
