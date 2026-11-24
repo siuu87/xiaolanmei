@@ -372,7 +372,8 @@ export function ToolboxCard({ open, onToggle }: { open: boolean; onToggle: () =>
 /* ---------------------------- D. 底部固定栏 ---------------------------- */
 
 export function StickyFooter() {
-  const openAppearance = useShellStore((s) => s.openAppearance);
+  const closeDrawer = useShellStore((s) => s.closeDrawer);
+  const navigate = useNavigate();
 
   return (
     <div className="sticky bottom-0 flex shrink-0 items-center gap-2 border-t border-border bg-surface px-4 py-2.5">
@@ -384,9 +385,12 @@ export function StickyFooter() {
       </div>
       <button
         type="button"
-        onClick={openAppearance}
-        aria-label="系统设置"
-        title="外观自定义"
+        onClick={() => {
+          closeDrawer();
+          navigate('/settings');
+        }}
+        aria-label="全部设置"
+        title="全部设置"
         data-testid="drawer-settings"
         className={cn(
           'flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition',

@@ -8,6 +8,11 @@
 #
 #
 #
+### 2026-11-24（四十改）左滑灵敏度提升 + 齿轮图标直达全部设置
+
+- **左滑唤出抽屉更灵敏**：useEdgeSwipe 触发位移 48→36、纵向容忍 0.7→1.0、放弃条件放宽（真机手指 imprecise 常被误判放弃）；AppLayout 根容器加 overscroll-behavior-x:none 阻止 Android/WebView 把左缘右滑当成系统返回手势。注：顶栏左上角汉堡按钮一直是可靠兜底入口。
+- **抽屉齿轮 = 全部设置**：StickyFooter 齿轮点击由「只开外观抽屉」改为关抽屉并跳转完整设置页 /settings（个人/AI/外观/通知/数据全段），符合用户「把全部设置移进设置图标」的要求。
+
 ### 2026-11-23（三十九改）心潮源码入库，修复侧车安装缺目录
 
 - **心潮源码入库**：此前 /xinchao/ 被 .gitignore 排除，VPS 上新 clone 的仓库没有心潮目录，sidecars-setup.sh 第 1 步即报「缺 /opt/xiaolanmei/xinchao」而中断。现放行心潮源码（xinchao-dynamic-mind 4.1.1，101 文件 / 1.1M），仅排除运行时 state / .env / node_modules。VPS 重跑 update.sh 拉到源码后，再跑 sidecars-setup.sh 即可装起心潮。

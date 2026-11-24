@@ -13,10 +13,10 @@ import { useEffect } from 'react';
 
 /** 左半屏起手区：每次按下时按当前视口宽度算，横竖屏切换不用重启页面 */
 const edgeZone = () => (typeof window === 'undefined' ? 44 : window.innerWidth / 2);
-/** 判定为「右滑唤出」的最小水平位移 */
-const MIN_DX = 48;
-/** 纵向漂移超过这个比例就不算横向手势（避免斜着划误触） */
-const MAX_DY_RATIO = 0.7;
+/** 判定为「右滑唤出」的最小水平位移（真机手指不如模拟精准，48→36 更灵敏） */
+const MIN_DX = 36;
+/** 纵向漂移超过这个比例就不算横向手势（放宽到 1.0，容忍真机斜划） */
+const MAX_DY_RATIO = 1.0;
 
 /** 起手点是不是落在「自己能横着滚」的容器里——是的话这个手势归它 */
 function inHorizontalScroller(el: Element | null): boolean {
@@ -64,8 +64,9 @@ export function useEdgeSwipe(onSwipe: () => void, enabled = true): void {
         if (now - firedAt < 300) return;
         firedAt = now;
         onSwipe();
-      } else if (dx < -8 || dy > dx * MAX_DY_RATIO + 20) {
-        // 往反方向划或明显纵向滚 → 放弃这一划
+      } else if (dx < -20 || (dx > 0 && dy > dx * MAX_DY_RATIO + 40)) {
+        // 明显往反方向划 / 明显纵向滚 → 放弃这一划。
+        // 真机起手常有几像素回弹或纵向漂移，别一有风吹草动就放弃（原来 -8/+20 太严）。
         tracking = false;
       }
     };

@@ -162,7 +162,9 @@ export function AppLayout() {
     <div
       className="flex h-dvh w-full overflow-hidden bg-background text-foreground"
       // 有 --app-h 时以它为准（键盘/地址栏变化），没有就退回 h-dvh
-      style={{ height: 'var(--app-h, 100dvh)' }}
+      // overscroll-behavior-x:none 阻止 Android/WebView 把屏幕左缘右滑当成「返回上一页」，
+      // 否则系统返回手势会抢在 useEdgeSwipe 前面吃掉这一划（真机划不出抽屉的主因）
+      style={{ height: 'var(--app-h, 100dvh)', overscrollBehaviorX: 'none' }}
     >
       {/* 桌面侧边栏（沉浸式时收起）。不做「实体」：无边框，底色直接用聊天页的
           --chat-bg——在聊天页上与页面背景完全同色，导航就像悬浮在页面本身上
