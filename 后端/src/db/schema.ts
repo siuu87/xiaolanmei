@@ -1020,6 +1020,8 @@ export const galleryItems = sqliteTable('gallery_items', {
   mime: text('mime'),
   note: text('note'), // 一句话说明（用户可以写，AI 以后也能写）
   tags: text('tags'), // JSON: string[]
+  /** 分类（2026-11-24）：自拍 / 合照 / 美食 / 风景 / 宠物 / 物件 / 截图 / 表情包 / 其他；空 = 待分类 */
+  category: text('category').notNull().default(''),
   takenAt: integer('taken_at'), // 拍摄/记录时间，缺省用 createdAt
   sortOrder: integer('sort_order').notNull().default(0),
   createdAt: integer('created_at').notNull(),

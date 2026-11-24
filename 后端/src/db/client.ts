@@ -1203,6 +1203,12 @@ export function initDatabase(): void {
     sqlite.exec(`ALTER TABLE calls ADD COLUMN direction TEXT`);
   }
 
+  // 相册分类（2026-11-24）：自拍 / 合照 / 美食 / 风景 / 宠物 / 物件 / 截图 / 表情包 / 其他
+  const galleryCols = sqlite.prepare(`PRAGMA table_info(gallery_items)`).all() as { name: string }[];
+  if (!galleryCols.some((c) => c.name === 'category')) {
+    sqlite.exec(`ALTER TABLE gallery_items ADD COLUMN category TEXT NOT NULL DEFAULT ''`);
+  }
+
   migrateDietPersonaVars(sqlite);
 }
 

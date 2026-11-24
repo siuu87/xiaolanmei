@@ -1,9 +1,10 @@
 /**
- * 相册（2026-11-18 三十五改造）＝ 两个标签页：
+ * 相册（2026-11-18 三十五改造，2026-11-24 加「聊天图自动入册 + 他分类」）＝ 两个标签页：
  *
  * - **照片墙**（默认）：本地相册——复用 `POST /api/upload` 落盘 + `galleryItems` 表存元数据
- *   （后端 /api/gallery 全套 CRUD 早就在，只是页面一度被撤掉）。按天分组照片墙，
- *   多选上传、点开大图、写备注、删除（软删）。
+ *   （后端 /api/gallery 全套 CRUD）。按天分组照片墙，多选上传、点开大图、写备注、删除（软删）。
+ *   2026-11-24 起：聊天里发过的图会自动登记进来（打开相册时静默同步一次），
+ *   顶部可按「他」分好的类别筛选，点「他分类」让识图模型逐张写类别 + 标签 + 一句话描述。
  * - **记忆相册**：Remember-Me 的 Dusk Archive Dashboard（2026-10-20 起的形态保留），
  *   侧车在线给入口卡、离线给启动说明。
  *
@@ -18,6 +19,7 @@ import {
   ImagePlus,
   Loader2,
   RefreshCw,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -26,15 +28,19 @@ import { ExitButton } from '@/components/ExitButton';
 import { cn } from '@/lib/utils';
 import { createPortal } from 'react-dom';
 import {
+  GALLERY_CATEGORIES,
+  classifyGallery,
   deleteGalleryItem,
   getRememberMeStatus,
   listGallery,
+  syncChatImages,
   uploadToGallery,
   type GalleryItemDTO,
   type RememberMeStatus,
 } from '@/lib/api/gallery';
 
 type Tab = 'wall' | 'remember';
+type CatFilter = '全部' | '未分类' | (typeof GALLERY_CATEGORIES)[number];
 
 /** 「今天 / 昨天 / M月D日 / YYYY年M月D日」 */
 function dayLabel(ts: number): string {
@@ -92,7 +98,7 @@ export function GalleryPage() {
 }
 
 /* ------------------------------------------------------------------ */
-/* 照片墙：本地相册（按天分组 + 多选上传 + 大图回看）                    */
+/* 照片墙：本地相册（按天分组 + 多选上传 + 大图回看 + 分类）             */
 /* ------------------------------------------------------------------ */
 
 function PhotoWall() {
@@ -100,7 +106,12 @@ function PhotoWall() {
   const [uploading, setUploading] = useState(false);
   const [uploadErr, setUploadErr] = useState('');
   const [viewing, setViewing] = useState<GalleryItemDTO | null>(null);
+  const [cat, setCat] = useState<CatFilter>('全部');
+  const [syncing, setSyncing] = useState(false);
+  const [classifying, setClassifying] = useState(false);
+  const [classifyMsg, setClassifyMsg] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const syncedRef = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -110,8 +121,24 @@ function PhotoWall() {
     }
   }, []);
 
+  // 首次打开：静默把聊天里发过的图补进相册，再拉列表
   useEffect(() => {
-    void load();
+    let alive = true;
+    (async () => {
+      if (!syncedRef.current) {
+        syncedRef.current = true;
+        try {
+          const r = await syncChatImages();
+          if (alive && r.added > 0) setClassifyMsg(`从聊天里找到 ${r.added} 张图，已放进相册`);
+        } catch {
+          /* 后端老版本没有这个接口也不影响看照片 */
+        }
+      }
+      if (alive) await load();
+    })();
+    return () => {
+      alive = false;
+    };
   }, [load]);
 
   const pick = () => fileRef.current?.click();
@@ -120,6 +147,7 @@ function PhotoWall() {
     if (!files?.length) return;
     setUploading(true);
     setUploadErr('');
+    setClassifyMsg('');
     let failed = 0;
     for (const f of Array.from(files)) {
       try {
@@ -134,24 +162,90 @@ function PhotoWall() {
     void load();
   };
 
+  const manualSync = async () => {
+    setSyncing(true);
+    setClassifyMsg('');
+    try {
+      const r = await syncChatImages();
+      setClassifyMsg(r.added ? `又找到 ${r.added} 张聊天图，已放进相册` : '聊天里的图都已经在相册里了');
+      await load();
+    } catch {
+      setClassifyMsg('同步失败：后端还没更新到这个版本');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const classify = async (ids?: string[]) => {
+    if (classifying) return;
+    setClassifying(true);
+    setClassifyMsg(ids ? '让他看看这张…' : '让他一张张看过去…');
+    let done = 0;
+    let failed = 0;
+    try {
+      for (let round = 0; round < 40; round++) {
+        const r = await classifyGallery({ ids, limit: ids ? ids.length : 6 });
+        done += r.classified;
+        failed += r.failed;
+        setClassifyMsg(`整理中… 已分好 ${done} 张${failed ? `（${failed} 张没看懂）` : ''}`);
+        await load();
+        if (ids || r.remaining <= 0 || r.classified === 0) break;
+      }
+      setClassifyMsg(ids ? '这张整理好了' : `整理完成：分好 ${done} 张${failed ? `，${failed} 张没看懂` : ''}`);
+    } catch (e) {
+      const msg = (e as Error)?.message ?? '';
+      setClassifyMsg(
+        msg.includes('识图') || msg.includes('模型')
+          ? '还没配识图模型：去「设置 → 模型参数」选一个能看图的模型'
+          : '整理失败：检查后端/模型通道',
+      );
+    } finally {
+      setClassifying(false);
+      void load();
+    }
+  };
+
+  /** 分类计数（全部来自当前列表，切分类不重新请求） */
+  const catCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    m.set('全部', items?.length ?? 0);
+    for (const g of items ?? []) {
+      const key = g.category || '未分类';
+      m.set(key, (m.get(key) ?? 0) + 1);
+    }
+    return m;
+  }, [items]);
+
+  const cats: CatFilter[] = useMemo(() => {
+    const present = GALLERY_CATEGORIES.filter((c) => (catCounts.get(c) ?? 0) > 0);
+    return ['全部', ...present, ...((catCounts.get('未分类') ?? 0) > 0 ? (['未分类'] as CatFilter[]) : [])];
+  }, [catCounts]);
+
+  const filtered = useMemo(() => {
+    if (!items) return [];
+    if (cat === '全部') return items;
+    return items.filter((g) => (cat === '未分类' ? !g.category : g.category === cat));
+  }, [items, cat]);
+
   /** 按天分组（takenAt 缺了用 createdAt），新的天在前 */
   const groups = useMemo(() => {
-    if (!items) return [];
     const map = new Map<string, GalleryItemDTO[]>();
-    for (const g of items) {
+    for (const g of filtered) {
       const key = dayLabel(g.takenAt ?? g.createdAt);
       const arr = map.get(key) ?? [];
       arr.push(g);
       map.set(key, arr);
     }
     return [...map.entries()];
-  }, [items]);
+  }, [filtered]);
 
   const remove = async (id: string) => {
     setItems((prev) => (prev ? prev.filter((g) => g.id !== id) : prev));
     setViewing(null);
     void deleteGalleryItem(id).catch(() => {});
   };
+
+  const pending = items?.filter((g) => !g.category).length ?? 0;
 
   return (
     <div className="px-4 py-4" data-testid="photo-wall">
@@ -164,23 +258,75 @@ function PhotoWall() {
         onChange={(e) => void onFiles(e.target.files)}
       />
 
-      {/* 顶部一行：计数 + 上传 */}
-      <div className="mb-3 flex items-center justify-between">
+      {/* 顶栏：计数 + 两个「他」的动作 + 传照片 */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <span className="text-[12px] text-muted-foreground">
           {items ? `${items.length} 张照片` : '…'}
+          {pending ? <span className="ml-1 text-[11px] text-amber-500">{pending} 张待他整理</span> : null}
         </span>
-        <button
-          type="button"
-          onClick={pick}
-          data-testid="photo-upload"
-          disabled={uploading}
-          className="flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-[12px] font-medium text-primary-foreground transition active:scale-95 disabled:opacity-60"
-        >
-          {uploading ? <Loader2 size={13} className="animate-spin" /> : <ImagePlus size={13} />}
-          {uploading ? '上传中…' : '传照片'}
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void manualSync()}
+            disabled={syncing || classifying}
+            data-testid="gallery-sync-chat"
+            className="flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-1.5 text-[11.5px] text-muted-foreground transition active:scale-95 disabled:opacity-50"
+          >
+            {syncing ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+            从聊天导入
+          </button>
+          <button
+            type="button"
+            onClick={() => void classify()}
+            disabled={classifying || !items?.length}
+            data-testid="gallery-classify"
+            className="flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11.5px] font-medium text-amber-600 transition active:scale-95 disabled:opacity-50 dark:text-amber-400"
+          >
+            {classifying ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+            他分类
+          </button>
+          <button
+            type="button"
+            onClick={pick}
+            data-testid="photo-upload"
+            disabled={uploading}
+            className="flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-[12px] font-medium text-primary-foreground transition active:scale-95 disabled:opacity-60"
+          >
+            {uploading ? <Loader2 size={13} className="animate-spin" /> : <ImagePlus size={13} />}
+            {uploading ? '上传中…' : '传照片'}
+          </button>
+        </div>
       </div>
-      {uploadErr ? <p className="mb-3 text-[11.5px] text-destructive">{uploadErr}</p> : null}
+      {uploadErr ? <p className="mb-2 text-[11.5px] text-destructive">{uploadErr}</p> : null}
+      {classifyMsg ? (
+        <p className="mb-2 text-[11.5px] leading-5 text-muted-foreground" data-testid="gallery-classify-msg">
+          {classifyMsg}
+        </p>
+      ) : null}
+
+      {/* 分类筛选条：只有真有照片时才占位置 */}
+      {items && items.length > 0 ? (
+        <div className="mb-3 flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+          {cats.map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => setCat(c)}
+              data-testid={`gallery-cat-${c}`}
+              aria-pressed={cat === c}
+              className={cn(
+                'shrink-0 rounded-full px-2.5 py-1 text-[11.5px] transition',
+                cat === c
+                  ? 'bg-foreground text-background'
+                  : 'bg-surface-2 text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {c}
+              <span className="ml-1 text-[10px] opacity-60">{catCounts.get(c) ?? 0}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {!items ? (
         <div className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground">
@@ -193,9 +339,13 @@ function PhotoWall() {
           </span>
           <p className="mt-3 text-[13px] text-foreground">还没有照片</p>
           <p className="mt-1 text-[11.5px] leading-5 text-muted-foreground">
-            点右上「传照片」，把想留下的瞬间放进来
+            聊天里发过的图会自动收进来；也可以点右上「传照片」手动加
           </p>
         </div>
+      ) : filtered.length === 0 ? (
+        <p className="py-10 text-center text-[12px] text-muted-foreground">
+          这个分类下还没有照片
+        </p>
       ) : (
         <div className="flex flex-col gap-5">
           {groups.map(([label, list]) => (
@@ -219,6 +369,15 @@ function PhotoWall() {
                       loading="lazy"
                       className="h-full w-full object-cover transition group-active:scale-[1.03]"
                     />
+                    {g.category ? (
+                      <span className="absolute bottom-1 left-1 rounded-full bg-black/55 px-1.5 py-0.5 text-[9px] leading-none text-white">
+                        {g.category}
+                      </span>
+                    ) : (
+                      <span className="absolute bottom-1 left-1 rounded-full bg-amber-500/80 px-1.5 py-0.5 text-[9px] leading-none text-white">
+                        待整理
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -235,7 +394,7 @@ function PhotoWall() {
             className="fixed inset-0 z-[1600] flex flex-col bg-black"
             onClick={() => setViewing(null)}
           >
-            <div className="flex items-center justify-between p-4">
+            <div className="flex items-center justify-between p-4" style={{ paddingTop: 'calc(var(--safe-t, 0px) + 1rem)' }}>
               <span className="text-[12px] text-white/70">
                 {dayLabel(viewing.takenAt ?? viewing.createdAt)}
               </span>
@@ -256,10 +415,32 @@ function PhotoWall() {
                 className="max-h-full max-w-full rounded-lg object-contain"
               />
             </div>
-            <div className="flex items-center justify-between gap-3 p-5" onClick={(e) => e.stopPropagation()}>
-              <p className="min-w-0 flex-1 truncate text-[12px] text-white/70">
-                {viewing.note || viewing.name || ''}
-              </p>
+            <div
+              className="flex items-center justify-between gap-3 p-5"
+              style={{ paddingBottom: 'calc(var(--safe-b, 0px) + 1.25rem)' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[12px] text-white/80">
+                  {viewing.note || viewing.name || ''}
+                </p>
+                <p className="mt-0.5 truncate text-[10.5px] text-white/45">
+                  {viewing.category ? `#${viewing.category}` : '他还没整理这张'}
+                  {viewing.tags.length ? ` · ${viewing.tags.map((t) => `#${t}`).join(' ')}` : ''}
+                </p>
+              </div>
+              {!viewing.category ? (
+                <button
+                  type="button"
+                  aria-label="让他整理这张照片"
+                  data-testid="photo-classify-one"
+                  onClick={() => void classify([viewing.id])}
+                  disabled={classifying}
+                  className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-amber-500/20 px-3 text-[11.5px] text-amber-300 transition active:scale-95 disabled:opacity-50"
+                >
+                  <Sparkles size={13} /> 让他整理
+                </button>
+              ) : null}
               <button
                 type="button"
                 aria-label="删除这张照片"

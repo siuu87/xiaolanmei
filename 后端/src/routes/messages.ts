@@ -4,6 +4,7 @@ import { db } from '../db/client.js';
 import { messages } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
 import { evolveForMessage } from '../emotion/service.js';
+import { syncMessageImages } from '../services/gallerySync.js';
 
 interface CreateMessageBody {
   id?: string;
@@ -94,6 +95,13 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
       })
       .run();
     maybeEvolve(mid, status);
+    // 发过的图即时进相册（幂等，失败不影响消息落库）
+    try {
+      const added = syncMessageImages(mid);
+      if (added) console.log(`🖼 相册：消息 ${mid} 登记 ${added} 张图`);
+    } catch (err) {
+      console.error('相册登记失败', err);
+    }
     reply.code(201).send({ id: mid, conversationId: id, createdAt: ts });
   });
 

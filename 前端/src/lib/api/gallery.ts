@@ -15,6 +15,8 @@ export interface GalleryItemDTO {
   mime: string | null;
   note: string | null;
   tags: string[];
+  /** 分类：自拍 / 合照 / 美食 / 风景 / 宠物 / 物件 / 截图 / 表情包 / 其他；空 = 待分类 */
+  category: string;
   takenAt: number | null;
   sortOrder: number;
   createdAt: number;
@@ -25,10 +27,49 @@ export interface GalleryTagCount {
   count: number;
 }
 
-export const listGallery = (tag?: string) =>
-  request<GalleryItemDTO[]>(`/api/gallery${tag ? `?tag=${encodeURIComponent(tag)}` : ''}`);
+export interface GalleryCategoryCount {
+  category: string;
+  count: number;
+}
+
+/** 相册分类（和后端 GALLERY_CATEGORIES 保持一致） */
+export const GALLERY_CATEGORIES = [
+  '自拍',
+  '合照',
+  '美食',
+  '风景',
+  '宠物',
+  '物件',
+  '截图',
+  '表情包',
+  '其他',
+] as const;
+
+export const listGallery = (opts?: { tag?: string; category?: string }) => {
+  const q = new URLSearchParams();
+  if (opts?.tag) q.set('tag', opts.tag);
+  if (opts?.category) q.set('category', opts.category);
+  const s = q.toString();
+  return request<GalleryItemDTO[]>(`/api/gallery${s ? `?${s}` : ''}`);
+};
 
 export const listGalleryTags = () => request<GalleryTagCount[]>('/api/gallery/tags');
+
+export const listGalleryCategories = () =>
+  request<GalleryCategoryCount[]>('/api/gallery/categories');
+
+/** 把聊天里发过的图登记进相册（幂等） */
+export const syncChatImages = () =>
+  request<{ ok: true; scanned: number; withImages: number; added: number }>('/api/gallery/sync-chat', {
+    method: 'POST',
+  });
+
+/** 让他整理照片：一次一小批，返回 remaining，前端循环到 0 */
+export const classifyGallery = (opts?: { ids?: string[]; limit?: number }) =>
+  request<{ ok: true; classified: number; failed: number; remaining: number; model?: string; message?: string }>(
+    '/api/gallery/classify',
+    { method: 'POST', body: JSON.stringify(opts ?? {}) },
+  );
 
 export const createGalleryItem = (input: {
   url: string;
@@ -36,6 +77,7 @@ export const createGalleryItem = (input: {
   mime?: string;
   note?: string;
   tags?: string[];
+  category?: string;
 }) =>
   request<{ id: string; createdAt: number }>('/api/gallery', {
     method: 'POST',
@@ -44,7 +86,7 @@ export const createGalleryItem = (input: {
 
 export const patchGalleryItem = (
   id: string,
-  patch: Partial<{ name: string; note: string; tags: string[]; takenAt: number; sortOrder: number }>,
+  patch: Partial<{ name: string; note: string; tags: string[]; category: string; takenAt: number; sortOrder: number }>,
 ) => request<{ ok: true }>(`/api/gallery/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
 
 export const deleteGalleryItem = (id: string) =>
