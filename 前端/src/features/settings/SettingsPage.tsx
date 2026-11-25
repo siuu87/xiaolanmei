@@ -594,6 +594,10 @@ export function SettingsPage() {
                   {fetchModelsMsg && (
                     <p className="mt-1 text-[11px] text-muted-foreground">{fetchModelsMsg}</p>
                   )}
+                  <p className="mt-1 text-[10.5px] leading-4 text-muted-foreground/70">
+                    拉取失败一般是服务器到该地址不通（被墙 / 域名失效），不是模型名的问题；
+                    不用管它，直接在框里手填模型名保存，照样能用。
+                  </p>
                 </div>
                 <div className="flex justify-end gap-2">
                   <Button variant="outline" onClick={closeEditor}>
