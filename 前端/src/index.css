@@ -678,37 +678,149 @@
   }
 }
 
-/* 开屏：银杏叶 */
-.ginkgo-leaf {
+/* 开屏：银杏 SSR（一片叶子慢慢落下） */
+.ssr-leaf-stage {
   position: absolute;
-  top: -12vh;
-  display: block;
-  will-change: transform;
-  animation-name: ginkgo-fall;
-  animation-timing-function: linear;
-  animation-iteration-count: 1;
-  animation-fill-mode: both;
-  filter: drop-shadow(0 4px 8px rgba(120, 80, 20, 0.18));
+  inset: 0;
+  pointer-events: none;
 }
-@keyframes ginkgo-fall {
+.ssr-leaf {
+  position: absolute;
+  left: 58%;
+  top: -10%;
+  filter: drop-shadow(0 10px 18px rgba(100, 60, 12, 0.3));
+  animation: ssr-leaf-fall 3.2s cubic-bezier(0.37, 0.01, 0.63, 1) forwards;
+  will-change: transform;
+}
+@keyframes ssr-leaf-fall {
   0% {
-    transform: translate3d(0, -12vh, 0) rotate(0deg);
+    transform: translate3d(-10vw, -16vh, 0) rotate(-28deg) rotateY(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  30% {
+    transform: translate3d(8vw, 24vh, 0) rotate(12deg) rotateY(110deg);
+  }
+  55% {
+    transform: translate3d(-5vw, 54vh, 0) rotate(-10deg) rotateY(230deg);
+  }
+  80% {
+    transform: translate3d(10vw, 84vh, 0) rotate(16deg) rotateY(340deg);
   }
   100% {
-    transform: translate3d(var(--sway, 30px), 118vh, 0) rotate(var(--spin, 420deg));
+    transform: translate3d(2vw, 116vh, 0) rotate(8deg) rotateY(430deg);
+    opacity: 0.95;
   }
 }
-@keyframes room-push {
+.ssr-leaf-stage.is-static .ssr-leaf {
+  top: 38%;
+  left: 52%;
+  animation: none;
+  transform: rotate(12deg);
+  opacity: 0.9;
+}
+
+.ssr-stars {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(1.4px 1.4px at 18% 26%, rgba(255, 244, 218, 0.8), transparent 60%),
+    radial-gradient(1.2px 1.2px at 72% 18%, rgba(255, 244, 218, 0.55), transparent 60%),
+    radial-gradient(1.6px 1.6px at 84% 62%, rgba(255, 244, 218, 0.7), transparent 60%),
+    radial-gradient(1.1px 1.1px at 36% 74%, rgba(255, 244, 218, 0.5), transparent 60%),
+    radial-gradient(1.3px 1.3px at 56% 42%, rgba(255, 244, 218, 0.45), transparent 60%);
+  background-size: 220px 260px;
+  animation: ssr-twinkle 5s ease-in-out infinite alternate;
+}
+@keyframes ssr-twinkle {
   from {
-    transform: scale(1.06);
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ssr-wind {
+  position: absolute;
+  left: -40%;
+  top: 24%;
+  height: 1px;
+  width: 180%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: ssr-wind-move 7s linear infinite;
+}
+.ssr-wind-2 {
+  top: 63%;
+  animation-duration: 9.5s;
+  animation-delay: -3s;
+}
+@keyframes ssr-wind-move {
+  from {
+    transform: translateX(-18%);
+  }
+  to {
+    transform: translateX(18%);
+  }
+}
+
+.ssr-dust {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(1.5px 1.5px at 12% 42%, rgba(255, 228, 170, 0.75), transparent 65%),
+    radial-gradient(1.2px 1.2px at 48% 68%, rgba(255, 238, 196, 0.6), transparent 65%),
+    radial-gradient(1.7px 1.7px at 78% 30%, rgba(255, 228, 170, 0.55), transparent 65%),
+    radial-gradient(1.1px 1.1px at 62% 82%, rgba(255, 238, 196, 0.5), transparent 65%);
+  background-size: 300px 340px;
+  animation: ssr-dust-drift 12s linear infinite;
+}
+@keyframes ssr-dust-drift {
+  from {
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    transform: translate3d(18px, -14px, 0);
+  }
+}
+
+.ssr-beam {
+  filter: blur(26px);
+  animation: ssr-beam 5s ease-in-out infinite alternate;
+}
+@keyframes ssr-beam {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 0.8;
+  }
+}
+
+@keyframes ssr-room-push {
+  from {
+    transform: scale(1.08);
   }
   to {
     transform: scale(1);
   }
 }
+
 @media (prefers-reduced-motion: reduce) {
-  .ginkgo-leaf {
-    display: none;
+  .ssr-leaf,
+  .ssr-stars,
+  .ssr-wind,
+  .ssr-dust,
+  .ssr-beam {
+    animation: none !important;
+  }
+  .ssr-leaf {
+    top: 38%;
+    left: 52%;
+    transform: rotate(12deg);
+    opacity: 0.9;
   }
 }
 

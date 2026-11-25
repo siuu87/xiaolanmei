@@ -3,77 +3,42 @@ import { createPortal } from 'react-dom';
 import { useAppStore } from '@/stores/appStore';
 
 /**
- * 开屏（2026-11-25，银杏版）。
+ * 开屏（2026-11-25，银杏 SSR 版）。
  *
- * 两套皮肤都是「一片银杏飘下来」：
- * - 默认：暖纸色背景 + 飘落的银杏叶；
- * - room：房间图 + 银杏叶落到桌面上（图本身有桌面、灯和窗）。
- *
- * 纯 CSS + 内联 SVG，不加载图片/模型；1.7 秒后淡出，点一下跳过；
- * `prefers-reduced-motion` 时叶子静止、只做淡出。
+ * 参考白起 SSR 的感觉：**一片**银杏叶在风里慢慢落下来，不是一堆叶子。
+ * - 默认主题：暖纸色 / 墨色（跟随系统深浅）背景 + 风线 + 微尘；
+ * - room 主题：房间图 + 那片叶子落到桌面上。
+ * 颜色跟随 `prefers-color-scheme`；系统切深浅时开屏当场跟着变。
+ * 纯 CSS + 内联 SVG，不加载图片/模型；2.6 秒后淡出，点一下跳过。
  */
-const HOLD_MS = 1700;
-const FADE_MS = 520;
+const HOLD_MS = 2600;
+const FADE_MS = 600;
 
-interface Leaf {
-  left: number;
-  size: number;
-  delay: number;
-  duration: number;
-  sway: number;
-  spin: number;
-  opacity: number;
-}
-
-/** 固定的一组叶子（不是每次随机，避免刷新时闪来闪去） */
-const LEAVES: Leaf[] = Array.from({ length: 22 }, (_, i) => {
-  const seed = (i * 9301 + 49297) % 233280;
-  const r = seed / 233280;
-  return {
-    left: ((i * 47 + 5) % 100) + r * 4,
-    size: 26 + ((i * 9) % 22),
-    delay: -((i * 1.37) % 7),
-    duration: 5.2 + ((i * 1.9) % 4.5),
-    sway: 18 + ((i * 23) % 46),
-    spin: 240 + ((i * 97) % 420),
-    opacity: 0.7 + ((i * 13) % 30) / 100,
-  };
-});
-
-function GinkgoLeaf({ leaf }: { leaf: Leaf }) {
+function GinkgoLeaf({ size = 58 }: { size?: number }) {
   return (
-    <span
-      className="ginkgo-leaf"
-      style={{
-        left: `${leaf.left}%`,
-        width: leaf.size,
-        height: leaf.size,
-        opacity: leaf.opacity,
-        animationDelay: `${leaf.delay}s`,
-        animationDuration: `${leaf.duration}s`,
-        // 让每片叶子左右摆动的幅度/方向不同
-        ['--sway' as string]: `${leaf.sway}px`,
-        ['--spin' as string]: `${leaf.spin}deg`,
-      }}
-    >
-      <svg viewBox="0 0 32 32" className="h-full w-full">
-        {/* 银杏叶：底部叶柄 + 上面扇形叶片，顶端一个小缺口 */}
-        <path
-          d="M16 21 L5 10 A13 13 0 0 1 15 5 L16 8 L17 5 A13 13 0 0 1 27 10 Z"
-          fill="#d9a63f"
-          stroke="#b97f2c"
-          strokeWidth="0.6"
-          strokeLinejoin="round"
-        />
-        <path d="M16 21V29" stroke="#a97c34" strokeWidth="1.2" strokeLinecap="round" opacity="0.7" />
-      </svg>
-    </span>
+    <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden>
+      <path
+        d="M16 21 L5 10 A13 13 0 0 1 15 5 L16 8 L17 5 A13 13 0 0 1 27 10 Z"
+        fill="url(#ssr-gold)"
+        stroke="#b97f2c"
+        strokeWidth="0.5"
+        strokeLinejoin="round"
+      />
+      <path d="M16 21V29" stroke="#a97c34" strokeWidth="1.1" strokeLinecap="round" opacity="0.7" />
+      <defs>
+        <linearGradient id="ssr-gold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#f7d98d" />
+          <stop offset="55%" stopColor="#dca743" />
+          <stop offset="100%" stopColor="#b57c28" />
+        </linearGradient>
+      </defs>
+    </svg>
   );
 }
 
 export function SplashScreen() {
   const skin = useAppStore((s) => s.skin);
-  const key = `blueberry.splash.ginkgo.${skin}`;
+  const key = `blueberry.splash.ssr.${skin}`;
   const [visible, setVisible] = useState(() => {
     try {
       return !sessionStorage.getItem(key);
@@ -82,6 +47,13 @@ export function SplashScreen() {
     }
   });
   const [fading, setFading] = useState(false);
+  const [dark, setDark] = useState(() => {
+    try {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    } catch {
+      return true;
+    }
+  });
   const reduce = useRef(false);
 
   useEffect(() => {
@@ -92,6 +64,20 @@ export function SplashScreen() {
     }
   }, []);
 
+  // 跟随系统深浅：开屏期间系统切了也马上变
+  useEffect(() => {
+    let mq: MediaQueryList | null = null;
+    try {
+      mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const onChange = (e: MediaQueryListEvent) => setDark(e.matches);
+      setDark(mq.matches);
+      mq.addEventListener?.('change', onChange);
+      return () => mq?.removeEventListener?.('change', onChange);
+    } catch {
+      return;
+    }
+  }, []);
+
   useEffect(() => {
     if (!visible) return;
     try {
@@ -99,7 +85,7 @@ export function SplashScreen() {
     } catch {
       /* 隐私模式忽略 */
     }
-    const hold = reduce.current ? 800 : HOLD_MS;
+    const hold = reduce.current ? 900 : HOLD_MS;
     const t1 = window.setTimeout(() => setFading(true), hold);
     const t2 = window.setTimeout(() => setVisible(false), hold + FADE_MS);
     return () => {
@@ -113,17 +99,18 @@ export function SplashScreen() {
   const skip = () => {
     if (fading) return;
     setFading(true);
-    window.setTimeout(() => setVisible(false), 360);
+    window.setTimeout(() => setVisible(false), 380);
   };
 
   const room = skin === 'jupiter';
+  const bg = dark ? 'bg-[#080a0f]' : 'bg-[#f4efe3]';
 
   return createPortal(
     <div
       data-testid="splash-screen"
       onClick={skip}
       onTouchStart={skip}
-      className="fixed inset-0 z-[5000] overflow-hidden transition-opacity duration-[520ms]"
+      className={`fixed inset-0 z-[5000] overflow-hidden ${bg} transition-opacity duration-[600ms]`}
       style={{ opacity: fading ? 0 : 1, pointerEvents: fading ? 'none' : 'auto' }}
       aria-hidden
     >
@@ -133,28 +120,63 @@ export function SplashScreen() {
             src="/splash/room-home.jpg"
             alt=""
             className="absolute inset-0 h-full w-full object-cover"
-            style={{ animation: reduce.current ? undefined : 'room-push 7s cubic-bezier(0.22, 1, 0.36, 1) both' }}
+            style={{ animation: reduce.current ? undefined : 'ssr-room-push 8s cubic-bezier(0.22, 1, 0.36, 1) both' }}
           />
-          <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(20,12,6,0.35),rgba(20,12,6,0.08)_40%,rgba(20,12,6,0.45))]" />
+          <div
+            className={
+              dark
+                ? 'absolute inset-0 bg-[linear-gradient(180deg,rgba(6,6,10,0.72),rgba(6,6,10,0.25)_42%,rgba(6,6,10,0.78))]'
+                : 'absolute inset-0 bg-[linear-gradient(180deg,rgba(40,26,12,0.34),rgba(40,26,12,0.05)_42%,rgba(40,26,12,0.42))]'
+            }
+          />
         </>
       ) : (
         <>
-          <div className="absolute inset-0 bg-[#f2eee4]" />
-          <div className="absolute inset-0 bg-[radial-gradient(80%_60%_at_50%_20%,rgba(255,252,245,0.95),transparent_70%),radial-gradient(70%_50%_at_80%_90%,rgba(214,196,160,0.35),transparent_70%)]" />
-          <div className="pointer-events-none absolute -left-10 top-1/3 h-40 w-40 rounded-full bg-[#d9c38f]/20 blur-3xl" />
-          <div className="pointer-events-none absolute -right-12 bottom-1/4 h-52 w-52 rounded-full bg-[#c9a25a]/15 blur-3xl" />
+          {dark ? (
+            <>
+              <div className="absolute inset-0 bg-[radial-gradient(85%_60%_at_50%_12%,rgba(150,96,42,0.28),transparent_62%),radial-gradient(60%_45%_at_82%_86%,rgba(58,74,118,0.22),transparent_70%)]" />
+              <div className="ssr-stars" />
+            </>
+          ) : (
+            <>
+              <div className="absolute inset-0 bg-[radial-gradient(85%_60%_at_50%_18%,rgba(255,252,244,0.98),transparent_70%),radial-gradient(65%_50%_at_82%_88%,rgba(210,188,148,0.38),transparent_72%)]" />
+              <div className="absolute -left-16 top-1/4 h-52 w-52 rounded-full bg-[#d9c38f]/20 blur-3xl" />
+            </>
+          )}
+          {/* 斜着的一束柔光，像 SSR 里的天光 */}
+          <div
+            className={
+              dark
+                ? 'ssr-beam absolute -left-1/4 top-[-10%] h-[140%] w-[80%] rotate-[18deg] bg-[linear-gradient(90deg,transparent,rgba(255,220,160,0.10),transparent)]'
+                : 'ssr-beam absolute -left-1/4 top-[-10%] h-[140%] w-[80%] rotate-[18deg] bg-[linear-gradient(90deg,transparent,rgba(255,255,255,0.55),transparent)]'
+            }
+          />
         </>
       )}
 
-      {/* 银杏叶：两层，深浅错开 */}
-      <div className="pointer-events-none absolute inset-0">
-        {LEAVES.map((leaf, i) => (
-          <GinkgoLeaf key={i} leaf={leaf} />
-        ))}
+      {/* 风线：细、慢、只做气氛 */}
+      <div className={`ssr-wind ${dark ? 'opacity-40' : 'opacity-25'}`} />
+      <div className={`ssr-wind ssr-wind-2 ${dark ? 'opacity-30' : 'opacity-20'}`} />
+
+      {/* 中间一团很淡的暖光，让那片叶子有“落点” */}
+      <div
+        className={`pointer-events-none absolute left-1/2 top-[30%] h-64 w-64 -translate-x-1/2 rounded-full blur-3xl ${
+          dark ? 'bg-amber-500/15' : 'bg-amber-200/35'
+        }`}
+      />
+
+      {/* 微尘 */}
+      <div className={`ssr-dust ${dark ? 'opacity-70' : 'opacity-40'}`} />
+
+      {/* 那一片叶子 */}
+      <div className={`ssr-leaf-stage ${reduce.current ? 'is-static' : ''}`}>
+        <div className="ssr-leaf">
+          <GinkgoLeaf size={72} />
+        </div>
       </div>
 
-      {/* 底部只有一层很淡的暖光，不再放品牌字，保持“一片银杏落下来”的感觉 */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[26%] bg-gradient-to-t from-black/25 to-transparent" />
+      {/* 暗角 */}
+      <div className={`pointer-events-none absolute inset-0 ${dark ? 'bg-[radial-gradient(120%_90%_at_50%_50%,transparent_45%,rgba(0,0,0,0.55))]' : 'bg-[radial-gradient(120%_90%_at_50%_50%,transparent_50%,rgba(80,58,28,0.22))]'}`} />
     </div>,
     document.body,
   );
