@@ -33,6 +33,7 @@ import { getSettings } from '@/lib/api/settings';
  */
 export function AppLayout() {
   const theme = useAppStore((s) => s.theme);
+  const skin = useAppStore((s) => s.skin);
   const immersive = useImmersiveStore((s) => s.immersive);
   const numFont = useAppStore((s) => s.numFont);
   const accent = useAppStore((s) => s.accent);
@@ -94,6 +95,12 @@ export function AppLayout() {
     // 状态栏 / 原生控件配色跟着主题走（之前写死的 #0b1220 在浅色主题下会留一条黑边）
     syncThemeColor(theme);
   }, [theme]);
+
+  // 皮肤：小蓝莓（默认）/ 木星；标题和 data-skin 一起切
+  useEffect(() => {
+    document.documentElement.dataset.skin = skin;
+    document.title = skin === 'jupiter' ? '木星' : '小蓝莓';
+  }, [skin]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-num-font', numFont);

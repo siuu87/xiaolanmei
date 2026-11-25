@@ -32,6 +32,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useProfileStore } from '@/stores/profileStore';
 import { useShellStore } from '@/stores/shellStore';
+import { useAppStore } from '@/stores/appStore';
 import { AvatarContent } from '@/components/AvatarContent';
 import { CalendarCard } from '@/features/home/CalendarCard';
 import { TodoCard } from '@/features/home/TodoCard';
@@ -365,7 +366,10 @@ export function ToolboxCard({ open, onToggle }: { open: boolean; onToggle: () =>
 
 export function StickyFooter() {
   const closeDrawer = useShellStore((s) => s.closeDrawer);
+  const skin = useAppStore((s) => s.skin);
   const navigate = useNavigate();
+  const homeTo = skin === 'jupiter' ? '/room' : '/home';
+  const homeLabel = skin === 'jupiter' ? '回到房间' : '回到首页';
 
   return (
     <div
@@ -383,10 +387,10 @@ export function StickyFooter() {
         type="button"
         onClick={() => {
           closeDrawer();
-          navigate('/room');
+          navigate(homeTo);
         }}
-        aria-label="回到房间"
-        title="回到房间"
+        aria-label={homeLabel}
+        title={homeLabel}
         data-testid="drawer-room"
         className={cn(
           'flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition',

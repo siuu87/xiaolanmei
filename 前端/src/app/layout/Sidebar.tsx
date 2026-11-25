@@ -2,6 +2,7 @@ import { NavLink } from 'react-router-dom';
 import { Home, MessageSquare, Sparkles, Settings, Moon, Gamepad2, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useProfileStore } from '@/stores/profileStore';
+import { useAppStore } from '@/stores/appStore';
 import { AvatarContent } from '@/components/AvatarContent';
 
 interface NavItem {
@@ -18,7 +19,7 @@ interface NavItem {
  */
 const NAV_ITEMS: NavItem[] = [
   { to: '/chat', label: '聊天', en: 'CHAT', icon: MessageSquare },
-  { to: '/room', label: '房间', en: 'ROOM', icon: Home },
+  { to: '/home', label: '首页', en: 'HOME', icon: Home },
   { to: '/together', label: 'together', en: 'TOGETHER', icon: Sparkles },
   { to: '/goodnight', label: '晚安', en: 'MIDNIGHT', icon: Moon },
   { to: '/games', label: '游戏', en: 'GAMES', icon: Gamepad2 },
@@ -30,17 +31,24 @@ export function Sidebar() {
   const name = useProfileStore((s) => s.name);
   const avatar = useProfileStore((s) => s.avatar);
   const partnerName = useProfileStore((s) => s.partnerRemark || s.partnerName);
+  const skin = useAppStore((s) => s.skin);
+  const items: NavItem[] =
+    skin === 'jupiter'
+      ? NAV_ITEMS.map((i) =>
+          i.to === '/home' ? { to: '/room', label: '房间', en: 'ROOM', icon: Home } : i,
+        )
+      : NAV_ITEMS;
 
   return (
     <div className="relative flex h-full flex-col px-3 py-4">
       {/* 品牌区 */}
       <div className="flex items-center gap-3 px-2 pb-7 pt-1">
         <span className="brand-seal h-10 w-10 text-[19px] shadow-glow" aria-hidden>
-          🫐
+          {skin === 'jupiter' ? '🪐' : '🫐'}
         </span>
         <div className="min-w-0">
           <p className="display truncate text-[17px] font-semibold leading-tight text-foreground">
-            木星
+            {skin === 'jupiter' ? '木星' : '小蓝莓'}
           </p>
           <p className="eyebrow mt-0.5 leading-none">Nocturne Journal</p>
         </div>
@@ -49,7 +57,7 @@ export function Sidebar() {
       <p className="eyebrow px-3 pb-2">Navigate</p>
 
       <nav className="space-y-1">
-        {NAV_ITEMS.map((item) => (
+        {items.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}

@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 export type Theme = 'light' | 'dark';
+/** 皮肤主题：blueberry = 经典小蓝莓（默认），jupiter = 木星/房间 */
+export type Skin = 'blueberry' | 'jupiter';
 /** 数字字体预设：serif = 飘逸衬线（Playfair），sans = 现代无衬线（Inter） */
 export type NumFont = 'serif' | 'sans';
 export type Accent = 'blue' | 'violet' | 'rose' | 'teal' | 'amber';
@@ -25,9 +27,11 @@ export const ACCENT_PRESETS: { key: Accent; name: string }[] = [
 
 interface AppState {
   theme: Theme;
+  skin: Skin;
   numFont: NumFont;
   accent: Accent;
   setTheme: (theme: Theme) => void;
+  setSkin: (skin: Skin) => void;
   setNumFont: (numFont: NumFont) => void;
   setAccent: (accent: Accent) => void;
 }
@@ -37,15 +41,17 @@ export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
       theme: 'dark',
+      skin: 'blueberry',
       numFont: 'sans',
       accent: 'blue',
       setTheme: (theme) => set({ theme }),
+      setSkin: (skin) => set({ skin }),
       setNumFont: (numFont) => set({ numFont }),
       setAccent: (accent) => set({ accent }),
     }),
     {
       name: 'blueberry.app',
-      version: 5,
+      version: 6,
       migrate: (persisted, from) => {
         // 清理旧版手动填的 tokenBudget / accountBalance（余额已改为后端自动查询，不再本地存）
         const s = (persisted ?? {}) as Record<string, unknown>;

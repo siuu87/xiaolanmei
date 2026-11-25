@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { AppLayout } from './layout/AppLayout';
+import { useAppStore } from '@/stores/appStore';
 
 /**
  * 路由级代码分割（2026-11-24，手机端首屏优化）
@@ -66,6 +67,16 @@ const withSuspense = (node: ReactNode) => <Suspense fallback={<RoutePending />}>
 const Noop = () => null;
 
 /**
+ * 首页按皮肤分流（2026-11-25）：
+ * - 小蓝莓（默认）→ /chat，和原来一样；
+ * - 木星 → /room，先看房间，点手机进聊天。
+ */
+function HomeRedirect() {
+  const skin = useAppStore((s) => s.skin);
+  return <Navigate to={skin === 'jupiter' ? '/room' : '/chat'} replace />;
+}
+
+/**
  * 路由表（双层结构）：
  * - `/chat` 是主聊天流，默认进入；AppLayout 把它作为常驻底座，这里渲染空。
  * - 其余路由都是「覆盖层」，叠在聊天上面，一键返回即回到对话（聊天不重载）。
@@ -77,7 +88,7 @@ export const router = createBrowserRouter([
     path: '/',
     element: <AppLayout />,
     children: [
-      { index: true, element: <Navigate to="/room" replace /> },
+      { index: true, element: <HomeRedirect /> },
       { path: 'chat', element: <Noop /> },
       { path: 'room', element: withSuspense(<RoomPage />) },
       { path: 'home', element: withSuspense(<HomePage />) },

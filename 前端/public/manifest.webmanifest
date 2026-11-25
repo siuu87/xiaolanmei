@@ -1,9 +1,9 @@
 {
   "id": "/",
-  "name": "木星",
-  "short_name": "木星",
+  "name": "小蓝莓",
+  "short_name": "小蓝莓",
   "description": "AI 陪伴聊天应用",
-  "start_url": "/room",
+  "start_url": "/chat",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

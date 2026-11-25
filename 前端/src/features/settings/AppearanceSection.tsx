@@ -9,6 +9,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   Check,
   MessageCircle,
@@ -158,6 +159,8 @@ function SheetHeading({ children }: { children: React.ReactNode }) {
 export function AppearanceSection() {
   const theme = useAppStore((s) => s.theme);
   const setTheme = useAppStore((s) => s.setTheme);
+  const skin = useAppStore((s) => s.skin);
+  const setSkin = useAppStore((s) => s.setSkin);
   const accent = useAppStore((s) => s.accent);
   const setAccent = useAppStore((s) => s.setAccent);
   const numFont = useAppStore((s) => s.numFont);
@@ -166,9 +169,11 @@ export function AppearanceSection() {
   const setBubbleTheme = useBubbleTheme((s) => s.setTheme);
 
   const { cfg, patch } = useThemeEngine();
+  const navigate = useNavigate();
 
   const [sheet, setSheet] = useState<SheetKey | null>(null);
   const [expandMode, setExpandMode] = useState(false);
+  const [expandSkin, setExpandSkin] = useState(false);
   const [fontDraft, setFontDraft] = useState({ family: '', href: '' });
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -178,6 +183,54 @@ export function AppearanceSection() {
   return (
     <>
       <IOSSettingGroup title="外观">
+        <IOSSettingItem
+          icon={<Palette className="h-4 w-4" />}
+          iconBg="bg-sky-400"
+          title="主题"
+          subtitle="小蓝莓（经典）· 木星（房间）"
+          value={skin === 'jupiter' ? '木星' : '小蓝莓'}
+          showChevron
+          onClick={() => setExpandSkin((v) => !v)}
+        />
+        {expandSkin && (
+          <div className="bg-surface-2 px-4 py-3" data-testid="skin-options">
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  ['blueberry', '小蓝莓', '经典蓝色 · 聊天首页'],
+                  ['jupiter', '木星', '木星开屏 · 房间首页'],
+                ] as const
+              ).map(([key, label, sub]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={skin === key}
+                  data-testid={`skin-${key}`}
+                  onClick={() => {
+                    setSkin(key);
+                    // 直接落到对应首页，切主题马上能看到效果
+                    navigate(key === 'jupiter' ? '/room' : '/chat');
+                  }}
+                  className={cn(
+                    'rounded-xl border px-3 py-3 text-left transition active:scale-[0.98]',
+                    skin === key
+                      ? 'border-primary/50 bg-primary/10 text-foreground'
+                      : 'border-border bg-background text-muted-foreground',
+                  )}
+                >
+                  <span className="flex items-center justify-between gap-2 text-[13px] font-medium">
+                    {label}
+                    {skin === key ? <Check className="h-3.5 w-3.5 text-primary" /> : null}
+                  </span>
+                  <span className="mt-1 block text-[10.5px] leading-4 opacity-80">{sub}</span>
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-[10.5px] text-muted-foreground">
+              切换后回首页生效；聊天对象仍按「他是谁」里写的人设。
+            </p>
+          </div>
+        )}
         <IOSSettingItem
           icon={<Moon className="h-4 w-4" />}
           iconBg="bg-violet-400"
