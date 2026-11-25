@@ -246,6 +246,16 @@ export function CharacterPage() {
         </div>
       </ProfileCoverSheet>
 
+      {uploader.busy && (
+        <p className="mx-4 mt-2 rounded-xl bg-surface-2 px-3 py-2 text-[12px] text-muted-foreground">
+          正在上传头像…
+        </p>
+      )}
+      {uploader.err && (
+        <p className="mx-4 mt-2 rounded-xl bg-destructive/10 px-3 py-2 text-[12px] text-destructive">
+          换头像失败：{uploader.err}
+        </p>
+      )}
       {uploader.input}
     </PageShell>
   );

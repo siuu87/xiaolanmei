@@ -40,19 +40,22 @@ export function ModelPicker({ stationId, model, onChange, onBeforeOpen }: Props)
 
   const activeStation = enabled.find((s) => s.id === activeId) ?? null;
   const models = activeStation?.models ?? [];
+  const currentStation = enabled.find((s) => s.id === stationId) ?? null;
+  const currentModel = model || currentStation?.models[0] || '默认';
+  const currentLabel = currentStation ? `${currentStation.name} · ${currentModel}` : currentModel;
 
   return (
     <>
       <button
         type="button"
         onClick={openSheet}
-        title={model ? `当前模型：${model}` : '选择模型'}
+        title={model ? `当前模型：${currentLabel}` : '选择模型'}
         aria-label="选择模型"
         data-testid="model-picker"
-        className="flex h-9 shrink-0 items-center gap-0.5 rounded-full pl-1 pr-1.5 text-[13px] text-chat-pill-fg transition hover:bg-chat-line active:scale-95"
+        className="flex h-9 min-w-0 max-w-[10.5rem] shrink items-center gap-0.5 rounded-full pl-2 pr-1.5 text-[12px] text-chat-pill-fg transition hover:bg-chat-line active:scale-95"
       >
-        <span className="whitespace-nowrap">模型</span>
-        <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+        <span className="truncate">{currentLabel}</span>
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70" />
       </button>
 
       <ChatSheet open={open} onOpenChange={setOpen} title="模型切换" testid="model-sheet" maxHeight="max-h-[70vh]">

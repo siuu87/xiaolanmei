@@ -39,7 +39,6 @@ import {
   PhoneOutgoing,
   Gift,
   Timer,
-  PlugZap,
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -93,7 +92,6 @@ import { Flower2, Orbit } from 'lucide-react';
 import { useTimetableStore } from '@/features/schedule/timetableStore';
 import { useShellStore } from '@/stores/shellStore';
 import { useProfileStore } from '@/stores/profileStore';
-import { useStationStore } from '@/stores/stationStore';
 import { useChatStyle, CHAT_STYLE_META, CHAT_STYLE_STORAGE_KEY } from '@/stores/chatStyleStore';
 import { useDietStore } from '@/features/diet/dietStore';
 import { useTasksStore } from './tasksStore';
@@ -143,39 +141,6 @@ function ConnDot() {
  * 设置 → API 站子，配好一个 Base URL + Key 就能聊。
  * 只在探测结果确实是 bad 时出现，检测中 / 正常都不打扰。
  */
-function ModelSetupHint() {
-  const health = useModelHealth();
-  const loaded = useStationStore((s) => s.loaded);
-  const loadError = useStationStore((s) => s.loadError);
-  const stations = useStationStore((s) => s.stations);
-  const navigate = useNavigate();
-  const closeDrawer = useShellStore((s) => s.closeDrawer);
-
-  // 读不到站子列表（后端/网络问题）时不要误报「还没配置」
-  if (health !== 'bad' || !loaded || loadError || stations.some((s) => s.enabled)) return null;
-
-  return (
-    <button
-      type="button"
-      data-testid="model-setup-hint"
-      onClick={() => {
-        closeDrawer();
-        navigate('/settings');
-      }}
-      className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-left text-[12px] leading-snug text-chat-pill-fg active:opacity-80"
-    >
-      <PlugZap className="h-4 w-4 shrink-0 text-amber-500" />
-      <span className="min-w-0 flex-1">
-        <span className="font-medium">
-          {stations.length ? 'API 站子都没启用' : '还没配置模型'}
-        </span>
-        <span className="text-chat-meta"> · 点这里去「设置 → API 站子」填 Base URL 和 Key，TA 才能回你</span>
-      </span>
-      <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 self-start text-chat-meta" />
-    </button>
-  );
-}
-
 function toPayload(m: ChatMessage): ChatPayloadMessage {
   // 只把内存里的 base64 data URL 发给模型（重载后的消息没有 dataUrl，退化纯文本）
   const images = m.images?.map((i) => i.dataUrl).filter((x): x is string => !!x);
@@ -2504,8 +2469,7 @@ export function ChatPage() {
         // 底部手势条 / Home 指示条：输入条和发送键再抬一点，别贴到屏幕最边缘
         style={{ paddingBottom: 'calc(var(--safe-b, 0px) + 1rem)' }}
       >
-        {/* 没有可用模型站子时，别让人对着空对话猜「为什么不回我」 */}
-        <ModelSetupHint />
+        {/* 没有可用模型站子时也不弹配置教程，避免挡聊天 */}
         {activeSkills.length > 0 && (
           <div className="mx-auto mb-2 flex w-full max-w-3xl flex-wrap gap-1.5">
             {activeSkills.map((s) => (

@@ -26,7 +26,7 @@ import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/appStore';
 import { getSettings, updateSettings } from '@/lib/api/settings';
 import { useStationStore } from '@/stores/stationStore';
-import { fetchStationModels } from '@/lib/api/stations';
+import { fetchStationModels, testStation } from '@/lib/api/stations';
 import type { Station } from '@/lib/api/stations';
 import { MemoryPanel } from '@/features/memory/MemoryPage';
 import { SyncPanel } from '@/features/sync/SyncPage';
@@ -145,6 +145,7 @@ export function SettingsPage() {
   const [editing, setEditing] = useState<{ id?: string } | null>(null);
   const [sf, setSf] = useState<StationFormState>({ name: '', baseUrl: '', apiKey: '', models: '' });
   const [fetchingModels, setFetchingModels] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [fetchModelsMsg, setFetchModelsMsg] = useState('');
   const [stationErr, setStationErr] = useState<string | null>(null);
   /** 删除站子要二次确认：这里存着 API Key，旁边就是编辑按钮，误触代价太大 */
@@ -261,6 +262,33 @@ export function SettingsPage() {
       setFetchModelsMsg((e as Error).message);
     } finally {
       setFetchingModels(false);
+    }
+  };
+
+  const testConn = async () => {
+    const baseUrl = sf.baseUrl.trim();
+    if (!baseUrl) {
+      setFetchModelsMsg('先填 Base URL');
+      return;
+    }
+    setTesting(true);
+    setFetchModelsMsg('');
+    try {
+      const model = sf.models.split(/[,，\n]/).map((x) => x.trim()).filter(Boolean)[0];
+      const r = await testStation({
+        baseUrl,
+        apiKey: sf.apiKey.trim() || undefined,
+        model,
+      });
+      setFetchModelsMsg(
+        r.ok
+          ? `连接正常 · ${r.latencyMs}ms${r.via ? `（${r.via}）` : ''}`
+          : `连接失败 · ${r.latencyMs}ms：${r.message || '服务器到该地址不通'}`,
+      );
+    } catch (e) {
+      setFetchModelsMsg((e as Error).message);
+    } finally {
+      setTesting(false);
     }
   };
 
@@ -600,6 +628,20 @@ export function SettingsPage() {
                         <RefreshCw className="h-3.5 w-3.5" />
                       )}
                       自动拉取
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void testConn()}
+                      disabled={testing}
+                      title="测试服务器到这个地址通不通"
+                      className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-primary transition hover:bg-primary/10 disabled:opacity-50"
+                    >
+                      {testing ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Check className="h-3.5 w-3.5" />
+                      )}
+                      测试
                     </button>
                   </div>
                   <textarea

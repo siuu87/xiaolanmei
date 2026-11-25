@@ -20,7 +20,7 @@ import { useEffect } from 'react';
  * Android / iOS 的边缘返回一般从最左 ~20-30px 起手，这里取 28 让开。
  * 贴着屏幕边缘往右滑 = 系统原路返回；从 28px 往右的左半屏 = 开抽屉。
  */
-const SYSTEM_BACK_ZONE = 28;
+const SYSTEM_BACK_ZONE = 0;
 /** 左半屏起手区上界：每次按下时按当前视口宽度算，横竖屏切换不用重启页面 */
 const edgeZone = () => (typeof window === 'undefined' ? 44 : window.innerWidth / 2);
 /** 判定为「右滑唤出」的最小水平位移（真机手指不如模拟精准，48→36 更灵敏） */

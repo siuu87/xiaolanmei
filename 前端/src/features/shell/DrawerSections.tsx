@@ -26,13 +26,11 @@ import {
   Lightbulb,
   Heart,
   Gamepad2,
-  Home,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useProfileStore } from '@/stores/profileStore';
 import { useShellStore } from '@/stores/shellStore';
-import { useAppStore } from '@/stores/appStore';
 import { AvatarContent } from '@/components/AvatarContent';
 import { CalendarCard } from '@/features/home/CalendarCard';
 import { TodoCard } from '@/features/home/TodoCard';
@@ -366,10 +364,7 @@ export function ToolboxCard({ open, onToggle }: { open: boolean; onToggle: () =>
 
 export function StickyFooter() {
   const closeDrawer = useShellStore((s) => s.closeDrawer);
-  const skin = useAppStore((s) => s.skin);
   const navigate = useNavigate();
-  const homeTo = skin === 'jupiter' ? '/room' : '/home';
-  const homeLabel = skin === 'jupiter' ? '回到房间' : '回到首页';
 
   return (
     <div
@@ -383,22 +378,6 @@ export function StickyFooter() {
           v1 · 数据本地同步
         </p>
       </div>
-      <button
-        type="button"
-        onClick={() => {
-          closeDrawer();
-          navigate(homeTo);
-        }}
-        aria-label={homeLabel}
-        title={homeLabel}
-        data-testid="drawer-room"
-        className={cn(
-          'flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition',
-          'hover:bg-foreground/10 hover:text-foreground',
-        )}
-      >
-        <Home className="h-4 w-4" />
-      </button>
       <button
         type="button"
         onClick={() => {

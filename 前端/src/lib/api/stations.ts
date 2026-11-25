@@ -40,3 +40,10 @@ export const fetchStationModels = (input: { id?: string; baseUrl?: string; apiKe
     method: 'POST',
     body: JSON.stringify(input),
   });
+
+/** 测服务器到站子的连通性：先 /models，失败再试 1 token 的 chat */
+export const testStation = (input: { baseUrl: string; apiKey?: string; model?: string }) =>
+  request<{ ok: boolean; latencyMs: number; via?: string; status?: number; message?: string }>(
+    '/api/stations/test',
+    { method: 'POST', body: JSON.stringify(input) },
+  );

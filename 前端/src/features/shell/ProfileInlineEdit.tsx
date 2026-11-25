@@ -43,7 +43,7 @@ export function useAvatarUploader(target: ProfileTarget) {
     <input
       ref={fileRef}
       type="file"
-      accept="image/png,image/jpeg,image/gif,image/webp"
+      accept="image/*"
       onChange={onPick}
       className="hidden"
     />

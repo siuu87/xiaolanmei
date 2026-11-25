@@ -257,6 +257,55 @@ export async function stationsRoutes(app: FastifyInstance): Promise<void> {
    * 或直接传 { baseUrl, apiKey }（还没保存的新站子先试拉）。
    * 只返回列表，不落库——前端合并进表单，用户点保存才持久化。
    */
+  app.post('/stations/test', async (req, reply) => {
+    const body = (req.body ?? {}) as { baseUrl?: string; apiKey?: string; model?: string };
+    const base = (body.baseUrl ?? '').trim().replace(/\/+$/, '');
+    if (!base) {
+      reply.code(400).send({ message: '先填 Base URL' });
+      return;
+    }
+    const apiKey = (body.apiKey ?? '').trim();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(apiKey ? { Authorization: `Bearer ${apiKey}`, 'api-key': apiKey } : {}),
+    };
+    const started = Date.now();
+    // 先试 /models（便宜）；200 就说明服务器到站子通
+    try {
+      const r = await fetch(`${base}/models`, { headers, signal: AbortSignal.timeout(8000) });
+      if (r.ok) return { ok: true, latencyMs: Date.now() - started, via: 'models' };
+    } catch {
+      /* 继续试聊天 */
+    }
+    const model = (body.model ?? '').trim();
+    if (!model) {
+      return {
+        ok: false,
+        latencyMs: Date.now() - started,
+        message: '服务器到该地址不通（/models 超时）；如果手机能打开，请开启「通过手机网络请求模型」',
+      };
+    }
+    // /models 不通时，再发一次 1 token 的聊天请求，确认 chat/completions 是否可用
+    try {
+      const r = await fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ model, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, stream: false }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      const text = await r.text().catch(() => '');
+      return {
+        ok: r.ok,
+        status: r.status,
+        latencyMs: Date.now() - started,
+        via: 'chat',
+        message: r.ok ? 'chat/completions 可用' : text.slice(0, 200),
+      };
+    } catch (e) {
+      return { ok: false, latencyMs: Date.now() - started, message: `聊天接口也连不上：${(e as Error).message}` };
+    }
+  });
+
   app.post('/stations/fetch-models', async (req, reply) => {
     const body = (req.body ?? {}) as { id?: string; baseUrl?: string; apiKey?: string };
     let baseUrl = body.baseUrl?.trim();

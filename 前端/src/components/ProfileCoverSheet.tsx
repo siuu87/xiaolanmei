@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Camera } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /**
@@ -59,9 +60,20 @@ export function ProfileCoverSheet({
           type="button"
           onClick={onAvatarClick}
           aria-label={avatarLabel ?? '头像'}
-          className="absolute -top-12 left-1/2 z-10 flex h-24 w-24 -translate-x-1/2 items-center justify-center overflow-hidden rounded-full bg-chat-pill ring-4 ring-white/70 dark:ring-white/10"
+          title={onAvatarClick ? '点击更换头像' : undefined}
+          className="absolute -top-12 left-1/2 z-10 flex h-24 w-24 -translate-x-1/2 items-center justify-center overflow-visible rounded-full bg-chat-pill ring-4 ring-white/70 dark:ring-white/10"
         >
-          {avatar}
+          <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full">
+            {avatar}
+          </span>
+          {onAvatarClick && (
+            <span
+              aria-hidden
+              className="absolute bottom-0 right-0 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white shadow-md ring-2 ring-white/80 dark:ring-white/20"
+            >
+              <Camera className="h-3.5 w-3.5" />
+            </span>
+          )}
         </button>
 
         {/* 内容：顶部留出头像下半（48px）+ 呼吸 24px */}
