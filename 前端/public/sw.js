@@ -1,5 +1,5 @@
 /* 小蓝莓 Service Worker：缓存外壳 + 系统通知 + 点击跳回对话 */
-const CACHE = 'blueberry-shell-v1';
+const CACHE = 'blueberry-shell-v3';
 const SHELL = [
   '/',
   '/chat',

@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { openaiCompatibleAdapter } from '../adapters/openaiCompatible.js';
+import { phoneRelayAdapter } from '../adapters/phoneRelay.js';
 import type { ChatEvent, ChatMessage } from '../adapters/types.js';
 import { and, desc, eq, isNull, lt } from 'drizzle-orm';
 import { db } from '../db/client.js';
@@ -276,7 +277,11 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     const { model: defaultModel, temperature } = getModelConfig();
     const station = resolveStation(body.stationId);
     const model = body.model?.trim() || firstModel(station) || defaultModel;
-    const adapter = openaiCompatibleAdapter(getAdapterConfig(station?.id));
+    // 服务器连不上模型 API 时，勾了「通过手机网络请求模型」就把请求交给手机代发
+    const viaPhone = getSettingValue<boolean>('model.viaPhone', false);
+    const adapter = viaPhone
+      ? phoneRelayAdapter(getAdapterConfig(station?.id))
+      : openaiCompatibleAdapter(getAdapterConfig(station?.id));
     const web = body.web === true;
     const ragOn = body.rag !== false;
     /** 长短对话（2026-10-28）：实心爱心=长对话（工具 + Markdown，默认）；空心=短对话，像发消息一样 */

@@ -16,6 +16,8 @@ export interface AppSettingsDTO {
   visionBaseUrl?: string | null;
   /** 只告诉前端「有没有存 key」，原文不下发 */
   visionApiKeySet?: boolean;
+  /** 模型请求走手机网络（服务器连不上 API 时用） */
+  viaPhone?: boolean;
   /** 说话风格，缺省视作 `immersive` */
   chatStyleMode?: ChatStyleMode;
   /**
@@ -31,6 +33,7 @@ export interface AppSettingsInput {
   visionModel?: string | null;
   visionBaseUrl?: string | null;
   visionApiKey?: string | null;
+  viaPhone?: boolean;
   chatStyleMode?: ChatStyleMode;
   partnerRemark?: string;
 }

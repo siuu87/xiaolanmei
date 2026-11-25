@@ -16,7 +16,7 @@ export interface OpenAIConfig {
 }
 
 /** 把统一消息转成 OpenAI API 格式（透传 tool_calls / tool_call_id / name；多模态图片转 content 数组） */
-function toApiMessage(m: ChatMessage): Record<string, unknown> {
+export function toApiMessage(m: ChatMessage): Record<string, unknown> {
   const out: Record<string, unknown> = {
     role: m.role,
     // 多模态：有图片时把 content 转成 [text, image_url...] 数组（OpenAI 视觉格式）

@@ -15,7 +15,8 @@
         android:layout_gravity="top"
         android:orientation="vertical"
         android:background="#F2FFFFFF"
-        android:padding="12dp">
+        android:padding="12dp"
+        android:visibility="gone">
 
         <TextView
             android:id="@+id/tvHint"

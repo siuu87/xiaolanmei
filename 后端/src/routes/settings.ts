@@ -15,6 +15,7 @@ const KEYS = {
   visionModel: 'vision.model',
   visionBaseUrl: 'vision.baseUrl',
   visionApiKey: 'vision.apiKey',
+  viaPhone: 'model.viaPhone',
   chatStyleMode: 'chat.styleMode',
   /**
    * 伴侣备注（2026-10-19）：用户在「资料」里填的备注，会作为聊天顶栏显示的名字。
@@ -75,6 +76,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     visionBaseUrl: getSettingValue<string | null>(KEYS.visionBaseUrl, null),
     // Key 只回「有没有配」，原文不下发
     visionApiKeySet: !!getSettingValue<string | null>(KEYS.visionApiKey, null),
+    viaPhone: getSettingValue<boolean>(KEYS.viaPhone, false),
     chatStyleMode: getChatStyleMode(),
     partnerRemark: getSettingValue<string | null>(KEYS.partnerRemark, null),
   }));
@@ -86,6 +88,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
       visionModel?: string | null;
       visionBaseUrl?: string | null;
       visionApiKey?: string | null;
+      viaPhone?: boolean;
       chatStyleMode?: string;
       partnerRemark?: string;
     };
@@ -107,6 +110,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
       setSetting(KEYS.visionApiKey, body.visionApiKey.trim());
     }
     if (body.visionApiKey === null) setSetting(KEYS.visionApiKey, null);
+    if (body.viaPhone !== undefined) setSetting(KEYS.viaPhone, !!body.viaPhone);
     if (body.chatStyleMode !== undefined) setSetting(KEYS.chatStyleMode, normalizeChatStyle(body.chatStyleMode));
     // 备注：去首尾空格、限 12 字（顶栏放得下），允许用空串清空
     if (body.partnerRemark !== undefined) {

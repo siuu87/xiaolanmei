@@ -145,24 +145,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshHint() {
-        // 启动成功过一次就永久收起：以后每次打开 App 都不再占顶部
-        if (Config.hintDone) {
-            binding.panel.visibility = View.GONE
-            return
-        }
-        val acc = isAccessibilityEnabled()
-        // 兼容旧版本装过、且代理已经在跑的用户：直接标记完成
-        if (acc && PhoneAgentService.isRunning) {
-            Config.hintDone = true
-            binding.panel.visibility = View.GONE
-            return
-        }
-        binding.panel.visibility = View.VISIBLE
-        binding.tvHint.text = if (acc) {
-            "无障碍已开启。点「启动手机代理」开始接收指令；长按可改服务器地址。"
-        } else {
-            "尚未开启无障碍。点「启动手机代理」会引导你去开启；长按可改服务器地址。"
-        }
+        // 顶部提示默认永远不出现；需要时点右上角 ⚙ 手动打开
+        binding.panel.visibility = View.GONE
     }
 
     private fun isAccessibilityEnabled(): Boolean {

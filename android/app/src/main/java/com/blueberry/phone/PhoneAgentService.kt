@@ -111,6 +111,12 @@ class PhoneAgentService : Service() {
                 val args = obj.optJSONObject("args")?.let { toMap(it) } ?: emptyMap<String, Any?>()
                 Log.i(TAG, "exec $tool args=$args")
 
+                // 手机当网络中转：服务器连不上模型 API 时，用手机的网络代发一次 HTTP 请求
+                if (tool == "http") {
+                    postResult(reqId, doHttp(args))
+                    return@submit
+                }
+
                 val result = AccessibilityAgent.execute(tool, args).toMutableMap()
 
                 // 截图：先上传 base64 到后端，拿回可访问 URL，再回报
@@ -148,6 +154,34 @@ class PhoneAgentService : Service() {
             client.newCall(req).execute().close()
         } catch (e: Exception) {
             Log.w(TAG, "postResult failed: ${e.message}")
+        }
+    }
+
+    /** 手机网络代发 HTTP：返回 {status, body}，供后端在服务器被墙时转发模型请求 */
+    private fun doHttp(args: Map<String, Any?>): Map<String, Any?> {
+        val url = args["url"]?.toString()?.trim().orEmpty()
+        if (url.isEmpty()) return mapOf("ok" to false, "error" to "url 必填")
+        val method = (args["method"]?.toString() ?: "POST").uppercase()
+        val bodyText = args["body"]?.toString() ?: ""
+        val builder = Request.Builder().url(url)
+        (args["headers"] as? Map<*, *>)?.forEach { (k, v) ->
+            if (k != null && v != null) builder.addHeader(k.toString(), v.toString())
+        }
+        val reqBody = if (method == "GET" || method == "HEAD") null
+        else bodyText.toRequestBody("application/json".toMediaType())
+        builder.method(method, reqBody)
+        val http = client.newBuilder().readTimeout(180, TimeUnit.SECONDS).build()
+        return try {
+            http.newCall(builder.build()).execute().use { resp ->
+                val text = resp.body?.string() ?: ""
+                mapOf(
+                    "ok" to true,
+                    "data" to JSONObject().put("status", resp.code).put("body", text).toString(),
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "doHttp failed: ${e.message}")
+            mapOf("ok" to false, "error" to (e.message ?: "HTTP 请求失败"))
         }
     }
 

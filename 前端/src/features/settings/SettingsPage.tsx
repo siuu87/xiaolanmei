@@ -47,6 +47,7 @@ interface ModelFormState {
   visionBaseUrl: string;
   visionApiKey: string;
   visionApiKeySet: boolean;
+  viaPhone: boolean;
 }
 
 interface StationFormState {
@@ -134,6 +135,7 @@ export function SettingsPage() {
     visionBaseUrl: '',
     visionApiKey: '',
     visionApiKeySet: false,
+    viaPhone: false,
   });
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -158,6 +160,7 @@ export function SettingsPage() {
           visionBaseUrl: s.visionBaseUrl ?? '',
           visionApiKey: '',
           visionApiKeySet: !!s.visionApiKeySet,
+          viaPhone: !!s.viaPhone,
         });
       })
       .catch((e) => {
@@ -177,6 +180,7 @@ export function SettingsPage() {
     try {
       await updateSettings({
         temperature: Number(form.temperature),
+        viaPhone: form.viaPhone,
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -369,6 +373,20 @@ export function SettingsPage() {
                 className={inputCls}
               />
             </div>
+            <label className="flex items-start gap-2 rounded-lg bg-surface-2 p-2.5 text-[12px] leading-5">
+              <input
+                type="checkbox"
+                checked={form.viaPhone}
+                onChange={(e) => setForm((f) => ({ ...f, viaPhone: e.target.checked }))}
+                className="mt-0.5 h-4 w-4 accent-primary"
+              />
+              <span>
+                <span className="font-medium text-foreground">通过手机网络请求模型</span>
+                <span className="mt-0.5 block text-muted-foreground">
+                  服务器连不上 API（被墙 / 超时）时勾这个，让手机代理代发请求；需要手机代理在线，回复会整段返回、不是逐字。
+                </span>
+              </span>
+            </label>
             <InlineError text={saveErr} />
             <div className="flex items-center justify-end gap-2">
               {saved && (

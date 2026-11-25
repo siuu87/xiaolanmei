@@ -8,9 +8,28 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#f4f4f5" />
+    <meta name="theme-color" content="#0a0c10" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f5f1e8" media="(prefers-color-scheme: light)" />
     <meta name="color-scheme" content="light dark" />
     <meta name="format-detection" content="telephone=no,email=no,address=no" />
+    <style>
+      /* 页面壳加载前的底色：跟系统深浅走，避免开屏/刷新时闪白 */
+      html,
+      body {
+        background: #0a0c10;
+        color-scheme: dark;
+      }
+      @media (prefers-color-scheme: light) {
+        html,
+        body {
+          background: #f5f1e8;
+          color-scheme: light;
+        }
+      }
+      #root {
+        min-height: 100vh;
+      }
+    </style>
     <link rel="manifest" href="/manifest.webmanifest" />
     <!-- 字体自托管（public/fonts，@font-face 写在 src/index.css）：国内手机不再等 fonts.googleapis.com -->
     <link rel="preload" href="/fonts/playfair-400.woff2" as="font" type="font/woff2" crossorigin />
