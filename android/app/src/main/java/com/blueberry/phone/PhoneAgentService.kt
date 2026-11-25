@@ -182,7 +182,7 @@ class PhoneAgentService : Service() {
         val intent = Intent(this, MainActivity::class.java)
         val pi = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, channelId)
-            .setContentTitle("木星 · 手机代理")
+            .setContentTitle("小蓝莓 · 手机代理")
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_phone_agent)
             .setContentIntent(pi)
