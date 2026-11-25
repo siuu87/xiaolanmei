@@ -14,8 +14,11 @@ import android.content.SharedPreferences
  * 否则公网上任何人都能给你的手机发指令。
  */
 object Config {
-    /** 默认后端（Cloudflare Tunnel 域名）。换域名后在这里改默认值即可 */
-    const val DEFAULT_BASE_URL = "https://app.callisto1013.homes"
+    /**
+     * 默认后端。Cloudflare Tunnel 的域名在国内实测只有 ~10KB/s，日常用不了，
+     * 所以默认走 IP 直连；域名留在 App 的「服务器设置」里，等换香港/海外服务器再切。
+     */
+    const val DEFAULT_BASE_URL = "http://39.107.61.179"
 
     private const val PREFS = "blueberry_phone"
     private var prefs: SharedPreferences? = null
