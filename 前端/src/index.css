@@ -678,6 +678,40 @@
   }
 }
 
+/* 开屏：银杏叶 */
+.ginkgo-leaf {
+  position: absolute;
+  top: -12vh;
+  display: block;
+  will-change: transform;
+  animation-name: ginkgo-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: 1;
+  animation-fill-mode: both;
+  filter: drop-shadow(0 4px 8px rgba(120, 80, 20, 0.18));
+}
+@keyframes ginkgo-fall {
+  0% {
+    transform: translate3d(0, -12vh, 0) rotate(0deg);
+  }
+  100% {
+    transform: translate3d(var(--sway, 30px), 118vh, 0) rotate(var(--spin, 420deg));
+  }
+}
+@keyframes room-push {
+  from {
+    transform: scale(1.06);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ginkgo-leaf {
+    display: none;
+  }
+}
+
 /* 开屏：木星（纯 CSS，不加载图片） */
 @keyframes jupiter-spin {
   from {
