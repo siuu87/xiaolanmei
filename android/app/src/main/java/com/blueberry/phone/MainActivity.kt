@@ -109,17 +109,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun onStartAgent() {
         if (!isAccessibilityEnabled()) {
-            binding.tvHint.text = "请先在「无障碍」设置里开启「小蓝莓手机代理」，再点启动。"
+            binding.tvHint.text = "请先在「无障碍」设置里开启「木星手机代理」，再点启动。"
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             return
         }
         ContextCompat.startForegroundService(this, Intent(this, PhoneAgentService::class.java))
-        binding.tvHint.text = "代理已启动（通知栏可见）。现在可以在小蓝莓里说「帮我打开微信」「截个图看看我在干嘛」了。\n长按此按钮可改服务器地址。"
+        binding.tvHint.text = "代理已启动（通知栏可见）。现在可以在木星里说「帮我打开微信」「截个图看看我在干嘛」了。\n长按此按钮可改服务器地址。"
     }
 
     private fun refreshHint() {
         binding.tvHint.text = if (isAccessibilityEnabled()) {
-            "无障碍已开启 · 服务器 ${Config.baseUrl}\n点「启动手机代理」后即可用语音/文字指挥小蓝莓操作手机；长按此按钮改地址。"
+            "无障碍已开启 · 服务器 ${Config.baseUrl}\n点「启动手机代理」后即可用语音/文字指挥木星操作手机；长按此按钮改地址。"
         } else {
             "尚未开启无障碍。点「启动手机代理」会引导你去开启；长按可改服务器地址。"
         }
