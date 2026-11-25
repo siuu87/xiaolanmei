@@ -164,8 +164,11 @@ class PhoneAgentService : Service() {
         val method = (args["method"]?.toString() ?: "POST").uppercase()
         val bodyText = args["body"]?.toString() ?: ""
         val builder = Request.Builder().url(url)
-        (args["headers"] as? Map<*, *>)?.forEach { (k, v) ->
-            if (k != null && v != null) builder.addHeader(k.toString(), v.toString())
+        val hv = args["headers"]
+        when (hv) {
+            is JSONObject -> hv.keys().forEach { k -> builder.addHeader(k, hv.opt(k).toString()) }
+            is Map<*, *> -> hv.forEach { (k, v) -> if (k != null && v != null) builder.addHeader(k.toString(), v.toString()) }
+            else -> Unit
         }
         val reqBody = if (method == "GET" || method == "HEAD") null
         else bodyText.toRequestBody("application/json".toMediaType())
