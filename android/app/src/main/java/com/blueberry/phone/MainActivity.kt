@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
+import android.view.View
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -16,6 +17,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -48,7 +50,30 @@ class MainActivity : AppCompatActivity() {
             showServerDialog()
             true
         }
+        // 小齿轮：代理启动后顶部提示会收起，点它还能把面板叫回来
+        binding.btnGear.setOnClickListener { togglePanel() }
         refreshHint()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshHint()
+    }
+
+    /** 顶部面板收起/展开；收起后 WebView 全屏，不再挡着聊天 */
+    private fun togglePanel() {
+        if (binding.panel.visibility == View.VISIBLE) {
+            binding.panel.visibility = View.GONE
+            return
+        }
+        binding.panel.visibility = View.VISIBLE
+        binding.tvHint.text = if (PhoneAgentService.isRunning) {
+            "代理运行中（通知栏可见）。点「重新启动」可重连；长按可改服务器地址。"
+        } else if (isAccessibilityEnabled()) {
+            "无障碍已开启。点「启动手机代理」开始接收指令；长按可改服务器地址。"
+        } else {
+            "尚未开启无障碍。点「启动手机代理」会引导你去开启；长按可改服务器地址。"
+        }
     }
 
     private fun setupWebView(wv: WebView) {
@@ -114,12 +139,20 @@ class MainActivity : AppCompatActivity() {
             return
         }
         ContextCompat.startForegroundService(this, Intent(this, PhoneAgentService::class.java))
-        binding.tvHint.text = "代理已启动（通知栏可见）。现在可以在木星里说「帮我打开微信」「截个图看看我在干嘛」了。\n长按此按钮可改服务器地址。"
+        binding.panel.visibility = View.GONE
+        Toast.makeText(this, "手机代理已启动，顶部提示已收起", Toast.LENGTH_SHORT).show()
     }
 
     private fun refreshHint() {
-        binding.tvHint.text = if (isAccessibilityEnabled()) {
-            "无障碍已开启 · 服务器 ${Config.baseUrl}\n点「启动手机代理」后即可用语音/文字指挥木星操作手机；长按此按钮改地址。"
+        val acc = isAccessibilityEnabled()
+        // 已经开启无障碍并起了代理：顶部提示直接收起，把屏幕让给 WebView
+        if (acc && PhoneAgentService.isRunning) {
+            binding.panel.visibility = View.GONE
+            return
+        }
+        binding.panel.visibility = View.VISIBLE
+        binding.tvHint.text = if (acc) {
+            "无障碍已开启。点「启动手机代理」开始接收指令；长按可改服务器地址。"
         } else {
             "尚未开启无障碍。点「启动手机代理」会引导你去开启；长按可改服务器地址。"
         }

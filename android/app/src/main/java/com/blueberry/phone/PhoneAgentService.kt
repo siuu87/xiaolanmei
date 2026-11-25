@@ -41,6 +41,7 @@ class PhoneAgentService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         startForeground(NOTIFY_ID, buildNotification("手机代理已启动，等待指令…"))
     }
 
@@ -50,6 +51,7 @@ class PhoneAgentService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         eventSource?.cancel()
         executor.shutdownNow()
         super.onDestroy()
@@ -197,5 +199,8 @@ class PhoneAgentService : Service() {
     companion object {
         private const val TAG = "PhoneAgentService"
         private const val NOTIFY_ID = 1001
+        /** 前台服务是否在跑：Activity 用它决定顶部提示要不要收起 */
+        @Volatile
+        var isRunning = false
     }
 }

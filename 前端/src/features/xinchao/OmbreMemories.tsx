@@ -191,12 +191,15 @@ export function MemoryTab() {
   if (!status.configured) {
     return (
       <div className="paper-card p-5 text-[12px] leading-5 text-muted-foreground">
-        <p className="font-medium text-foreground">记忆中枢还没接上</p>
+        <p className="font-medium text-foreground">OB 记忆中枢未配置（可选）</p>
         <p className="mt-1">
-          在后端 <code className="rounded bg-surface-3 px-1">.env</code> 里配上{' '}
+          这里连的是 Ombre Brain 的外部面板，不是你这台服务器上的本地记忆。
+          你的本地记忆已经接上了，去聊天顶栏那颗小红点，或「设置 → 记忆」里就能看到。
+        </p>
+        <p className="mt-2">
+          想接 OB 的话，在后端 <code className="rounded bg-surface-3 px-1">.env</code> 里配{' '}
           <code className="rounded bg-surface-3 px-1">OMBRE_DASHBOARD_URL</code> 与{' '}
-          <code className="rounded bg-surface-3 px-1">OMBRE_DASHBOARD_PASSWORD</code>，
-          心潮的瓣和记忆桶就是同一个中枢了。
+          <code className="rounded bg-surface-3 px-1">OMBRE_DASHBOARD_PASSWORD</code>。
         </p>
       </div>
     );

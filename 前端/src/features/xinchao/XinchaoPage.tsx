@@ -273,7 +273,7 @@ export function XinchaoPage() {
                   : 'border border-transparent bg-surface-2 text-muted-foreground hover:bg-surface-3 hover:text-foreground',
               )}
             >
-              {t === 'xinchao' ? '心潮' : '记忆'}
+              {t === 'xinchao' ? '心潮' : 'OB 记忆'}
             </button>
           ))}
         </div>
