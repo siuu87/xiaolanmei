@@ -14,8 +14,8 @@ import android.content.SharedPreferences
  * 否则公网上任何人都能给你的手机发指令。
  */
 object Config {
-    /** 默认后端（阿里云 ECS）。换成自己的域名后在这里改默认值即可 */
-    const val DEFAULT_BASE_URL = "http://39.107.61.179"
+    /** 默认后端（Cloudflare Tunnel 域名）。换域名后在这里改默认值即可 */
+    const val DEFAULT_BASE_URL = "https://app.callisto1013.homes"
 
     private const val PREFS = "blueberry_phone"
     private var prefs: SharedPreferences? = null

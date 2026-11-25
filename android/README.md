@@ -31,8 +31,10 @@
 
 ## 默认连哪里
 
-默认连 `http://39.107.61.179`（你的 ECS，IP 直连，**不需要域名**）。
-以后买了域名 / 上了 HTTPS，长按「启动手机代理」把地址改成 `https://你的域名` 即可。
+默认连 `https://app.callisto1013.homes`（Cloudflare Tunnel，HTTPS，**不需要备案**）。
+`callisto1013.homes` 根域名目前被 Cloudflare 上一个旧 Worker 路由挡着（1003），
+所以用 `app.` 子域；以后把那个 Worker 路由删掉，根域名也能用。
+长按 App 里的「启动手机代理」可以随时改地址。
 
 ## 安全（重要）
 
