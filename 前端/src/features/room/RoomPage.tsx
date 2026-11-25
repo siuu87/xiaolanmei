@@ -24,10 +24,12 @@ interface Hotspot {
   w: number;
   h: number;
   primary?: boolean;
+  gift?: boolean;
 }
 
 const HOTSPOTS: Hotspot[] = [
   { id: 'phone', to: '/chat', label: '手机 · 进聊天', x: 65, y: 71, w: 23, h: 20, primary: true },
+  { id: 'gifts', to: '/gifts', label: '银杏 · 礼物盒', x: 43, y: 50, w: 17, h: 15, gift: true },
   { id: 'window', to: '/together', label: '花园 · together', x: 0, y: 0, w: 46, h: 46 },
   { id: 'vinyl', to: '/goodnight', label: '唱片 · 晚安电台', x: 68, y: 0, w: 32, h: 14 },
   { id: 'frames', to: '/gallery', label: '相框 · 相册', x: 70, y: 14, w: 30, h: 24 },
@@ -36,6 +38,27 @@ const HOTSPOTS: Hotspot[] = [
   { id: 'letter', to: '/notes', label: '信 · 深夜来信', x: 0, y: 54, w: 20, h: 20 },
   { id: 'notebook', to: '/diary', label: '本子 · 日记', x: 14, y: 60, w: 46, h: 24 },
 ];
+
+/** 礼物盒的银杏标记：三片叶子叠在一起，点它进礼物盒 */
+function GinkgoGiftMark() {
+  const leaf = 'M16 21 L5 10 A13 13 0 0 1 15 5 L16 8 L17 5 A13 13 0 0 1 27 10 Z';
+  return (
+    <svg viewBox="0 0 64 64" className="h-full w-full">
+      <g transform="translate(2 6) rotate(-18 32 32)" opacity="0.95">
+        <path d={leaf} fill="#d9a63f" stroke="#b97f2c" strokeWidth="0.6" />
+        <path d="M16 21V29" stroke="#a97c34" strokeWidth="1.2" strokeLinecap="round" />
+      </g>
+      <g transform="translate(14 0) rotate(6 32 32)">
+        <path d={leaf} fill="#e2b453" stroke="#b97f2c" strokeWidth="0.6" />
+        <path d="M16 21V29" stroke="#a97c34" strokeWidth="1.2" strokeLinecap="round" />
+      </g>
+      <g transform="translate(26 8) rotate(26 32 32)" opacity="0.9">
+        <path d={leaf} fill="#cf9a35" stroke="#b97f2c" strokeWidth="0.6" />
+        <path d="M16 21V29" stroke="#a97c34" strokeWidth="1.2" strokeLinecap="round" />
+      </g>
+    </svg>
+  );
+}
 
 export function RoomPage() {
   const navigate = useNavigate();
@@ -99,7 +122,9 @@ export function RoomPage() {
                 className={
                   h.primary
                     ? 'absolute rounded-2xl'
-                    : 'absolute rounded-xl transition active:bg-white/10'
+                    : h.gift
+                      ? 'absolute z-20 rounded-xl transition active:bg-white/10'
+                      : 'absolute rounded-xl transition active:bg-white/10'
                 }
                 style={{ left: `${h.x}%`, top: `${h.y}%`, width: `${h.w}%`, height: `${h.h}%` }}
               >
@@ -108,6 +133,16 @@ export function RoomPage() {
                     <span className="pointer-events-none absolute inset-1 rounded-2xl ring-2 ring-amber-200/80 animate-pulse" />
                     <span className="pointer-events-none absolute bottom-[82%] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/65 px-2 py-1 text-[10px] font-medium tracking-wide text-amber-100 shadow-lg">
                       手机 · 进聊天
+                    </span>
+                  </>
+                )}
+                {h.gift && (
+                  <>
+                    <span className="pointer-events-none absolute inset-0 flex items-center justify-center drop-shadow-[0_6px_14px_rgba(120,80,20,0.35)]">
+                      <GinkgoGiftMark />
+                    </span>
+                    <span className="pointer-events-none absolute left-1/2 top-[86%] -translate-x-1/2 whitespace-nowrap rounded-full bg-black/60 px-2 py-0.5 text-[10px] tracking-wide text-amber-100">
+                      礼物盒
                     </span>
                   </>
                 )}
