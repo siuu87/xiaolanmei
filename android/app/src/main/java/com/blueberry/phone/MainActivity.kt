@@ -139,14 +139,21 @@ class MainActivity : AppCompatActivity() {
             return
         }
         ContextCompat.startForegroundService(this, Intent(this, PhoneAgentService::class.java))
+        Config.hintDone = true
         binding.panel.visibility = View.GONE
-        Toast.makeText(this, "手机代理已启动，顶部提示已收起", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "手机代理已启动，顶部提示不会再出现了", Toast.LENGTH_SHORT).show()
     }
 
     private fun refreshHint() {
+        // 启动成功过一次就永久收起：以后每次打开 App 都不再占顶部
+        if (Config.hintDone) {
+            binding.panel.visibility = View.GONE
+            return
+        }
         val acc = isAccessibilityEnabled()
-        // 已经开启无障碍并起了代理：顶部提示直接收起，把屏幕让给 WebView
+        // 兼容旧版本装过、且代理已经在跑的用户：直接标记完成
         if (acc && PhoneAgentService.isRunning) {
+            Config.hintDone = true
             binding.panel.visibility = View.GONE
             return
         }

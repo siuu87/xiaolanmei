@@ -41,6 +41,13 @@ object Config {
             prefs?.edit()?.putString("token", value.trim())?.apply()
         }
 
+    /** 顶部「启动手机代理」提示是否已经完成使命：true 后不再自动出现 */
+    var hintDone: Boolean
+        get() = prefs?.getBoolean("hintDone", false) ?: false
+        set(value) {
+            prefs?.edit()?.putBoolean("hintDone", value)?.apply()
+        }
+
     private fun q(token: String): String = if (token.isNotBlank()) "&token=$token" else ""
 
     // 原生端连接后端的 SSE 长连接（后端把指令作为 command 事件推下来）
