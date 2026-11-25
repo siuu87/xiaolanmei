@@ -26,6 +26,7 @@ import {
   Lightbulb,
   Heart,
   Gamepad2,
+  Home,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -387,6 +388,22 @@ export function StickyFooter() {
           v1 · 数据本地同步
         </p>
       </div>
+      <button
+        type="button"
+        onClick={() => {
+          closeDrawer();
+          navigate('/room');
+        }}
+        aria-label="回到房间"
+        title="回到房间"
+        data-testid="drawer-room"
+        className={cn(
+          'flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition',
+          'hover:bg-foreground/10 hover:text-foreground',
+        )}
+      >
+        <Home className="h-4 w-4" />
+      </button>
       <button
         type="button"
         onClick={() => {

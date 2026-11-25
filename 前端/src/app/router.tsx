@@ -17,6 +17,7 @@ const lazyPage = <T extends string>(loader: () => Promise<Record<T, ComponentTyp
   lazy(() => loader().then((m) => ({ default: m[name] })));
 
 const HomePage = lazyPage(() => import('@/features/home/HomePage'), 'HomePage');
+const RoomPage = lazyPage(() => import('@/features/room/RoomPage'), 'RoomPage');
 const TokenPage = lazyPage(() => import('@/features/home/TokenPage'), 'TokenPage');
 const TogetherPage = lazyPage(() => import('@/features/sky/TogetherPage'), 'TogetherPage');
 const WatchTogetherPage = lazyPage(() => import('@/features/sky/WatchTogetherPage'), 'WatchTogetherPage');
@@ -76,8 +77,9 @@ export const router = createBrowserRouter([
     path: '/',
     element: <AppLayout />,
     children: [
-      { index: true, element: <Navigate to="/chat" replace /> },
+      { index: true, element: <Navigate to="/room" replace /> },
       { path: 'chat', element: <Noop /> },
+      { path: 'room', element: withSuspense(<RoomPage />) },
       { path: 'home', element: withSuspense(<HomePage />) },
       { path: 'token', element: withSuspense(<TokenPage />) },
       { path: 'together', element: withSuspense(<TogetherPage />) },

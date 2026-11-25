@@ -18,7 +18,7 @@ interface NavItem {
  */
 const NAV_ITEMS: NavItem[] = [
   { to: '/chat', label: '聊天', en: 'CHAT', icon: MessageSquare },
-  { to: '/home', label: '首页', en: 'HOME', icon: Home },
+  { to: '/room', label: '房间', en: 'ROOM', icon: Home },
   { to: '/together', label: 'together', en: 'TOGETHER', icon: Sparkles },
   { to: '/goodnight', label: '晚安', en: 'MIDNIGHT', icon: Moon },
   { to: '/games', label: '游戏', en: 'GAMES', icon: Gamepad2 },
