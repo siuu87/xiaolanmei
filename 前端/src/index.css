@@ -678,18 +678,121 @@
   }
 }
 
-/* 开屏：房间图缓慢推近（一张画假装 3D） */
-@keyframes splash-zoom {
+/* 开屏：木星（纯 CSS，不加载图片） */
+@keyframes jupiter-spin {
   from {
-    transform: scale(1.08) translateY(1.2%);
+    transform: translateX(0);
   }
   to {
-    transform: scale(1) translateY(0);
+    transform: translateX(-50%);
   }
+}
+@keyframes jupiter-twinkle {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+@keyframes jupiter-spot-pulse {
+  0%,
+  100% {
+    opacity: 0.75;
+    filter: blur(1px);
+  }
+  50% {
+    opacity: 0.95;
+    filter: blur(1.6px);
+  }
+}
+.jupiter-stars {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(1.4px 1.4px at 18% 22%, #fff7e8 45%, transparent 55%),
+    radial-gradient(1px 1px at 72% 14%, #dfe8ff 45%, transparent 55%),
+    radial-gradient(1.2px 1.2px at 84% 62%, #fff3df 45%, transparent 55%),
+    radial-gradient(1px 1px at 32% 78%, #e6ecff 45%, transparent 55%),
+    radial-gradient(1px 1px at 58% 46%, #fff 45%, transparent 55%),
+    radial-gradient(1.6px 1.6px at 90% 30%, #ffe9cc 45%, transparent 55%),
+    radial-gradient(1px 1px at 8% 58%, #e8eeff 45%, transparent 55%);
+  background-size: 220px 220px;
+  background-repeat: repeat;
+}
+.jupiter-stars.is-animated {
+  animation: jupiter-twinkle 5.5s ease-in-out infinite;
+}
+.jupiter {
+  position: relative;
+  width: min(56vw, 248px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  overflow: hidden;
+  filter: saturate(1.04);
+  box-shadow:
+    0 0 46px 10px rgba(219, 154, 92, 0.18),
+    inset -18px -12px 48px rgba(15, 8, 4, 0.65),
+    inset 10px 8px 34px rgba(255, 236, 208, 0.12);
+}
+.jupiter-bands {
+  position: absolute;
+  inset: -2% 0 -2% -2%;
+  width: 204%;
+  background: repeating-linear-gradient(
+    180deg,
+    #d9b28b 0 7%,
+    #c08d63 7% 13%,
+    #e7cba8 13% 20%,
+    #b77f58 20% 27%,
+    #d9b28b 27% 35%,
+    #c99a72 35% 43%,
+    #e9d2b2 43% 51%,
+    #b47d57 51% 59%,
+    #d9b28b 59% 67%,
+    #c08d63 67% 76%,
+    #e7cba8 76% 85%,
+    #b77f58 85% 100%
+  );
+  will-change: transform;
+}
+.jupiter.is-spinning .jupiter-bands {
+  animation: jupiter-spin 16s linear infinite;
+}
+.jupiter-spot {
+  position: absolute;
+  left: 62%;
+  top: 57%;
+  width: 23%;
+  height: 12%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #d06a4a, #9a4632 68%, rgba(154, 70, 50, 0) 100%);
+  animation: jupiter-spot-pulse 6s ease-in-out infinite;
+  transform: rotate(-8deg);
+}
+.jupiter-shade {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255, 250, 240, 0.5), transparent 36%),
+    radial-gradient(circle at 72% 82%, rgba(12, 6, 3, 0.82), transparent 58%),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.38), transparent 24%, transparent 62%, rgba(0, 0, 0, 0.62));
+}
+.jupiter-glow {
+  width: 64%;
+  height: 26px;
+  margin-top: -12px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(226, 164, 96, 0.55), transparent 100%);
+  filter: blur(9px);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-testid='splash-screen'] img {
+  .jupiter-bands,
+  .jupiter-spot,
+  .jupiter-stars.is-animated {
     animation: none !important;
   }
 }

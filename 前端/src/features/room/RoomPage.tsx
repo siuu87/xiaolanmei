@@ -13,7 +13,7 @@ import { MessageSquare } from 'lucide-react';
  */
 const IMG_W = 1080;
 const IMG_H = 1961;
-const IMG_SRC = '/splash/room-03.jpg';
+const IMG_SRC = '/splash/room-home.jpg';
 
 interface Hotspot {
   id: string;
@@ -123,7 +123,7 @@ export function RoomPage() {
         style={{ paddingTop: 'calc(var(--safe-t, 0px) + 12px)' }}
       >
         <span className="pointer-events-auto rounded-full bg-black/35 px-3 py-1.5 text-[12px] tracking-[0.2em] text-white/90 backdrop-blur">
-          🫐 小蓝莓
+          🪐 木星
         </span>
         <button
           type="button"

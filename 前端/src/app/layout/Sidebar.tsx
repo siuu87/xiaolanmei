@@ -40,7 +40,7 @@ export function Sidebar() {
         </span>
         <div className="min-w-0">
           <p className="display truncate text-[17px] font-semibold leading-tight text-foreground">
-            小蓝莓
+            木星
           </p>
           <p className="eyebrow mt-0.5 leading-none">Nocturne Journal</p>
         </div>

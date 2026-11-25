@@ -2,19 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 /**
- * 开屏（2026-11-25）。
+ * 开屏（2026-11-25，木星版）。
  *
- * 两档合在一起：
- * - 底是「房间」那张图，缓慢推近（一张画假装 3D，不加载模型、不跑 Three.js）；
- * - 上面叠品牌：🫐 + 小蓝莓 + 一句「欢迎回家」。
- *
- * 规则：
- * - 只在冷启动出现一次（sessionStorage），同一次会话里切页不会反复弹；
- * - 最长约 1.1 秒，点一下立刻跳过；
- * - `prefers-reduced-motion` 时不做推近，直接淡出；
- * - 图片没加载出来就退回奶油底色 + 品牌，不会白屏。
+ * 用户不要「小蓝莓」了，要「木星」：开屏是一颗慢慢转动的木星。
+ * 纯 CSS/SVG，不加载图片、不跑 Three.js：
+ * - 星球本体是圆形裁切 + 横向滚动的条纹 + 一个大红斑；
+ * - 外面一圈暖光和星尘，整体缓慢呼吸；
+ * - 1.4 秒后淡出，点一下跳过；`prefers-reduced-motion` 时停止转动。
  */
-const KEY = 'blueberry.splash.shown';
+const KEY = 'blueberry.splash.jupiter';
 
 export function SplashScreen() {
   const [visible, setVisible] = useState(() => {
@@ -25,7 +21,6 @@ export function SplashScreen() {
     }
   });
   const [fading, setFading] = useState(false);
-  const [imgReady, setImgReady] = useState(false);
   const reduce = useRef(false);
 
   useEffect(() => {
@@ -43,8 +38,8 @@ export function SplashScreen() {
     } catch {
       /* 隐私模式忽略 */
     }
-    const hold = reduce.current ? 500 : 1100;
-    const fade = 420;
+    const hold = reduce.current ? 700 : 1400;
+    const fade = 480;
     const t1 = window.setTimeout(() => setFading(true), hold);
     const t2 = window.setTimeout(() => setVisible(false), hold + fade);
     return () => {
@@ -58,7 +53,7 @@ export function SplashScreen() {
   const skip = () => {
     if (fading) return;
     setFading(true);
-    window.setTimeout(() => setVisible(false), 320);
+    window.setTimeout(() => setVisible(false), 340);
   };
 
   return createPortal(
@@ -66,43 +61,37 @@ export function SplashScreen() {
       data-testid="splash-screen"
       onClick={skip}
       onTouchStart={skip}
-      className="fixed inset-0 z-[5000] overflow-hidden bg-[#f6f0e7] transition-opacity duration-[420ms]"
+      className="fixed inset-0 z-[5000] overflow-hidden bg-[#070a14] transition-opacity duration-[480ms]"
       style={{ opacity: fading ? 0 : 1, pointerEvents: fading ? 'none' : 'auto' }}
       aria-hidden
     >
-      {/* 房间底图：慢推近 */}
-      <img
-        src="/splash/room-03.jpg"
-        alt=""
-        onLoad={() => setImgReady(true)}
-        className="absolute inset-0 h-full w-full object-cover"
-        style={{
-          opacity: imgReady ? 1 : 0,
-          transition: 'opacity 500ms ease-out',
-          animation: reduce.current ? undefined : 'splash-zoom 6s cubic-bezier(0.22, 1, 0.36, 1) both',
-        }}
-      />
-      {/* 压暗一点，品牌字才看得清 */}
-      <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_20%,rgba(30,18,10,0.05),rgba(24,14,8,0.55))]" />
-      {/* 底部再压一层，名字和「跳过」不糊在灯上 */}
-      <div className="absolute inset-x-0 bottom-0 h-[42%] bg-gradient-to-t from-black/60 via-black/25 to-transparent" />
+      {/* 星空 */}
+      <div className={`jupiter-stars ${reduce.current ? '' : 'is-animated'}`} />
+      {/* 星云 */}
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(90%_60%_at_50%_18%,rgba(120,78,44,0.32),transparent_65%),radial-gradient(60%_40%_at_80%_80%,rgba(44,66,120,0.22),transparent_70%)]" />
+
+      {/* 木星 */}
+      <div className="absolute inset-x-0 top-[16%] flex flex-col items-center">
+        <div className={`jupiter ${reduce.current ? '' : 'is-spinning'}`}>
+          <div className="jupiter-bands" />
+          <div className="jupiter-spot" />
+          <div className="jupiter-shade" />
+        </div>
+        <div className="jupiter-glow" />
+      </div>
 
       {/* 品牌 */}
-      <div className="absolute inset-x-0 bottom-[18%] flex flex-col items-center px-6 text-center">
-        <div className="flex items-center gap-2 text-[#fff8ee]">
-          <span className="text-[26px] leading-none">🫐</span>
+      <div className="absolute inset-x-0 bottom-[16%] flex flex-col items-center px-6 text-center">
+        <div className="flex items-baseline gap-2 text-[#f6ead9]">
           <span
-            className="text-[30px] font-semibold tracking-[0.18em]"
-            style={{
-              fontFamily: "'Playfair Display', Georgia, 'Songti SC', serif",
-              textShadow: '0 2px 18px rgba(0,0,0,0.35)',
-            }}
+            className="text-[34px] font-semibold tracking-[0.28em]"
+            style={{ fontFamily: "'Playfair Display', Georgia, 'Songti SC', serif", textShadow: '0 2px 22px rgba(0,0,0,0.45)' }}
           >
-            小蓝莓
+            木星
           </span>
         </div>
-        <p className="mt-2 text-[12px] tracking-[0.32em] text-[#fff8ee]/80">WELCOME HOME</p>
-        <p className="mt-3 text-[11px] tracking-[0.12em] text-[#fff8ee]/55">点一下跳过</p>
+        <p className="mt-2 text-[11px] tracking-[0.46em] text-[#f6ead9]/70">JUPITER</p>
+        <p className="mt-5 text-[11px] tracking-[0.12em] text-[#f6ead9]/45">点一下跳过</p>
       </div>
     </div>,
     document.body,
