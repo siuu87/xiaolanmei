@@ -13,6 +13,7 @@ import { LetterSheetModal } from '@/features/notes/LetterSheetModal';
 import { useNotesStore } from '@/features/notes/notesStore';
 import { useEdgeSwipe } from '@/features/shell/useEdgeSwipe';
 import { CallRingingLayer } from '@/features/chat/CallRingingLayer';
+import { UpdateWatcher } from '@/features/shell/UpdateWatcher';
 import { triggerIncomingCall } from '@/features/chat/callSession';
 import { useOpenSourceStore } from '@/features/openSource/openSourceStore';
 import { useAppHeight } from '@/lib/useAppHeight';
@@ -209,6 +210,9 @@ export function AppLayout() {
 
       {/* 呼叫中 / 来电弹窗：他会主动打过来，所以挂在布局层，任何页面都能弹 */}
       <CallRingingLayer />
+
+      {/* 版本更新感知：部署后提示「新版本已就绪」，刷新后弹「已更新到 vX」 */}
+      <UpdateWatcher />
 
       {/* 一封信的弹窗：整屏纯色不透明、固定尺寸信纸，叠在抽屉之上，点空白收起。
           挂在这里而不是 Outlet，是为了让 AnimatePresence 有机会播收起动画。 */}

@@ -37,6 +37,7 @@ import { IOSSettingGroup } from '@/components/ios/IOSSettingGroup';
 import { IOSSettingItem } from '@/components/ios/IOSSettingItem';
 import { OpenClawSection } from './OpenClawSection';
 import { NotificationSection } from './NotificationSection';
+import { AboutSection } from './AboutSection';
 
 interface ModelFormState {
   temperature: string;
@@ -619,6 +620,10 @@ export function SettingsPage() {
           </div>
         )}
       </IOSSettingGroup>
+
+      {/* ============ 5. 关于 / 版本与更新 ============ */}
+      <div className="h-5" />
+      <AboutSection />
 
       {/* 删除站子确认：站子里存着 API Key，一步就删太容易误触 */}
       <Dialog open={!!confirmDel} onOpenChange={(v) => !v && setConfirmDel(null)}>

@@ -44,6 +44,9 @@ pai-voice/.venv/
 xiaolanmei-deploy.tar.gz
 shot/
 
+# 构建时生成的版本清单（每次构建 buildId 都不同，不入库）
+前端/public/version.json
+
 # 界面稿：设计交付物，入库
 # Android 构建产物与本机配置（2026-11-25）
 android/local.properties
