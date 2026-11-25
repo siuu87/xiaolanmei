@@ -402,11 +402,18 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
         : undefined;
     const lastMessageAt = lastMsg ? lastMsg.createdAt : null;
 
+    // 世界书关键词扫描：最近 12 条消息（每条仍可按自己的 scanDepth 再截）
+    const recentMessages = messages
+      .slice(-12)
+      .map((m) => (typeof m.content === 'string' ? m.content : ''))
+      .filter(Boolean);
+
     const systemPrompt = [
       // 对白风格按请求走：同一个后端进程里，两个标签页可以各用一种口吻
       buildSystemPrompt(model, {
         lastMessageAt,
         chatStyle: body.chatStyle ? normalizeChatStyle(body.chatStyle) : undefined,
+        recentMessages,
       }),
       buildMemoryContext(query),
       // 心潮「此刻」块（没起心潮时是空串，零噪音；取代原来的 OB [记忆回想]）

@@ -1209,6 +1209,21 @@ export function initDatabase(): void {
     sqlite.exec(`ALTER TABLE gallery_items ADD COLUMN category TEXT NOT NULL DEFAULT ''`);
   }
 
+  // 世界书（2026-11-25）：按关键词 / 常驻 / 扫描深度注入，向 SillyTavern 世界书靠拢
+  const styleCols = sqlite.prepare(`PRAGMA table_info(style_rules)`).all() as { name: string }[];
+  if (!styleCols.some((c) => c.name === 'keys')) {
+    sqlite.exec(`ALTER TABLE style_rules ADD COLUMN keys TEXT NOT NULL DEFAULT ''`);
+  }
+  if (!styleCols.some((c) => c.name === 'constant')) {
+    sqlite.exec(`ALTER TABLE style_rules ADD COLUMN constant INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!styleCols.some((c) => c.name === 'case_sensitive')) {
+    sqlite.exec(`ALTER TABLE style_rules ADD COLUMN case_sensitive INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!styleCols.some((c) => c.name === 'scan_depth')) {
+    sqlite.exec(`ALTER TABLE style_rules ADD COLUMN scan_depth INTEGER NOT NULL DEFAULT 6`);
+  }
+
   migrateDietPersonaVars(sqlite);
 }
 

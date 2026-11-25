@@ -11,6 +11,12 @@ export interface StyleRuleDTO {
   enabled: boolean;
   sortOrder: number;
   module: string;
+  /** 触发关键词（逗号/换行分隔）；空 = 每次都注入 */
+  keys: string;
+  /** 常驻：不看关键词 */
+  constant: boolean;
+  caseSensitive: boolean;
+  scanDepth: number;
   createdAt: number;
 }
 
@@ -21,6 +27,10 @@ export interface StyleRuleInput {
   enabled?: boolean;
   sortOrder?: number;
   module?: string;
+  keys?: string;
+  constant?: boolean;
+  caseSensitive?: boolean;
+  scanDepth?: number;
 }
 
 /** 位置标签：UI 与验收都用这一份，别在别处再写一遍文案 */
@@ -42,3 +52,10 @@ export const patchStyleRule = (id: string, patch: Partial<StyleRuleInput>) =>
 
 export const deleteStyleRule = (id: string) =>
   request<{ ok: true }>(`/api/style-rules/${id}`, { method: 'DELETE' });
+
+/** 文档转文字（PDF / DOCX / TXT / MD / JSON / HTML），世界书导入用 */
+export const parseWorldbookDocument = (input: { name: string; data: string }) =>
+  request<{ text: string; chars: number }>('/api/style-rules/parse-document', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });

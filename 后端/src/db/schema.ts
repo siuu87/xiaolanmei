@@ -84,6 +84,14 @@ export const styleRules = sqliteTable('style_rules', {
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),
   module: text('module').notNull().default(''), // 展示分组，空 = 默认分组
+  /** 触发关键词（逗号/换行分隔）；空 = 每次都注入（兼容旧条目） */
+  keys: text('keys').notNull().default(''),
+  /** 常驻：不看关键词，每次都注入 */
+  constant: integer('constant', { mode: 'boolean' }).notNull().default(false),
+  /** 关键词区分大小写 */
+  caseSensitive: integer('case_sensitive', { mode: 'boolean' }).notNull().default(false),
+  /** 关键词扫描最近 N 条消息，默认 6 */
+  scanDepth: integer('scan_depth').notNull().default(6),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
   deletedAt: integer('deleted_at'),

@@ -3,6 +3,9 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { styleRules } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
+// @ts-expect-error pdf-parse 没有类型声明；且必须引 lib 文件，index.js 会跑它自带的测试
+import pdfParse from 'pdf-parse/lib/pdf-parse.js';
+import mammoth from 'mammoth';
 
 /**
  * 世界书条目：「他的资料 → 世界书」里那个可以按 + 增删的列表。
@@ -37,6 +40,10 @@ interface StyleRuleBody {
   enabled?: boolean;
   sortOrder?: number;
   module?: string;
+  keys?: string;
+  constant?: boolean;
+  caseSensitive?: boolean;
+  scanDepth?: number;
 }
 
 /** 未删除的条目，按 sortOrder 升序（同序按创建时间兜底，与其它面板一致） */
@@ -50,19 +57,90 @@ function liveRows() {
 }
 
 /**
- * 取启用中的条目并按位置分成三组，交给 `buildSystemPrompt()` 插进角色设定正文。
- * 组内保持 sortOrder 顺序。
+ * 取启用中的条目并按位置分组，交给 `buildSystemPrompt()` 插进角色设定正文。
+ *
+ * 2026-11-25 起向「网上世界书 / SillyTavern lorebook」靠拢：
+ * - `constant = true`：常驻，每次都注入；
+ * - `keys` 为空：兼容旧条目，也每次都注入；
+ * - `keys` 非空：只有最近 `scanDepth` 条聊天里命中任一关键词才注入；
+ * - `caseSensitive` 控制大小写。
+ * 组内仍按 sortOrder 排序。
  */
-export function enabledStyleRules(): Record<StylePosition, string[]> {
+export function enabledStyleRules(recentMessages: string[] = []): Record<StylePosition, string[]> {
   const out: Record<StylePosition, string[]> = { before: [], middle: [], after: [] };
   for (const r of liveRows()) {
     if (!r.enabled) continue;
+    const keys = splitKeys(r.keys);
+    if (!r.constant && keys.length > 0) {
+      const depth = Math.min(Math.max(Number(r.scanDepth) || 6, 1), 30);
+      const recent = (recentMessages ?? []).slice(-depth).join('\n');
+      const haystack = r.caseSensitive ? recent : recent.toLowerCase();
+      const hit = keys.some((k) => (r.caseSensitive ? haystack.includes(k) : haystack.includes(k.toLowerCase())));
+      if (!hit) continue;
+    }
     out[normPosition(r.position) ?? 'after'].push(r.content);
   }
   return out;
 }
 
+/** 关键词：逗号 / 顿号 / 换行分隔，去重去空 */
+export function splitKeys(raw: string): string[] {
+  return [
+    ...new Set(
+      String(raw || '')
+        .split(/[,，、\n\r]+/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
 export async function styleRuleRoutes(app: FastifyInstance): Promise<void> {
+  /**
+   * 文档转文字：世界书导入用（2026-11-25）。
+   * 支持 PDF / DOCX / TXT / MD / JSON / HTML；前端拿到 text 后自己切片、建条目。
+   * 解析在服务端做，浏览器不用装 pdf.js。
+   */
+  app.post('/style-rules/parse-document', { bodyLimit: 25 * 1024 * 1024 }, async (req, reply) => {
+    const body = (req.body ?? {}) as { name?: string; data?: string };
+    const name = String(body.name ?? '').trim();
+    const ext = name.split('.').pop()?.toLowerCase() ?? '';
+    const raw = String(body.data ?? '');
+    if (!raw) {
+      reply.code(400).send({ message: '缺少文件内容' });
+      return;
+    }
+    const b64 = raw.startsWith('data:') ? raw.slice(raw.indexOf(',') + 1) : raw;
+    const buf = Buffer.from(b64, 'base64');
+    if (!buf.length || buf.length > 20 * 1024 * 1024) {
+      reply.code(400).send({ message: '文件需在 1B ~ 20MB 之间' });
+      return;
+    }
+    try {
+      let text = '';
+      if (ext === 'pdf') {
+        const parsed = await pdfParse(buf);
+        text = parsed.text;
+      } else if (ext === 'docx') {
+        const parsed = await mammoth.extractRawText({ buffer: buf });
+        text = parsed.value;
+      } else if (['txt', 'md', 'markdown', 'json', 'html', 'htm', 'csv'].includes(ext)) {
+        text = buf.toString('utf8');
+      } else {
+        reply.code(400).send({ message: `暂不支持 .${ext || '未知'}，支持 PDF / DOCX / TXT / MD / JSON / HTML` });
+        return;
+      }
+      text = text.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      if (!text) {
+        reply.code(422).send({ message: '文档里没抽到文字（可能是扫描版 PDF）' });
+        return;
+      }
+      return { text: text.slice(0, 200_000), chars: text.length };
+    } catch (e) {
+      reply.code(500).send({ message: `解析失败：${(e as Error).message}` });
+    }
+  });
+
   app.get('/style-rules', async () =>
     liveRows().map((r) => ({
       id: r.id,
@@ -72,6 +150,10 @@ export async function styleRuleRoutes(app: FastifyInstance): Promise<void> {
       enabled: r.enabled,
       sortOrder: r.sortOrder,
       module: r.module,
+      keys: r.keys,
+      constant: r.constant,
+      caseSensitive: r.caseSensitive,
+      scanDepth: r.scanDepth,
       createdAt: r.createdAt,
     })),
   );
@@ -93,6 +175,10 @@ export async function styleRuleRoutes(app: FastifyInstance): Promise<void> {
         enabled: body.enabled ?? true,
         sortOrder: body.sortOrder ?? 0,
         module: body.module?.trim() ?? '',
+        keys: String(body.keys ?? '').trim(),
+        constant: body.constant ?? false,
+        caseSensitive: body.caseSensitive ?? false,
+        scanDepth: Math.min(Math.max(Number(body.scanDepth) || 6, 1), 30),
         createdAt: ts,
         updatedAt: ts,
       })
@@ -118,6 +204,10 @@ export async function styleRuleRoutes(app: FastifyInstance): Promise<void> {
     if (body.enabled !== undefined) set.enabled = body.enabled;
     if (body.sortOrder !== undefined) set.sortOrder = body.sortOrder;
     if (body.module !== undefined) set.module = body.module.trim();
+    if (body.keys !== undefined) set.keys = String(body.keys).trim();
+    if (body.constant !== undefined) set.constant = body.constant;
+    if (body.caseSensitive !== undefined) set.caseSensitive = body.caseSensitive;
+    if (body.scanDepth !== undefined) set.scanDepth = Math.min(Math.max(Number(body.scanDepth) || 6, 1), 30);
 
     const result = db.update(styleRules).set(set).where(eq(styleRules.id, id)).run();
     if (result.changes === 0) {

@@ -13,6 +13,7 @@ import {
   type StyleRuleDTO,
   type StylePosition,
 } from '@/lib/api/styleRules';
+import { WorldbookImport } from './WorldbookImport';
 
 /**
  * 世界书条目面板（原「语言风格条目」）：右上角 + 新增、可上下调序、
@@ -41,9 +42,23 @@ interface FormState {
   position: StylePosition;
   enabled: boolean;
   module: string;
+  keys: string;
+  constant: boolean;
+  caseSensitive: boolean;
+  scanDepth: number;
 }
 
-const EMPTY_FORM: FormState = { name: '', content: '', position: 'after', enabled: true, module: '' };
+const EMPTY_FORM: FormState = {
+  name: '',
+  content: '',
+  position: 'after',
+  enabled: true,
+  module: '',
+  keys: '',
+  constant: false,
+  caseSensitive: false,
+  scanDepth: 6,
+};
 
 const inputCls =
   'w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary';
@@ -106,7 +121,17 @@ export function StyleRulesPanel() {
     setEditingId('new');
   };
   const startEdit = (r: StyleRuleDTO) => {
-    setForm({ name: r.name, content: r.content, position: asPosition(r.position), enabled: r.enabled, module: r.module });
+    setForm({
+      name: r.name,
+      content: r.content,
+      position: asPosition(r.position),
+      enabled: r.enabled,
+      module: r.module,
+      keys: r.keys,
+      constant: r.constant,
+      caseSensitive: r.caseSensitive,
+      scanDepth: r.scanDepth,
+    });
     setEditingId(r.id);
   };
   const cancelEdit = () => {
@@ -119,7 +144,17 @@ export function StyleRulesPanel() {
     const content = form.content.trim();
     if (!name || !content) return;
     setBusy(true);
-    const payload = { name, content, position: form.position, enabled: form.enabled, module: form.module.trim() };
+    const payload = {
+      name,
+      content,
+      position: form.position,
+      enabled: form.enabled,
+      module: form.module.trim(),
+      keys: form.keys,
+      constant: form.constant,
+      caseSensitive: form.caseSensitive,
+      scanDepth: form.scanDepth,
+    };
     try {
       if (editingId === 'new') {
         // 序号取**全量**最大值，别用当前列表（列表可能被过滤/为空）
@@ -252,6 +287,15 @@ export function StyleRulesPanel() {
                           >
                             {SHORT[asPosition(r.position)]} · {POSITION_LABEL[asPosition(r.position)].split(' · ')[1]}
                           </span>
+                          {r.constant ? (
+                            <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-600">
+                              常驻
+                            </span>
+                          ) : r.keys.trim() ? (
+                            <span className="max-w-[9rem] shrink-0 truncate rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-600">
+                              🔑 {r.keys}
+                            </span>
+                          ) : null}
                         </div>
                         <p className="truncate text-xs text-muted-foreground">{r.content}</p>
                       </div>
@@ -322,6 +366,8 @@ export function StyleRulesPanel() {
         </CardContent>
       </Card>
 
+      <WorldbookImport onDone={() => void load()} />
+
       {editingId && (
         <Card>
           <CardHeader>
@@ -355,6 +401,53 @@ export function StyleRulesPanel() {
                 ))}
               </datalist>
               <p className="mt-1 text-xs text-muted-foreground">同模块的条目在资料页归到一组，上移/下移只在组内生效。</p>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-sm font-medium">触发关键词（可选）</label>
+              <input
+                value={form.keys}
+                onChange={(e) => set('keys', e.target.value)}
+                placeholder="如 特遣署, 白起, 恋与（逗号分隔）"
+                data-testid="style-keys"
+                className={inputCls}
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                留空 = 每次都注入；填了关键词就只在最近几条聊天命中时注入（网上世界书的做法）。
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={form.constant}
+                  onChange={(e) => set('constant', e.target.checked)}
+                  className="h-4 w-4 accent-primary"
+                />
+                常驻（不看关键词）
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={form.caseSensitive}
+                  onChange={(e) => set('caseSensitive', e.target.checked)}
+                  className="h-4 w-4 accent-primary"
+                />
+                关键词区分大小写
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                扫描最近
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={form.scanDepth}
+                  onChange={(e) => set('scanDepth', Number(e.target.value) || 6)}
+                  className="w-16 rounded-md border bg-background px-2 py-1 text-sm outline-none focus:border-primary"
+                />
+                条
+              </label>
             </div>
 
             <div>

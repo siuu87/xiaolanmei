@@ -92,7 +92,7 @@ function parseVariables(raw: string | null): Record<string, string> | null {
  */
 export function buildSystemPrompt(
   model: string,
-  ctx?: { lastMessageAt?: number | null; chatStyle?: ChatStyleMode },
+  ctx?: { lastMessageAt?: number | null; chatStyle?: ChatStyleMode; recentMessages?: string[] },
 ): string {
   const rows = db
     .select()
@@ -110,7 +110,7 @@ export function buildSystemPrompt(
     parts.push(renderVariables(p.content, shared, model));
   }
 
-  const style = enabledStyleRules();
+  const style = enabledStyleRules(ctx?.recentMessages ?? []);
   const render = (list: string[]) => list.map((c) => renderVariables(c, shared, model));
 
   // 中点：模块数为 0 时切在 0（中段条目就落在最前），避免 slice 出负数
@@ -216,11 +216,17 @@ export async function promptRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/prompts/preview', async (req) => {
-    const { model, style } = (req.query ?? {}) as { model?: string; style?: string };
+    const { model, style, recent } = (req.query ?? {}) as { model?: string; style?: string; recent?: string };
     const m = model?.trim() || env.defaultModel;
     // `?style=` 只影响这次预览，不落库；不带就用当前设置里的档位
     const chatStyle = style ? normalizeChatStyle(style) : undefined;
-    return { model: m, chatStyle: chatStyle ?? getChatStyleMode(), systemPrompt: buildSystemPrompt(m, { chatStyle }) };
+    // `?recent=` 用换行分隔最近几条消息，方便验证世界书关键词命中
+    const recentMessages = typeof recent === 'string' ? recent.split('\n').filter(Boolean) : [];
+    return {
+      model: m,
+      chatStyle: chatStyle ?? getChatStyleMode(),
+      systemPrompt: buildSystemPrompt(m, { chatStyle, recentMessages }),
+    };
   });
 
   /**
