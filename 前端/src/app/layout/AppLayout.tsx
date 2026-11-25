@@ -15,7 +15,6 @@ import { useEdgeSwipe } from '@/features/shell/useEdgeSwipe';
 import { CallRingingLayer } from '@/features/chat/CallRingingLayer';
 import { UpdateWatcher } from '@/features/shell/UpdateWatcher';
 import { triggerIncomingCall } from '@/features/chat/callSession';
-import { useOpenSourceStore } from '@/features/openSource/openSourceStore';
 import { useAppHeight } from '@/lib/useAppHeight';
 import { syncThemeColor } from '@/lib/themeColor';
 import { useProfileStore } from '@/stores/profileStore';
@@ -130,13 +129,6 @@ export function AppLayout() {
       })
       .catch(() => { /* 老后端没这个接口，静默跳过 */ });
   }, []);
-
-  // 开源项目红点：启动时读一次清单（只读库、不发网络请求），失败则红点回退到 localStorage 上次计数
-  // 注意：这里**不自动检查更新** —— 只在用户点了面板上的「检查更新」时才去连 GitHub。
-  const loadOpenSource = useOpenSourceStore((s) => s.load);
-  useEffect(() => {
-    void loadOpenSource();
-  }, [loadOpenSource]);
 
   // 进入任何覆盖层路由（非 /chat）时收起抽屉与外观浮层，让覆盖层浮在抽屉之上。
   // 否则从抽屉里点头像进资料页时，抽屉（z-1200）会盖住页面，得先手动关抽屉才看得到；

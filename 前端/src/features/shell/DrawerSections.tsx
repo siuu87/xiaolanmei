@@ -38,7 +38,6 @@ import { TodoCard } from '@/features/home/TodoCard';
 import { WidgetRow } from '@/features/home/WidgetRow';
 import { LOVE_START, loveDays } from './loveDays';
 import { TOOLBOX_SECTIONS } from '@/features/chat/toolboxSections';
-import { useOpenSourceStore } from '@/features/openSource/openSourceStore';
 
 /* ---------------------------- A. 伴侣档案卡 ---------------------------- */
 
@@ -307,7 +306,6 @@ export function ModuleCards() {
  */
 export function ToolboxCard({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const openDrawerSection = useShellStore((s) => s.openDrawerSection);
-  const openSourceUpdates = useOpenSourceStore((s) => s.updatesCount);
 
   return (
     <div className="paper-card overflow-hidden">
@@ -349,13 +347,6 @@ export function ToolboxCard({ open, onToggle }: { open: boolean; onToggle: () =>
                   </span>
                   <span className="flex items-center justify-center gap-1.5 text-[12px] font-medium leading-tight text-foreground">
                     {s.label}
-                    {s.key === 'opensource' && openSourceUpdates > 0 && (
-                      <span
-                        aria-label={`${openSourceUpdates} 个项目有更新`}
-                        data-testid="opensource-dot"
-                        className="block h-[7px] w-[7px] shrink-0 rounded-full bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.75)]"
-                      />
-                    )}
                   </span>
                   {s.hint && (
                     <span className="text-[10px] leading-tight text-muted-foreground">{s.hint}</span>

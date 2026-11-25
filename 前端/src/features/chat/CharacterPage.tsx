@@ -18,6 +18,7 @@ import {
 } from '@/features/shell/ProfileInlineEdit';
 import { StyleRulesPanel } from '@/features/prompts/StyleRulesPanel';
 import { MemoSection } from '@/features/memo/MemoSection';
+import { listPrompts, createPrompt, patchPrompt } from '@/lib/api/prompts';
 
 /**
  * 他的资料页（/partner，对齐 2026-11-04 设计稿 97:4：封面 + 上叠白卡版式；
@@ -40,6 +41,8 @@ export function CharacterPage() {
   const persona = useProfileStore((s) => s.persona);
   const setPersona = useProfileStore((s) => s.setPersona);
   const conversation = useChatStore((s) => s.conversation);
+  const [personaId, setPersonaId] = useState<string | null>(null);
+  const [personaSaving, setPersonaSaving] = useState(false);
 
   const uploader = useAvatarUploader('partner');
   const [calls, setCalls] = useState<number | null>(null);
@@ -63,10 +66,62 @@ export function CharacterPage() {
     };
   }, []);
 
+  /**
+   * 「他是谁」不再只存 localStorage（2026-11-25）。
+   *
+   * 之前这个输入框写的内容只有本机浏览器知道，后端 system prompt 根本读不到——
+   * 所以「写了设定他才知道他是谁」一直不成立。现在把它绑定到 prompts 表里
+   * 名为「他是谁」的全局提示词（sortOrder -1000，永远排最前），
+   * 保存即写入 `/api/prompts`，下一句话立刻按这份人设演。
+   */
+  useEffect(() => {
+    let alive = true;
+    listPrompts()
+      .then((ps) => {
+        if (!alive) return;
+        const p =
+          ps.find((x) => x.name === '他是谁') ??
+          ps.find((x) => x.name.includes('核心人设'));
+        if (!p) return;
+        setPersonaId(p.id);
+        setPersona(p.content);
+        if (p.name !== '他是谁' || p.sortOrder !== -1000) {
+          void patchPrompt(p.id, { name: '他是谁', sortOrder: -1000 }).catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [setPersona]);
+
+  const savePersona = async (v: string) => {
+    setPersona(v);
+    setPersonaSaving(true);
+    try {
+      if (personaId) {
+        await patchPrompt(personaId, { content: v, enabled: true, name: '他是谁' });
+      } else {
+        const r = await createPrompt({
+          name: '他是谁',
+          content: v,
+          type: 'global',
+          enabled: true,
+          sortOrder: -1000,
+        });
+        setPersonaId(r.id);
+      }
+    } catch (e) {
+      console.error('保存人设失败', e);
+    } finally {
+      setPersonaSaving(false);
+    }
+  };
+
   const messages = conversation?.messages ?? [];
   const remark = partnerRemark.trim();
   // 大字 = 本名（没填就退回备注 / 会话标题）；备注只做头像下那行小字
-  const displayName = partnerName.trim() || remark || conversation?.title || '小蓝莓';
+  const displayName = partnerName.trim() || remark || conversation?.title || '白起';
 
   // 「认识 N 天」：取会话里最早一条消息的那天（没有消息就不写天数）
   const firstTs = messages.reduce<number | null>(
@@ -149,8 +204,11 @@ export function CharacterPage() {
             hint="TA 的身份、性格、背景故事——这份就是 TA 的人设，AI 照着它说话做事"
             value={persona}
             placeholder="写一下 ta 是谁、性格、背景故事…"
-            onSave={(v) => setPersona(v)}
+            onSave={(v) => void savePersona(v)}
           />
+          <p className="-mt-1 px-1 text-[11px] leading-4 text-chat-meta">
+            {personaSaving ? '正在写入人设…' : '保存后会进入系统提示，TA 下一句就按这份设定来。'}
+          </p>
           <ExpandCard
             title="世界书"
             hint="TA 的世界设定与说话方式，决定每句台词怎么讲；可按模块分组"

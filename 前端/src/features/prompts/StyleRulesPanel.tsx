@@ -149,6 +149,16 @@ export function StyleRulesPanel() {
     }
   };
 
+  /** 整组开 / 关：世界书按模块分组后，一次把这一组全打开或全关掉 */
+  const toggleGroup = async (group: StyleRuleDTO[], enabled: boolean) => {
+    try {
+      await Promise.all(group.map((r) => patchStyleRule(r.id, { enabled })));
+      await load();
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   const remove = async (r: StyleRuleDTO) => {
     try {
       await deleteStyleRule(r.id);
@@ -205,7 +215,25 @@ export function StyleRulesPanel() {
               <div key={g.label} data-testid={`style-group-${g.label}`}>
                 <div className="mb-2 flex items-center gap-2">
                   <span className="text-sm font-medium">{g.label}</span>
-                  <span className="text-xs text-muted-foreground">{g.items.length} 条</span>
+                  <span className="text-xs text-muted-foreground">
+                    {g.items.filter((x) => x.enabled).length}/{g.items.length} 开
+                  </span>
+                  <div className="ml-auto flex items-center gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => void toggleGroup(g.items, true)}
+                      className="rounded-full bg-primary/10 px-2 py-0.5 text-primary active:scale-95"
+                    >
+                      全开
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void toggleGroup(g.items, false)}
+                      className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground active:scale-95"
+                    >
+                      全关
+                    </button>
+                  </div>
                 </div>
                 <div className="space-y-2">
                   {g.items.map((r, i) => (
@@ -251,14 +279,21 @@ export function StyleRulesPanel() {
 
                       <button
                         type="button"
+                        role="switch"
+                        aria-checked={r.enabled}
+                        aria-label={r.enabled ? `关闭「${r.name}」` : `开启「${r.name}」`}
+                        title={r.enabled ? '已启用，点一下关闭' : '已关闭，点一下启用'}
+                        data-testid={`style-toggle-${i}`}
                         onClick={() => toggle(r)}
-                        aria-label={r.enabled ? '关闭' : '开启'}
-                        className={cn('h-5 w-9 shrink-0 rounded-full transition', r.enabled ? 'bg-primary' : 'bg-muted')}
+                        className={cn(
+                          'relative h-6 w-11 shrink-0 rounded-full transition',
+                          r.enabled ? 'bg-primary' : 'bg-muted',
+                        )}
                       >
                         <span
                           className={cn(
-                            'block h-4 w-4 rounded-full bg-white transition',
-                            r.enabled ? 'translate-x-4' : 'translate-x-0.5',
+                            'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all',
+                            r.enabled ? 'left-[22px]' : 'left-0.5',
                           )}
                         />
                       </button>

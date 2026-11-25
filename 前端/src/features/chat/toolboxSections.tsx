@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
-import { Github, Puzzle, Sparkles, type LucideIcon } from 'lucide-react';
+import { Puzzle, Sparkles, type LucideIcon } from 'lucide-react';
 import { McpPage } from '@/features/mcp/McpPage';
 import { SkillsPanel } from '@/features/skills/SkillsPanel';
-import { OpenSourcePanel } from '@/features/openSource/OpenSourcePanel';
 
 /**
  * 工具箱的子项：抽屉里的 2 列图标格（与其他分组同一套样式），
@@ -19,7 +18,7 @@ import { OpenSourcePanel } from '@/features/openSource/OpenSourcePanel';
  * 所以 `McpPage` 传 `headless` 隐掉它自带的那个 24px 大标题。
  *
  * 2026-11-23 起「手机感知」「工作区」已内置，不再放任何可点击入口；
- * 这里只保留插件 / 技能 / 开源项目三项。
+ * 2026-11-25 按用户要求去掉「开源项目」，这里只保留插件 / 技能两项。
  */
 export interface ToolboxSection {
   key: string;
@@ -44,12 +43,5 @@ export const TOOLBOX_SECTIONS: ToolboxSection[] = [
     hint: '扩展能力',
     icon: Sparkles,
     render: () => <SkillsPanel collapsible={false} />,
-  },
-  {
-    key: 'opensource',
-    label: '开源项目',
-    hint: '依赖 · 更新',
-    icon: Github,
-    render: () => <OpenSourcePanel />,
   },
 ];
