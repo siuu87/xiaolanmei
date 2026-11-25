@@ -13,10 +13,17 @@ const VISION_PROMPT =
   '请详细描述这张图片的内容，包括画面里的人物、表情、动作、文字、场景，以及它想传达的情绪或含义。用中文回答，简洁但完整，直接说图片内容，不要加多余的开场白。';
 
 /** 识图模型配置（可空，未配置则主模型需自带视觉能力） */
-export function getVisionConfig(): { stationId: string | null; model: string | null } {
+export function getVisionConfig(): {
+  stationId: string | null;
+  model: string | null;
+  baseUrl: string | null;
+  apiKey: string | null;
+} {
   return {
     stationId: getSettingValue<string | null>('vision.stationId', null),
     model: getSettingValue<string | null>('vision.model', null),
+    baseUrl: getSettingValue<string | null>('vision.baseUrl', null),
+    apiKey: getSettingValue<string | null>('vision.apiKey', null),
   };
 }
 
@@ -39,7 +46,11 @@ export async function visionRoutes(app: FastifyInstance): Promise<void> {
     }
 
     try {
-      const adapter = openaiCompatibleAdapter(getAdapterConfig(stationId));
+      // 单独填了 Base URL 就用这套独立配置；否则回退到站子
+      const adapterCfg = cfg.baseUrl
+        ? { baseUrl: cfg.baseUrl, apiKey: cfg.apiKey ?? '' }
+        : getAdapterConfig(stationId);
+      const adapter = openaiCompatibleAdapter(adapterCfg);
       const result = await adapter.complete({
         model,
         messages: [{ role: 'user', content: VISION_PROMPT, images: [image] }],

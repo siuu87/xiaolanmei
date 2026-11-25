@@ -205,14 +205,14 @@ export async function galleryRoutes(app: FastifyInstance): Promise<void> {
 
     if (!hasVisionModel()) {
       reply.code(400).send({
-        message: '还没配置识图模型：去「设置 → API 站子」加一个能看图的模型，并在「模型参数」里选好识图模型',
+        message: '还没配置识图模型：去「设置 → AI 伴侣 → 识图模型」填 Base URL、Key 和模型名',
       });
       return;
     }
     const result = ids.length ? await classifyIds(ids) : await classifyPending(limit);
     if (result.classified === 0 && result.failed > 0) {
       reply.code(400).send({
-        message: `${result.message ?? '识图失败：检查模型通道'}；去「设置 → API 站子」加一个能看图的模型，并在「模型参数」里选好识图模型`,
+        message: `${result.message ?? '识图失败：检查模型通道'}；去「设置 → AI 伴侣 → 识图模型」检查配置`,
       });
       return;
     }

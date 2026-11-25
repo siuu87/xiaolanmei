@@ -196,7 +196,7 @@ function PhotoWall() {
       const msg = (e as Error)?.message ?? '';
       setClassifyMsg(
         msg.includes('识图') || msg.includes('模型')
-          ? '还没配识图模型：去「设置 → 模型参数」选一个能看图的模型'
+          ? '还没配识图模型：去「设置 → AI 伴侣 → 识图模型」填一个能看图的模型'
           : '整理失败：检查后端/模型通道',
       );
     } finally {

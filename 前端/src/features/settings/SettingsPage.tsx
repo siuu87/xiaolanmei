@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Check,
   Database,
+  Eye,
   Globe,
   HardDrive,
   KeyRound,
@@ -43,6 +44,9 @@ interface ModelFormState {
   temperature: string;
   visionStationId: string;
   visionModel: string;
+  visionBaseUrl: string;
+  visionApiKey: string;
+  visionApiKeySet: boolean;
 }
 
 interface StationFormState {
@@ -123,9 +127,17 @@ export function SettingsPage() {
   );
   const toggle = (key: string) => setExpanded((e) => (e === key ? null : key));
 
-  const [form, setForm] = useState<ModelFormState>({ temperature: '0.7', visionStationId: '', visionModel: '' });
+  const [form, setForm] = useState<ModelFormState>({
+    temperature: '0.7',
+    visionStationId: '',
+    visionModel: '',
+    visionBaseUrl: '',
+    visionApiKey: '',
+    visionApiKeySet: false,
+  });
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [visionSaved, setVisionSaved] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
 
   const [editing, setEditing] = useState<{ id?: string } | null>(null);
@@ -143,6 +155,9 @@ export function SettingsPage() {
           temperature: String(s.temperature),
           visionStationId: s.visionStationId ?? '',
           visionModel: s.visionModel ?? '',
+          visionBaseUrl: s.visionBaseUrl ?? '',
+          visionApiKey: '',
+          visionApiKeySet: !!s.visionApiKeySet,
         });
       })
       .catch((e) => {
@@ -162,11 +177,32 @@ export function SettingsPage() {
     try {
       await updateSettings({
         temperature: Number(form.temperature),
-        visionStationId: form.visionStationId || null,
-        visionModel: form.visionModel || null,
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
+    } catch (e) {
+      console.error(e);
+      setSaveErr((e as Error).message || '保存失败，请检查网络后重试');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 识图模型单独保存：Base URL / Key / 模型名一套，填了就不依赖聊天站子 */
+  const saveVision = async () => {
+    setBusy(true);
+    setVisionSaved(false);
+    setSaveErr(null);
+    try {
+      await updateSettings({
+        visionBaseUrl: form.visionBaseUrl.trim() || null,
+        visionModel: form.visionModel.trim() || null,
+        // 留空 = 不改已存的 key
+        ...(form.visionApiKey.trim() ? { visionApiKey: form.visionApiKey.trim() } : {}),
+      });
+      setForm((f) => ({ ...f, visionApiKey: '', visionApiKeySet: f.visionApiKeySet || !!form.visionApiKey.trim() }));
+      setVisionSaved(true);
+      setTimeout(() => setVisionSaved(false), 2000);
     } catch (e) {
       console.error(e);
       setSaveErr((e as Error).message || '保存失败，请检查网络后重试');
@@ -333,36 +369,6 @@ export function SettingsPage() {
                 className={inputCls}
               />
             </div>
-            <div>
-              <label className="mb-1 block text-[13px] text-muted-foreground">识图模型（可选）</label>
-              <div className="flex gap-2">
-                <select
-                  value={form.visionStationId}
-                  onChange={(e) => setForm((f) => ({ ...f, visionStationId: e.target.value, visionModel: '' }))}
-                  className={inputCls}
-                >
-                  <option value="">不使用识图模型</option>
-                  {stations.filter((s) => s.enabled).map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={form.visionModel}
-                  onChange={(e) => setForm((f) => ({ ...f, visionModel: e.target.value }))}
-                  disabled={!form.visionStationId}
-                  className={inputCls}
-                >
-                  <option value="">选择模型</option>
-                  {(stations.find((s) => s.id === form.visionStationId)?.models ?? []).map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
             <InlineError text={saveErr} />
             <div className="flex items-center justify-end gap-2">
               {saved && (
@@ -373,6 +379,68 @@ export function SettingsPage() {
               <Button onClick={() => void save()} disabled={busy}>
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                 保存
+              </Button>
+            </div>
+          </div>
+        )}
+
+        <IOSSettingItem
+          icon={<Eye className="h-4 w-4" />}
+          iconBg="bg-violet-400"
+          title="识图模型"
+          subtitle="单独填 Base URL / Key / 模型"
+          value={form.visionModel || '未配置'}
+          showChevron
+          onClick={() => toggle('vision')}
+        />
+        {expanded === 'vision' && (
+          <div className="space-y-3 bg-muted/60 px-4 py-4" data-testid="vision-settings">
+            <p className="text-[12px] leading-relaxed text-muted-foreground">
+              主模型不会看图时，图片先发给这个视觉模型转成文字，再喂给聊天模型。
+              填了 Base URL 就用这一套独立配置；留空则回退到默认站子的 Key。
+            </p>
+            <label className="block">
+              <span className="mb-1 block text-[13px] text-muted-foreground">Base URL</span>
+              <input
+                value={form.visionBaseUrl}
+                onChange={(e) => set('visionBaseUrl', e.target.value)}
+                placeholder="https://api.openai.com/v1"
+                data-testid="vision-base-url"
+                className={inputCls}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[13px] text-muted-foreground">API Key</span>
+              <input
+                type="password"
+                value={form.visionApiKey}
+                onChange={(e) => set('visionApiKey', e.target.value)}
+                placeholder={form.visionApiKeySet ? '已保存，留空不改' : 'sk-…'}
+                autoComplete="new-password"
+                data-testid="vision-api-key"
+                className={inputCls}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[13px] text-muted-foreground">模型名</span>
+              <input
+                value={form.visionModel}
+                onChange={(e) => set('visionModel', e.target.value)}
+                placeholder="gpt-4o / qwen-vl-max / glm-4v"
+                data-testid="vision-model"
+                className={inputCls}
+              />
+            </label>
+            <InlineError text={saveErr} />
+            <div className="flex items-center justify-end gap-2">
+              {visionSaved && (
+                <span className="flex items-center gap-1 text-sm text-primary">
+                  <Check className="h-4 w-4" /> 已保存
+                </span>
+              )}
+              <Button onClick={() => void saveVision()} disabled={busy}>
+                {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                保存识图设置
               </Button>
             </div>
           </div>

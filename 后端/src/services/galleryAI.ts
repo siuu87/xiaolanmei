@@ -112,7 +112,10 @@ async function classifyRows(rows: Row[], remainingBase: number): Promise<Classif
   if (!model) {
     return { ok: true, classified: 0, failed: 0, remaining: remainingBase, skipped: true, message: '未配置识图模型' };
   }
-  const adapter = openaiCompatibleAdapter(getAdapterConfig(vision.stationId));
+  const adapterCfg = vision.baseUrl
+    ? { baseUrl: vision.baseUrl, apiKey: vision.apiKey ?? '' }
+    : getAdapterConfig(vision.stationId);
+  const adapter = openaiCompatibleAdapter(adapterCfg);
   let classified = 0;
   let failed = 0;
   let firstError = '';

@@ -13,6 +13,8 @@ const KEYS = {
   temperature: 'model.temperature',
   visionStationId: 'vision.stationId',
   visionModel: 'vision.model',
+  visionBaseUrl: 'vision.baseUrl',
+  visionApiKey: 'vision.apiKey',
   chatStyleMode: 'chat.styleMode',
   /**
    * 伴侣备注（2026-10-19）：用户在「资料」里填的备注，会作为聊天顶栏显示的名字。
@@ -70,6 +72,9 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     temperature: getSettingValue<number>(KEYS.temperature, 0.7),
     visionStationId: getSettingValue<string | null>(KEYS.visionStationId, null),
     visionModel: getSettingValue<string | null>(KEYS.visionModel, null),
+    visionBaseUrl: getSettingValue<string | null>(KEYS.visionBaseUrl, null),
+    // Key 只回「有没有配」，原文不下发
+    visionApiKeySet: !!getSettingValue<string | null>(KEYS.visionApiKey, null),
     chatStyleMode: getChatStyleMode(),
     partnerRemark: getSettingValue<string | null>(KEYS.partnerRemark, null),
   }));
@@ -79,6 +84,8 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
       temperature?: number;
       visionStationId?: string | null;
       visionModel?: string | null;
+      visionBaseUrl?: string | null;
+      visionApiKey?: string | null;
       chatStyleMode?: string;
       partnerRemark?: string;
     };
@@ -93,7 +100,13 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     }
     if (body.temperature !== undefined) setSetting(KEYS.temperature, body.temperature);
     if (body.visionStationId !== undefined) setSetting(KEYS.visionStationId, body.visionStationId ?? null);
-    if (body.visionModel !== undefined) setSetting(KEYS.visionModel, body.visionModel ?? null);
+    if (body.visionModel !== undefined) setSetting(KEYS.visionModel, body.visionModel?.trim() || null);
+    if (body.visionBaseUrl !== undefined) setSetting(KEYS.visionBaseUrl, body.visionBaseUrl?.trim() || null);
+    // Key 只在传了非空值时覆盖；空串视为「不改」，避免前端没填把已存的 key 清掉
+    if (typeof body.visionApiKey === 'string' && body.visionApiKey.trim()) {
+      setSetting(KEYS.visionApiKey, body.visionApiKey.trim());
+    }
+    if (body.visionApiKey === null) setSetting(KEYS.visionApiKey, null);
     if (body.chatStyleMode !== undefined) setSetting(KEYS.chatStyleMode, normalizeChatStyle(body.chatStyleMode));
     // 备注：去首尾空格、限 12 字（顶栏放得下），允许用空串清空
     if (body.partnerRemark !== undefined) {

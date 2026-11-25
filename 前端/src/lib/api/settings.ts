@@ -12,6 +12,10 @@ export interface AppSettingsDTO {
   /** 识图模型：主模型不会看图时，用它把图片转成文字（空 = 未配置） */
   visionStationId?: string | null;
   visionModel?: string | null;
+  /** 识图模型可以单独填一套 Base URL / Key，不和聊天站子绑定 */
+  visionBaseUrl?: string | null;
+  /** 只告诉前端「有没有存 key」，原文不下发 */
+  visionApiKeySet?: boolean;
   /** 说话风格，缺省视作 `immersive` */
   chatStyleMode?: ChatStyleMode;
   /**
@@ -25,6 +29,8 @@ export interface AppSettingsInput {
   temperature?: number;
   visionStationId?: string | null;
   visionModel?: string | null;
+  visionBaseUrl?: string | null;
+  visionApiKey?: string | null;
   chatStyleMode?: ChatStyleMode;
   partnerRemark?: string;
 }
