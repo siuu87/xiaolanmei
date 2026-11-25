@@ -94,9 +94,9 @@ export function SplashScreen() {
               className="text-[34px] font-semibold tracking-[0.28em] text-[#f6ead9]"
               style={{ fontFamily: "'Playfair Display', Georgia, 'Songti SC', serif", textShadow: '0 2px 22px rgba(0,0,0,0.45)' }}
             >
-              木星
+              room
             </span>
-            <p className="mt-2 text-[11px] tracking-[0.46em] text-[#f6ead9]/70">JUPITER</p>
+            <p className="mt-2 text-[11px] tracking-[0.46em] text-[#f6ead9]/70">ROOM</p>
             <p className="mt-5 text-[11px] tracking-[0.12em] text-[#f6ead9]/45">点一下跳过</p>
           </div>
         </>

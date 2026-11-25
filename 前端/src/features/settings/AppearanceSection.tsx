@@ -187,8 +187,8 @@ export function AppearanceSection() {
           icon={<Palette className="h-4 w-4" />}
           iconBg="bg-sky-400"
           title="主题"
-          subtitle="小蓝莓（经典）· 木星（房间）"
-          value={skin === 'jupiter' ? '木星' : '小蓝莓'}
+          subtitle="默认 · room（房间）"
+          value={skin === 'jupiter' ? 'room' : '默认'}
           showChevron
           onClick={() => setExpandSkin((v) => !v)}
         />
@@ -197,8 +197,8 @@ export function AppearanceSection() {
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
-                  ['blueberry', '小蓝莓', '经典蓝色 · 聊天首页'],
-                  ['jupiter', '木星', '木星开屏 · 房间首页'],
+                  ['blueberry', '默认', '经典蓝 · 聊天首页'],
+                  ['jupiter', 'room', '木星开屏 · 房间首页'],
                 ] as const
               ).map(([key, label, sub]) => (
                 <button

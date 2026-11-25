@@ -99,7 +99,7 @@ export function AppLayout() {
   // 皮肤：小蓝莓（默认）/ 木星；标题和 data-skin 一起切
   useEffect(() => {
     document.documentElement.dataset.skin = skin;
-    document.title = skin === 'jupiter' ? '木星' : '小蓝莓';
+    document.title = skin === 'jupiter' ? 'room' : '小蓝莓';
   }, [skin]);
 
   useEffect(() => {

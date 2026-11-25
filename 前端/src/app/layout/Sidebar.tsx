@@ -48,7 +48,7 @@ export function Sidebar() {
         </span>
         <div className="min-w-0">
           <p className="display truncate text-[17px] font-semibold leading-tight text-foreground">
-            {skin === 'jupiter' ? '木星' : '小蓝莓'}
+            {skin === 'jupiter' ? 'room' : '小蓝莓'}
           </p>
           <p className="eyebrow mt-0.5 leading-none">Nocturne Journal</p>
         </div>
