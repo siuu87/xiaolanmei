@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.3.0",
+    "date": "2026-11-25",
+    "highlights": [
+      "开屏动画：房间底图缓慢推近 +「小蓝莓 · WELCOME HOME」，1 秒后可点一下跳过",
+      "手机代理默认改连 https://app.callisto1013.homes（HTTPS，不用备案）",
+      "相册：聊天图自动入册，他在后台自动分类"
+    ]
+  },
+  {
     "version": "0.2.0",
     "date": "2026-11-25",
     "highlights": [

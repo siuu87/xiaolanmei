@@ -13,6 +13,7 @@ import { startAutoScanScheduler } from './features/sky/watchAutoScan';
 import { startAiMoodScheduler } from './features/home/aiMood';
 import { applyTheme, loadTheme } from './features/tavern/phone/datacore/themeCore';
 import { registerSw } from './lib/notifications';
+import { SplashScreen } from './features/shell/SplashScreen';
 
 export default function App() {
   // 外观：开屏即套用上次选的配色，不必等进「我 → 外观」才生效
@@ -45,5 +46,10 @@ export default function App() {
     void useTimetableStore.getState().load();
   }, []);
 
-  return <RouterProvider router={router} />;
+  return (
+    <>
+      <SplashScreen />
+      <RouterProvider router={router} />
+    </>
+  );
 }
