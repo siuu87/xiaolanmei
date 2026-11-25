@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { openaiCompatibleAdapter } from '../adapters/openaiCompatible.js';
 import { phoneRelayAdapter } from '../adapters/phoneRelay.js';
+import { phoneHub } from '../phoneControl/hub.js';
 import type { ChatEvent, ChatMessage } from '../adapters/types.js';
 import { and, desc, eq, isNull, lt } from 'drizzle-orm';
 import { db } from '../db/client.js';
@@ -238,6 +239,10 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     const station = resolveStation();
     const config = getAdapterConfig(station?.id);
     const model = (station ? firstModel(station) : undefined) || getModelConfig().model;
+    // 手机中转模式：服务器探不到 /models 不代表聊天不可用，手机在线就算通了
+    if (getSettingValue<boolean>('model.viaPhone', false) && phoneHub.isConnected()) {
+      return { ok: true, model: model ?? null, viaPhone: true, ts: Date.now() };
+    }
     const base = config.baseUrl?.replace(/\/+$/, '');
     if (!base) {
       reply.code(503).send({ ok: false, error: 'channel_unreachable', model: model ?? null, ts: Date.now() });
