@@ -1,17 +1,18 @@
 package com.blueberry.phone
 
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityService.GestureResultCallback
 import android.accessibilityservice.GestureDescription
-import android.accessibilityservice.GestureResultCallback
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
-import android.os.CompletableFuture
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityNodeInfo
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -52,11 +53,12 @@ object AccessibilityAgent {
         }
     }
 
-    private fun result(ok: Boolean, data: Any? = null, error: String? = null): Map<String, Any?> =
-        mapOf("ok" to ok).also { m ->
-            if (data != null) m["data"] = data
-            if (error != null) m["error"] = error
-        }
+    private fun result(ok: Boolean, data: Any? = null, error: String? = null): Map<String, Any?> {
+        val m = mutableMapOf<String, Any?>("ok" to ok)
+        if (data != null) m["data"] = data
+        if (error != null) m["error"] = error
+        return m
+    }
 
     /* ----------------------------- 屏幕几何 ----------------------------- */
 
@@ -81,10 +83,13 @@ object AccessibilityAgent {
         val ok = svc.dispatchGesture(
             desc,
             object : GestureResultCallback() {
-                override fun onCompleted(gesture: GestureDescription?, completed: Boolean) =
-                    future.complete(completed)
+                override fun onCompleted(gesture: GestureDescription?) {
+                    future.complete(true)
+                }
 
-                override fun onCancelled(gesture: GestureDescription?) = future.complete(false)
+                override fun onCancelled(gesture: GestureDescription?) {
+                    future.complete(false)
+                }
             },
             null,
         )
@@ -112,10 +117,13 @@ object AccessibilityAgent {
         val ok = svc.dispatchGesture(
             desc,
             object : GestureResultCallback() {
-                override fun onCompleted(gesture: GestureDescription?, completed: Boolean) =
-                    future.complete(completed)
+                override fun onCompleted(gesture: GestureDescription?) {
+                    future.complete(true)
+                }
 
-                override fun onCancelled(gesture: GestureDescription?) = future.complete(false)
+                override fun onCancelled(gesture: GestureDescription?) {
+                    future.complete(false)
+                }
             },
             null,
         )
@@ -206,12 +214,17 @@ object AccessibilityAgent {
         val future = CompletableFuture<String?>() // 返回 base64
         val executor = java.util.concurrent.Executor { r -> mainHandler.post(r) }
         svc.takeScreenshot(
+            android.view.Display.DEFAULT_DISPLAY,
             executor,
             object : AccessibilityService.TakeScreenshotCallback {
                 override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
                     val buf = screenshot.hardwareBuffer
                     val img = android.graphics.Bitmap.wrapHardwareBuffer(buf, screenshot.colorSpace)
                     buf.close()
+                    if (img == null) {
+                        future.complete(null)
+                        return
+                    }
                     val stream = java.io.ByteArrayOutputStream()
                     img.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, stream)
                     img.recycle()
@@ -219,7 +232,9 @@ object AccessibilityAgent {
                     future.complete(b64)
                 }
 
-                override fun onFailure(errorCode: Int) = future.complete(null)
+                override fun onFailure(errorCode: Int) {
+                    future.complete(null)
+                }
             },
         )
         val b64 = try {
