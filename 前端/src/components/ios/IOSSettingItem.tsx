@@ -30,22 +30,27 @@ export function IOSSettingItem({
   showChevron,
 }: IOSSettingItemProps) {
   /**
-   * 外层用 div，点击区只在「图标 + 文字」这个 button 上：
-   * trailing 里常放 IOSSwitch（它自己就是 button），套在 button 里就是 <button> 套 <button>，
-   * 属于非法 DOM 嵌套，部分浏览器里内层点击根本不触发。
+   * 整行都是点击区（包括右侧的 value / 箭头 / 内边距）。
+   * trailing 里的 IOSSwitch 自己会 stopPropagation，点开关不会连带打开这一行。
    */
   return (
     <div
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (!onClick) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onClick();
+        }
+      }}
       className={cn(
-        'flex w-full items-center gap-3 px-4 py-3 text-left transition',
-        onClick ? 'cursor-pointer active:bg-muted' : 'cursor-default',
+        'flex w-full items-center gap-3 px-4 py-3 text-left transition outline-none',
+        onClick ? 'cursor-pointer active:bg-muted focus-visible:bg-muted' : 'cursor-default',
       )}
     >
-      <button
-        type="button"
-        onClick={onClick}
-        className="flex min-w-0 flex-1 items-center gap-3 text-left"
-      >
+      <div className="flex min-w-0 flex-1 items-center gap-3 text-left">
         {icon && (
           <span
             className={cn(
@@ -71,9 +76,13 @@ export function IOSSettingItem({
             </span>
           )}
         </span>
-      </button>
+      </div>
       {value && <span className="shrink-0 text-[16px] text-muted-foreground">{value}</span>}
-      {trailing}
+      {trailing && (
+        <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+          {trailing}
+        </div>
+      )}
       {showChevron && !trailing && (
         <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
       )}

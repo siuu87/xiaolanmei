@@ -3,6 +3,7 @@ import { Home, MessageSquare, Sparkles, Settings, Moon, Gamepad2, type LucideIco
 import { cn } from '@/lib/utils';
 import { useProfileStore } from '@/stores/profileStore';
 import { useAppStore } from '@/stores/appStore';
+import { useAppVersion } from '@/lib/useAppVersion';
 import { AvatarContent } from '@/components/AvatarContent';
 
 interface NavItem {
@@ -32,6 +33,7 @@ export function Sidebar() {
   const avatar = useProfileStore((s) => s.avatar);
   const partnerName = useProfileStore((s) => s.partnerRemark || s.partnerName);
   const skin = useAppStore((s) => s.skin);
+  const version = useAppVersion();
   const items: NavItem[] =
     skin === 'jupiter'
       ? NAV_ITEMS.map((i) =>
@@ -116,6 +118,9 @@ export function Sidebar() {
           </div>
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/80" aria-hidden />
         </div>
+        <p className="mt-2 px-2 text-[10px] tracking-wide text-muted-foreground/70" title={version?.buildId}>
+          {version ? `v${version.version}` : '版本读取中…'}
+        </p>
       </div>
     </div>
   );

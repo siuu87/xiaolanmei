@@ -31,6 +31,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useProfileStore } from '@/stores/profileStore';
 import { useShellStore } from '@/stores/shellStore';
+import { useAppVersion } from '@/lib/useAppVersion';
 import { AvatarContent } from '@/components/AvatarContent';
 import { CalendarCard } from '@/features/home/CalendarCard';
 import { TodoCard } from '@/features/home/TodoCard';
@@ -365,6 +366,7 @@ export function ToolboxCard({ open, onToggle }: { open: boolean; onToggle: () =>
 export function StickyFooter() {
   const closeDrawer = useShellStore((s) => s.closeDrawer);
   const navigate = useNavigate();
+  const version = useAppVersion();
 
   return (
     <div
@@ -375,7 +377,7 @@ export function StickyFooter() {
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
           <CalendarDays className="h-3 w-3" />
-          v1 · 数据本地同步
+          v{version?.version ?? '—'} · 数据本地同步
         </p>
       </div>
       <button
