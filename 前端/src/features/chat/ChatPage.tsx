@@ -52,6 +52,7 @@ import { matchSkills } from '@/lib/api/skills';
 import { uploadImage, urlToDataUrl } from '@/lib/api/attachments';
 import { getSettings } from '@/lib/api/settings';
 import { describeImage } from '@/lib/api/vision';
+import { parseWorldbookDocument } from '@/lib/api/styleRules';
 import { extractMemories, generateSummary } from '@/lib/api/memories';
 import { confirmAgent } from '@/lib/api/agent';
 import {
@@ -1537,8 +1538,24 @@ export function ChatPage() {
           setTimeout(() => setToolStatus(null), 3000);
         }
       } else {
-        setToolStatus('暂不支持发送该类型文件');
-        setTimeout(() => setToolStatus(null), 3000);
+        try {
+          const data = await new Promise<string>((resolve, reject) => {
+            const r = new FileReader();
+            r.onload = () => resolve(String(r.result || ''));
+            r.onerror = () => reject(new Error('读取文件失败'));
+            r.readAsDataURL(f);
+          });
+          const { text } = await parseWorldbookDocument({ name: f.name, data });
+          const snippet = text.slice(0, 6000);
+          setInput((prev) =>
+            `${prev}${prev ? '\n\n' : ''}【文件：${f.name}】\n${snippet}${text.length > snippet.length ? '\n…（已截断）' : ''}`,
+          );
+          setToolStatus(`已把「${f.name}」转成文字放进输入框`);
+          setTimeout(() => setToolStatus(null), 3000);
+        } catch (e) {
+          setToolStatus(`文件解析失败：${(e as Error).message}`);
+          setTimeout(() => setToolStatus(null), 3000);
+        }
       }
     }
   };
@@ -2097,8 +2114,9 @@ export function ChatPage() {
              * 流式期间自动变成「在想」+ 跳点。通话记录卡不挂这行（2026-10-29：通话不要思考链）。
              */
             const groupStart = needStamp || !prev || prev.role !== m.role;
+            const hasThought = !!m.reasoning?.trim() || m.status === 'streaming';
             const senderLabel =
-              m.role === 'assistant' && groupStart && !isEditing && !m.call ? (
+              m.role === 'assistant' && groupStart && !isEditing && !m.call && hasThought ? (
                 <ThoughtEntry
                   owner={ownerName}
                   active={m.status === 'streaming' && !m.content}

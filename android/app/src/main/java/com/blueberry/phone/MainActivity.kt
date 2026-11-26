@@ -7,9 +7,12 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.provider.Settings
 import android.text.InputType
 import android.view.View
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -21,7 +24,9 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.blueberry.phone.databinding.ActivityMainBinding
+import java.io.File
 
 /**
  * 宿主 Activity：用 WebView 承载小蓝莓 Web 应用（同一套聊天/酒馆/工具界面），
@@ -33,6 +38,12 @@ import com.blueberry.phone.databinding.ActivityMainBinding
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var cameraUri: Uri? = null
+
+    companion object {
+        private const val REQ_FILE_CHOOSER = 2001
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,6 +90,63 @@ class MainActivity : AppCompatActivity() {
                 return false // 站内链接都在 WebView 内打开
             }
         }
+        // 没有这个，网页里的 <input type=file> 在 WebView 里点了没反应（相册/相机都打不开）
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView?,
+                callback: ValueCallback<Array<Uri>>?,
+                params: FileChooserParams?,
+            ): Boolean {
+                filePathCallback?.onReceiveValue(null)
+                filePathCallback = callback
+                cameraUri = null
+                return try {
+                    val intent = if (params?.isCaptureEnabled == true) {
+                        createCameraIntent()
+                    } else {
+                        params?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                            type = "*/*"
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                        }
+                    }
+                    startActivityForResult(intent, REQ_FILE_CHOOSER)
+                    true
+                } catch (e: Exception) {
+                    filePathCallback = null
+                    Toast.makeText(this@MainActivity, "打不开文件选择器：${e.message}", Toast.LENGTH_SHORT).show()
+                    false
+                }
+            }
+        }
+    }
+
+    /** 网页里的 capture 输入 → 调系统相机，照片先写到 cache，再用 FileProvider 授权 */
+    private fun createCameraIntent(): Intent {
+        val photo = File(cacheDir, "camera_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", photo)
+        cameraUri = uri
+        return Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+            putExtra(MediaStore.EXTRA_OUTPUT, uri)
+            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != REQ_FILE_CHOOSER) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val cb = filePathCallback
+        filePathCallback = null
+        val cam = cameraUri
+        cameraUri = null
+        if (cb == null) return
+        val result: Array<Uri>? = when {
+            cam != null && resultCode == RESULT_OK -> arrayOf(cam)
+            else -> WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+        }
+        cb.onReceiveValue(result)
     }
 
     private fun askNotificationPermission() {

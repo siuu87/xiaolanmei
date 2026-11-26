@@ -183,18 +183,18 @@ export function AppLayout() {
 
       {/* 主区：底座 + 覆盖层 */}
       <div className="relative min-w-0 flex-1">
-        {/* 第一层：主聊天流（常驻） */}
+        {/* 第一层：主聊天流（只在 /chat 可见；其他路由隐藏但保持挂载，返回时不丢滚动/草稿） */}
         {!fullReplace && (
-          <div className="absolute inset-0" data-testid="chat-base-layer">
+          <div className={cn('absolute inset-0', !onChat && 'hidden')} data-testid="chat-base-layer">
             <ChatPage />
           </div>
         )}
 
-        {/* 第二层：覆盖层路由（阅读页时它也是空的，同样要穿透） */}
+        {/* 第二层：路由页面。聊天态下它是空的且不接事件；其他页面独立占满主区 */}
         <main
           className={cn(
             'h-full overflow-y-auto',
-            !fullReplace && 'absolute inset-0',
+            !fullReplace && onChat && 'absolute inset-0',
             (onChat || !!letterId) && !fullReplace && 'pointer-events-none',
           )}
         >

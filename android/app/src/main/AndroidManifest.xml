@@ -26,6 +26,17 @@
             </intent-filter>
         </activity>
 
+        <!-- 网页 <input type=file capture> 拍照时的临时文件授权 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- 前台服务：与后端保持 SSE 长连接，下发并回报指令 -->
         <service
             android:name=".PhoneAgentService"

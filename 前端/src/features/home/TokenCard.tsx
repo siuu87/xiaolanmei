@@ -81,6 +81,11 @@ export function TokenCard() {
   const balance = balanceInfo?.available ? balanceInfo.balance : 0;
   const remaining = balanceInfo?.available ? Math.max(0, balance - spentCny) : null;
   const share = balance > 0 ? Math.min(1, spentCny / balance) : 0;
+  const totalTokens = stats.totals.total;
+  const calls = stats.totals.calls;
+  const fmtTokens = (n: number) =>
+    n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
+  const hasCost = spentCny > 0.0001;
 
   return (
     <div
@@ -105,15 +110,19 @@ export function TokenCard() {
           <BigRing share={share} strokeWidth={4} />
           <span className="absolute inset-0 flex flex-col items-center justify-center text-center">
             <span className="text-[12px] font-semibold tabular-nums text-foreground leading-none">
-              {fmtCny(spentCny)}
+              {hasCost ? fmtCny(spentCny) : fmtTokens(totalTokens)}
             </span>
             <span className="mt-0.5 text-[7.5px] text-muted-foreground leading-none">
-              {selectedName ?? '已花费'}
+              {hasCost ? (selectedName ?? '已花费') : 'tokens'}
             </span>
           </span>
         </div>
         <span className="text-[9px] text-muted-foreground">
-          {remaining == null ? '还剩 —' : `还剩 ${fmtCny(remaining)}`}
+          {remaining != null
+            ? `还剩 ${fmtCny(remaining)}`
+            : calls > 0
+              ? `${calls} 次调用 · 余额接口不支持`
+              : '还没有调用记录'}
         </span>
       </div>
 
