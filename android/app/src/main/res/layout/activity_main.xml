@@ -33,17 +33,4 @@
             android:text="@string/start_agent" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/btnGear"
-        android:layout_width="38dp"
-        android:layout_height="38dp"
-        android:layout_gravity="top|end"
-        android:layout_margin="8dp"
-        android:gravity="center"
-        android:text="⚙"
-        android:textSize="18sp"
-        android:textColor="#FFFFFF"
-        android:background="@drawable/gear_bg"
-        android:alpha="0.85" />
-
 </FrameLayout>

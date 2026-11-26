@@ -42,8 +42,8 @@ export function ModelPicker({ stationId, model, onChange, onBeforeOpen }: Props)
   const models = activeStation?.models ?? [];
   const currentStation = enabled.find((s) => s.id === stationId) ?? null;
   const currentModel = model || currentStation?.models[0] || '默认';
-  // 底部只显示短模型名，站子名放到 title 里，避免“肘子 · deepseek-chat”太长
-  const currentLabel = currentModel;
+  // 输入条上只显示站子名（如“肘子”），具体模型在弹窗里看
+  const currentLabel = currentStation?.name || '默认';
 
   return (
     <>

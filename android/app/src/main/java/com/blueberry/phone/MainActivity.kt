@@ -50,30 +50,20 @@ class MainActivity : AppCompatActivity() {
             showServerDialog()
             true
         }
-        // 小齿轮：代理启动后顶部提示会收起，点它还能把面板叫回来
-        binding.btnGear.setOnClickListener { togglePanel() }
         refreshHint()
+        maybeAutoStartAgent()
     }
 
     override fun onResume() {
         super.onResume()
         refreshHint()
+        maybeAutoStartAgent()
     }
 
-    /** 顶部面板收起/展开；收起后 WebView 全屏，不再挡着聊天 */
-    private fun togglePanel() {
-        if (binding.panel.visibility == View.VISIBLE) {
-            binding.panel.visibility = View.GONE
-            return
-        }
-        binding.panel.visibility = View.VISIBLE
-        binding.tvHint.text = if (PhoneAgentService.isRunning) {
-            "代理运行中（通知栏可见）。点「重新启动」可重连；长按可改服务器地址。"
-        } else if (isAccessibilityEnabled()) {
-            "无障碍已开启。点「启动手机代理」开始接收指令；长按可改服务器地址。"
-        } else {
-            "尚未开启无障碍。点「启动手机代理」会引导你去开启；长按可改服务器地址。"
-        }
+    /** 无障碍已开启就自动拉起代理：不需要顶部按钮，也没有右上角齿轮 */
+    private fun maybeAutoStartAgent() {
+        if (!isAccessibilityEnabled() || PhoneAgentService.isRunning) return
+        ContextCompat.startForegroundService(this, Intent(this, PhoneAgentService::class.java))
     }
 
     private fun setupWebView(wv: WebView) {
