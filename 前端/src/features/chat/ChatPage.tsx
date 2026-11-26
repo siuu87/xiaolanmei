@@ -39,6 +39,7 @@ import {
   PhoneOutgoing,
   Gift,
   Timer,
+  Volume2,
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -1306,6 +1307,21 @@ export function ChatPage() {
     }
   };
 
+  /** 朗读这条消息（系统 TTS；手机 WebView 一般自带中文语音） */
+  const speakMessage = (m: ChatMessage) => {
+    const text = m.content.replace(/<[^>]+>/g, ' ').trim();
+    if (!text) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'zh-CN';
+      u.rate = 1;
+      window.speechSynthesis.speak(u);
+    } catch {
+      showFlash('这台设备不支持朗读');
+    }
+  };
+
   /** 轻提示：1.8 秒自己消失；连点两次重置计时，不会叠出两条 */
   const showFlash = (text: string) => {
     setFlash(text);
@@ -2342,10 +2358,18 @@ export function ChatPage() {
                     <div data-menu className="flex flex-col">
                     <MenuAction
                       icon={<Copy className="h-3.5 w-3.5" />}
-                      label="复制"
+                      label="复制消息"
                       onClick={() => {
                         closeMenu();
                         void copyText(m);
+                      }}
+                    />
+                    <MenuAction
+                      icon={<Volume2 className="h-3.5 w-3.5" />}
+                      label="朗读消息"
+                      onClick={() => {
+                        closeMenu();
+                        speakMessage(m);
                       }}
                     />
                     {/* 用户自己挑一条存进灵感库（AI 也能自己记，见后端 wishlist_add）。
@@ -2419,7 +2443,7 @@ export function ChatPage() {
                         />
                         <MenuAction
                           icon={<RefreshCw className="h-3.5 w-3.5" />}
-                          label="重新生成"
+                          label="单条重新生成"
                           onClick={() => {
                             closeMenu();
                             void regenerate(m);
@@ -2438,7 +2462,7 @@ export function ChatPage() {
                     <MenuAction
                       danger
                       icon={<Trash2 className="h-3.5 w-3.5" />}
-                      label="删除这条"
+                      label="删除单次消息"
                       onClick={() => {
                         closeMenu();
                         void removeOne(m.id);
@@ -2447,7 +2471,7 @@ export function ChatPage() {
                     <MenuAction
                       danger
                       icon={<Trash2 className="h-3.5 w-3.5" />}
-                      label="删除整段（含回复）"
+                      label="删除"
                       onClick={() => {
                         closeMenu();
                         void removeSubtree(m.id);
