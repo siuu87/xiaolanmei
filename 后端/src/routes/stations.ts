@@ -166,7 +166,7 @@ async function fetchModelsFromStation(baseUrl: string, apiKey: string): Promise<
           'User-Agent': 'blueberry-station-fetch',
           ...(apiKey ? { Authorization: `Bearer ${apiKey}`, 'api-key': apiKey } : {}),
         },
-        signal: AbortSignal.timeout(12_000),
+        signal: AbortSignal.timeout(30_000),
       });
       if (!res.ok) {
         tried.push(`${url} → HTTP ${res.status}`);
@@ -281,7 +281,7 @@ export async function stationsRoutes(app: FastifyInstance): Promise<void> {
     const started = Date.now();
     // 先试 /models（便宜）；200 就说明服务器到站子通
     try {
-      const r = await fetch(`${base}/models`, { headers, signal: AbortSignal.timeout(8000) });
+      const r = await fetch(`${base}/models`, { headers, signal: AbortSignal.timeout(15_000) });
       if (r.ok) return { ok: true, latencyMs: Date.now() - started, via: 'models' };
     } catch {
       /* 继续试聊天 */
@@ -355,7 +355,11 @@ export async function stationsRoutes(app: FastifyInstance): Promise<void> {
         const cached = st ? parseModels(st.models) : [];
         if (cached.length) return { models: cached, cached: true };
       }
-      reply.code(502).send({ message: `拉取失败：${msg}` });
+      reply.code(502).send({
+        message: /aborted|timeout/i.test(msg)
+          ? '拉取超时（30s）：肘子 / Cloudflare 响应慢；可以直接手填模型，稍后再试'
+          : `拉取失败：${msg}`,
+      });
     }
   });
 }
