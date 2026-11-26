@@ -964,6 +964,7 @@ export function ChatPage() {
   const updateMessage = useChatStore((s) => s.updateMessage);
   const finalizeMessage = useChatStore((s) => s.finalizeMessage);
   const removeSubtree = useChatStore((s) => s.removeSubtree);
+  const removeOne = useChatStore((s) => s.removeOne);
 
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1079,6 +1080,7 @@ export function ChatPage() {
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileDocRef = useRef<HTMLInputElement>(null);
   const pressTimerRef = useRef<number | null>(null);
+  const pressStartRef = useRef<{ x: number; y: number } | null>(null);
   /** 气泡键长按 = 切对白风格（对白键已并入此键，2026-10-29；图标由爱心改气泡 2026-11-04） */
   const stylePressRef = useRef<number | null>(null);
   const styleLongFiredRef = useRef(false);
@@ -1261,14 +1263,22 @@ export function ChatPage() {
   }, [menuForId]);
 
   // 菜单锚点：微信长按是「贴着这条消息弹出」，所以打开时要记住消息在屏幕上的位置
-  const startPress = (id: string, el: HTMLElement | null) => {
+  const startPress = (id: string, el: HTMLElement | null, x: number, y: number) => {
+    pressStartRef.current = { x, y };
     pressTimerRef.current = window.setTimeout(() => openMenu(id, el), 450);
   };
   const cancelPress = () => {
+    pressStartRef.current = null;
     if (pressTimerRef.current != null) {
       clearTimeout(pressTimerRef.current);
       pressTimerRef.current = null;
     }
+  };
+  /** 手指轻微抖动不算滑动；超过 10px 才取消长按 */
+  const movePress = (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = pressStartRef.current;
+    if (!start) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancelPress();
   };
   const openMenu = (id: string, el: HTMLElement | null) => {
     // 锚点优先取**气泡本身**（而不是整行）：整行是满宽的，按它的中心算会把菜单
@@ -2092,10 +2102,11 @@ export function ChatPage() {
                   {...(!isEditing
                     ? {
                         onPointerDown: (e: React.PointerEvent<HTMLDivElement>) =>
-                          startPress(m.id, e.currentTarget),
+                          startPress(m.id, e.currentTarget, e.clientX, e.clientY),
                         onPointerUp: cancelPress,
-                        onPointerMove: cancelPress,
+                        onPointerMove: movePress,
                         onPointerLeave: cancelPress,
+                        onPointerCancel: cancelPress,
                         onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
                       }
                     : {})}
@@ -2427,7 +2438,16 @@ export function ChatPage() {
                     <MenuAction
                       danger
                       icon={<Trash2 className="h-3.5 w-3.5" />}
-                      label="删除"
+                      label="删除这条"
+                      onClick={() => {
+                        closeMenu();
+                        void removeOne(m.id);
+                      }}
+                    />
+                    <MenuAction
+                      danger
+                      icon={<Trash2 className="h-3.5 w-3.5" />}
+                      label="删除整段（含回复）"
                       onClick={() => {
                         closeMenu();
                         void removeSubtree(m.id);

@@ -233,6 +233,8 @@ interface ChatState {
   finalizeMessage: (msgId: string, patch: Partial<ChatMessage>) => Promise<void>;
   setActiveMessage: (msgId: string) => Promise<void>;
   removeSubtree: (msgId: string) => Promise<void>;
+  /** 只删这一条，不连带它的回复 */
+  removeOne: (msgId: string) => Promise<void>;
 }
 
 const DEFAULT_TITLE = '小蓝莓';
@@ -393,6 +395,30 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (activeChanged) await api.patchConversation(conv.id, { activeMessageId: fallback });
     } catch (err) {
       console.error('删除消息失败', err);
+    }
+  },
+
+  removeOne: async (msgId) => {
+    const conv = get().conversation;
+    if (!conv) return;
+    const target = conv.messages.find((m) => m.id === msgId);
+    if (!target) return;
+    const fallback = target.parentId ?? null;
+    const activeChanged = conv.activeMessageId === msgId;
+
+    set({
+      conversation: {
+        ...conv,
+        messages: conv.messages.filter((m) => m.id !== msgId),
+        activeMessageId: activeChanged ? fallback : conv.activeMessageId,
+      },
+    });
+
+    try {
+      await api.batchDeleteMessages([msgId]);
+      if (activeChanged) await api.patchConversation(conv.id, { activeMessageId: fallback });
+    } catch (err) {
+      console.error('删除单条消息失败', err);
     }
   },
 }));
