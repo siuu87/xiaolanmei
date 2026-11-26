@@ -252,7 +252,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     // 优先 /models（OpenAI 兼容的 baseUrl 通常已含 /v1）；个别服务不认时退到 /v1/models
     const candidates = [`${base}/models`, `${base}/v1/models`];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    const timer = setTimeout(() => controller.abort(), 15_000);
     let reachable = false;
     try {
       for (const url of candidates) {

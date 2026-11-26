@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.9.6",
+    "date": "2026-11-26",
+    "highlights": [
+      "模型健康检查超时从 5s 放宽到 15s：Cloudflare 慢一点不再误报「模型不可用」",
+      "肘子 API 实测可通；/keys 是密钥面板，Base URL 仍填 https://api.dzzi.ai/v1"
+    ]
+  },
+  {
     "version": "0.9.5",
     "date": "2026-11-26",
     "highlights": [
