@@ -42,17 +42,18 @@ export function ModelPicker({ stationId, model, onChange, onBeforeOpen }: Props)
   const models = activeStation?.models ?? [];
   const currentStation = enabled.find((s) => s.id === stationId) ?? null;
   const currentModel = model || currentStation?.models[0] || '默认';
-  const currentLabel = currentStation ? `${currentStation.name} · ${currentModel}` : currentModel;
+  // 底部只显示短模型名，站子名放到 title 里，避免“肘子 · deepseek-chat”太长
+  const currentLabel = currentModel;
 
   return (
     <>
       <button
         type="button"
         onClick={openSheet}
-        title={model ? `当前模型：${currentLabel}` : '选择模型'}
+        title={currentStation ? `${currentStation.name} · ${currentModel}` : currentModel}
         aria-label="选择模型"
         data-testid="model-picker"
-        className="flex h-9 min-w-0 max-w-[10.5rem] shrink items-center gap-0.5 rounded-full pl-2 pr-1.5 text-[12px] text-chat-pill-fg transition hover:bg-chat-line active:scale-95"
+        className="flex h-9 min-w-0 max-w-[7.5rem] shrink items-center gap-0.5 rounded-full pl-2 pr-1.5 text-[12px] text-chat-pill-fg transition hover:bg-chat-line active:scale-95"
       >
         <span className="truncate">{currentLabel}</span>
         <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70" />

@@ -22,7 +22,6 @@ import type { ReactNode } from 'react';
 import { PageShell } from '@/components/PageShell';
 import { cn } from '@/lib/utils';
 import { useXinchaoData } from './useXinchaoData';
-import { MemoryTab } from './OmbreMemories';
 
 const DRIVE_SHORT: Record<string, string> = {
   possess: '想她',
@@ -200,8 +199,6 @@ export function XinchaoPage() {
   const { status, now, state, snap, timeline, cabin, persona, loading, err, reload } = useXinchaoData();
   /** 除花瓣外，下面五个页面都可折叠；默认全收起，页面更清爽 */
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  /** 置顶导航：心潮（花瓣 + 念头池…）/ 记忆（OB 记忆桶）。切换两个中枢视图 */
-  const [tab, setTab] = useState<'xinchao' | 'memory'>('xinchao');
   const SECTION_KEYS = ['thoughts', 'emotion', 'timeline', 'cabin', 'personality'] as const;
   const allOpen = SECTION_KEYS.every((k) => open[k]);
   const toggle = (k: string) => setOpen((v) => ({ ...v, [k]: !v[k] }));
@@ -254,33 +251,7 @@ export function XinchaoPage() {
         </button>
       }
     >
-      {/* 置顶导航：心潮 / 记忆 —— 同一个中枢的两个视图 */}
-      <div
-        className="sticky top-0 z-20 -mx-4 mb-4 border-b border-page-line bg-page-bg px-4 py-2.5"
-        data-testid="xinchao-tabs"
-      >
-        <div className="flex gap-1.5">
-          {(['xinchao', 'memory'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              data-testid={`xinchao-tab-${t}`}
-              className={cn(
-                'rounded-full px-3.5 py-1.5 text-[12px] transition',
-                tab === t
-                  ? 'border border-gold/30 bg-gold/15 text-foreground'
-                  : 'border border-transparent bg-surface-2 text-muted-foreground hover:bg-surface-3 hover:text-foreground',
-              )}
-            >
-              {t === 'xinchao' ? '心潮' : 'OB 记忆'}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {tab === 'xinchao' ? (
-      loading && !status ? (
+      {loading && !status ? (
         <div className="paper-card flex items-center gap-2 px-4 py-10 text-[13px] text-muted-foreground">
           <Loader2 size={15} className="animate-spin" /> 正在听心潮…
         </div>
@@ -555,8 +526,6 @@ export function XinchaoPage() {
             {status.mode ? ` · ${status.mode}` : ''} · 数据只读
           </p>
         </div>
-      )) : (
-        <MemoryTab />
       )}
       {err && <p className="mt-3 text-center text-[11px] text-destructive">{err}</p>}
     </PageShell>
