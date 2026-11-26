@@ -146,6 +146,11 @@ export function SettingsPage() {
   const [sf, setSf] = useState<StationFormState>({ name: '', baseUrl: '', apiKey: '', models: '' });
   const [fetchingModels, setFetchingModels] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [modelPick, setModelPick] = useState<{
+    models: string[];
+    selected: Set<string>;
+    q: string;
+  } | null>(null);
   const [fetchModelsMsg, setFetchModelsMsg] = useState('');
   const [stationErr, setStationErr] = useState<string | null>(null);
   /** 删除站子要二次确认：这里存着 API Key，旁边就是编辑按钮，误触代价太大 */
@@ -255,9 +260,16 @@ export function SettingsPage() {
         .split(/[,，\n]/)
         .map((x) => x.trim())
         .filter(Boolean);
-      const added = models.filter((m) => !cur.includes(m));
-      setS('models', [...cur, ...added].join(', '));
-      setFetchModelsMsg(`拉到 ${models.length} 个${added.length ? `，新增 ${added.length} 个` : '，没有新模型'}`);
+      if (!models.length) {
+        setFetchModelsMsg('站子没有返回模型；可以直接手填模型名');
+        return;
+      }
+      setModelPick({
+        models,
+        selected: new Set(cur.filter((m) => models.includes(m))),
+        q: '',
+      });
+      setFetchModelsMsg(`拉到 ${models.length} 个模型，勾选你要用的`);
     } catch (e) {
       setFetchModelsMsg((e as Error).message);
     } finally {
@@ -627,7 +639,7 @@ export function SettingsPage() {
                       ) : (
                         <RefreshCw className="h-3.5 w-3.5" />
                       )}
-                      自动拉取
+                      拉取并选择
                     </button>
                     <button
                       type="button"
@@ -772,6 +784,91 @@ export function SettingsPage() {
             </Button>
             <Button variant="destructive" onClick={() => void (confirmDel && doRemoveStation(confirmDel))}>
               删除
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Operit 式：拉取到的模型放在弹窗里勾选，不再往输入框里硬塞一长串 */}
+      <Dialog open={!!modelPick} onOpenChange={(v) => !v && setModelPick(null)}>
+        <DialogContent className="max-w-md" data-testid="model-pick-dialog">
+          <DialogHeader>
+            <DialogTitle>选择模型</DialogTitle>
+          </DialogHeader>
+          {modelPick && (
+            <>
+              <input
+                value={modelPick.q}
+                onChange={(e) => setModelPick((p) => (p ? { ...p, q: e.target.value } : p))}
+                placeholder="搜索模型…"
+                className={inputCls}
+              />
+              <div className="mt-2 max-h-[46vh] space-y-0.5 overflow-y-auto pr-1">
+                {modelPick.models
+                  .filter((m) => m.toLowerCase().includes(modelPick.q.trim().toLowerCase()))
+                  .map((m) => (
+                    <label
+                      key={m}
+                      className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] transition hover:bg-muted"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={modelPick.selected.has(m)}
+                        onChange={() =>
+                          setModelPick((p) => {
+                            if (!p) return p;
+                            const s = new Set(p.selected);
+                            if (s.has(m)) s.delete(m);
+                            else s.add(m);
+                            return { ...p, selected: s };
+                          })
+                        }
+                        className="h-4 w-4 shrink-0 accent-primary"
+                      />
+                      <span className="min-w-0 truncate">{m}</span>
+                    </label>
+                  ))}
+              </div>
+              <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
+                <span>已选 {modelPick.selected.size} 个</span>
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setModelPick((p) => {
+                        if (!p) return p;
+                        const q = p.q.trim().toLowerCase();
+                        const vis = p.models.filter((m) => m.toLowerCase().includes(q));
+                        return { ...p, selected: new Set([...p.selected, ...vis]) };
+                      })
+                    }
+                  >
+                    全选当前
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModelPick((p) => (p ? { ...p, selected: new Set() } : p))}
+                  >
+                    清空
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setModelPick(null)}>
+              取消
+            </Button>
+            <Button
+              onClick={() => {
+                if (!modelPick) return;
+                setS('models', [...modelPick.selected].join(', '));
+                setFetchModelsMsg(`已选择 ${modelPick.selected.size} 个模型`);
+                setModelPick(null);
+              }}
+              disabled={!modelPick?.selected.size}
+            >
+              确定
             </Button>
           </DialogFooter>
         </DialogContent>
