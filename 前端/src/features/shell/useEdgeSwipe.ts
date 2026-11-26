@@ -21,12 +21,12 @@ import { useEffect } from 'react';
  * 贴着屏幕边缘往右滑 = 系统原路返回；从 28px 往右的左半屏 = 开抽屉。
  */
 const SYSTEM_BACK_ZONE = 0;
-/** 左半屏起手区上界：每次按下时按当前视口宽度算，横竖屏切换不用重启页面 */
-const edgeZone = () => (typeof window === 'undefined' ? 44 : window.innerWidth / 2);
-/** 判定为「右滑唤出」的最小水平位移（真机手指不如模拟精准，48→36 更灵敏） */
-const MIN_DX = 36;
-/** 纵向漂移超过这个比例就不算横向手势（放宽到 1.0，容忍真机斜划） */
-const MAX_DY_RATIO = 1.0;
+/** 左半屏起手区上界：放宽到 70% 屏宽，侧边栏滑动更容易起手 */
+const edgeZone = () => (typeof window === 'undefined' ? 44 : window.innerWidth * 0.7);
+/** 判定为「右滑唤出」的最小水平位移 */
+const MIN_DX = 28;
+/** 纵向漂移超过这个比例就不算横向手势 */
+const MAX_DY_RATIO = 1.2;
 
 /** 起手点是不是落在「自己能横着滚」的容器里——是的话这个手势归它 */
 function inHorizontalScroller(el: Element | null): boolean {

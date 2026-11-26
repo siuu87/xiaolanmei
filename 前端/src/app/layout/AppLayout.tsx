@@ -205,20 +205,6 @@ export function AppLayout() {
       {/* 移动端抽屉 */}
       {!immersive && <Drawer />}
 
-      {/* 左边缘把手：点一下/从它往右拖都能开抽屉，比纯贴边手势稳 */}
-      {!immersive && (
-        <button
-          type="button"
-          onClick={openDrawer}
-          aria-label="打开侧边栏"
-          title="打开侧边栏"
-          data-testid="drawer-edge-handle"
-          className="fixed left-0 top-1/2 z-[1150] flex h-16 w-2 -translate-y-1/2 items-center justify-center rounded-r-full bg-foreground/20 backdrop-blur-sm transition active:w-3 active:bg-foreground/30 md:hidden"
-        >
-          <span className="h-7 w-0.5 rounded-full bg-background/80" />
-        </button>
-      )}
-
       {/* 睡前提醒（设置页「提醒与健康」里开启；22:00–02:59 每天最多一次） */}
 
       {/* 呼叫中 / 来电弹窗：他会主动打过来，所以挂在布局层，任何页面都能弹 */}
