@@ -30,6 +30,15 @@ function parseModels(raw: string): string[] {
   }
 }
 
+/** 用户常把 “Bearer ” / 引号一起粘进来，统一清掉，避免 401 */
+function cleanApiKey(raw: string | null | undefined): string {
+  return String(raw ?? '')
+    .trim()
+    .replace(/^Bearer\s+/i, '')
+    .replace(/^["']|["']$/g, '')
+    .trim();
+}
+
 export function listStations(): StationRow[] {
   return db
     .select()
@@ -57,7 +66,7 @@ export function firstModel(st: StationRow | null | undefined): string | undefine
 /** 适配器配置：站子优先，回退 legacy 单套配置（env 兜底）。 */
 export function getAdapterConfig(stationId?: string | null): { baseUrl: string; apiKey: string } {
   const st = resolveStation(stationId);
-  if (st) return { baseUrl: st.baseUrl, apiKey: st.apiKey ?? '' };
+  if (st) return { baseUrl: st.baseUrl, apiKey: cleanApiKey(st.apiKey) };
   return {
     baseUrl: getSettingValue<string>(LEGACY.baseUrl, env.openaiBaseUrl),
     apiKey: getSettingValue<string>(LEGACY.apiKey, env.openaiApiKey),
@@ -200,7 +209,7 @@ export async function stationsRoutes(app: FastifyInstance): Promise<void> {
         id,
         name,
         baseUrl,
-        apiKey: body.apiKey?.trim() || null,
+        apiKey: cleanApiKey(body.apiKey) || null,
         models: JSON.stringify(
           Array.isArray(body.models) ? body.models.map((m) => String(m).trim()).filter(Boolean) : [],
         ),
@@ -227,7 +236,7 @@ export async function stationsRoutes(app: FastifyInstance): Promise<void> {
     const set: Record<string, unknown> = { updatedAt: now() };
     if (body.name !== undefined) set.name = body.name.trim();
     if (body.baseUrl !== undefined) set.baseUrl = body.baseUrl.trim();
-    if (typeof body.apiKey === 'string' && body.apiKey.trim()) set.apiKey = body.apiKey.trim();
+    if (typeof body.apiKey === 'string' && body.apiKey.trim()) set.apiKey = cleanApiKey(body.apiKey);
     if (body.models !== undefined) {
       set.models = JSON.stringify(
         Array.isArray(body.models) ? body.models.map((m) => String(m).trim()).filter(Boolean) : [],
@@ -264,7 +273,7 @@ export async function stationsRoutes(app: FastifyInstance): Promise<void> {
       reply.code(400).send({ message: '先填 Base URL' });
       return;
     }
-    const apiKey = (body.apiKey ?? '').trim();
+    const apiKey = cleanApiKey(body.apiKey);
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...(apiKey ? { Authorization: `Bearer ${apiKey}`, 'api-key': apiKey } : {}),
@@ -309,7 +318,7 @@ export async function stationsRoutes(app: FastifyInstance): Promise<void> {
   app.post('/stations/fetch-models', async (req, reply) => {
     const body = (req.body ?? {}) as { id?: string; baseUrl?: string; apiKey?: string };
     let baseUrl = body.baseUrl?.trim();
-    let apiKey = body.apiKey?.trim() ?? '';
+    let apiKey = cleanApiKey(body.apiKey);
     if (body.id) {
       const st = listStations().find((s) => s.id === body.id);
       if (!st) {
@@ -331,13 +340,21 @@ export async function stationsRoutes(app: FastifyInstance): Promise<void> {
       }
       return { models };
     } catch (e) {
+      const msg = (e as Error).message;
       // 上游 /models 抖动时，退回站子里上一次成功拉取/手填的模型，保证弹窗还能选
       if (body.id) {
         const st = listStations().find((s) => s.id === body.id);
         const cached = st ? parseModels(st.models) : [];
         if (cached.length) return { models: cached, cached: true };
       }
-      reply.code(502).send({ message: `拉取失败：${(e as Error).message}` });
+      if (/401/.test(msg)) {
+        reply.code(502).send({
+          message:
+            'Key 被拒（401）：去 https://api.dzzi.ai/keys 重新复制一个已启用的 Key，只粘 sk-… 本体，不要带 Bearer 或引号',
+        });
+        return;
+      }
+      reply.code(502).send({ message: `拉取失败：${msg}` });
     }
   });
 }
