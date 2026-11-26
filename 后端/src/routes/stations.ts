@@ -341,18 +341,19 @@ export async function stationsRoutes(app: FastifyInstance): Promise<void> {
       return { models };
     } catch (e) {
       const msg = (e as Error).message;
-      // 上游 /models 抖动时，退回站子里上一次成功拉取/手填的模型，保证弹窗还能选
-      if (body.id) {
-        const st = listStations().find((s) => s.id === body.id);
-        const cached = st ? parseModels(st.models) : [];
-        if (cached.length) return { models: cached, cached: true };
-      }
+      // Key 被拒时必须让用户看到 401，不能用旧缓存把问题盖住
       if (/401/.test(msg)) {
         reply.code(502).send({
           message:
             'Key 被拒（401）：去 https://api.dzzi.ai/keys 重新复制一个已启用的 Key，只粘 sk-… 本体，不要带 Bearer 或引号',
         });
         return;
+      }
+      // 上游 /models 抖动时，退回站子里上一次成功拉取/手填的模型，保证弹窗还能选
+      if (body.id) {
+        const st = listStations().find((s) => s.id === body.id);
+        const cached = st ? parseModels(st.models) : [];
+        if (cached.length) return { models: cached, cached: true };
       }
       reply.code(502).send({ message: `拉取失败：${msg}` });
     }
