@@ -331,6 +331,12 @@ export async function stationsRoutes(app: FastifyInstance): Promise<void> {
       }
       return { models };
     } catch (e) {
+      // 上游 /models 抖动时，退回站子里上一次成功拉取/手填的模型，保证弹窗还能选
+      if (body.id) {
+        const st = listStations().find((s) => s.id === body.id);
+        const cached = st ? parseModels(st.models) : [];
+        if (cached.length) return { models: cached, cached: true };
+      }
       reply.code(502).send({ message: `拉取失败：${(e as Error).message}` });
     }
   });
