@@ -88,10 +88,17 @@ NODE_BIN=$(command -v node 2>/dev/null || true)
 NODE_BIN=$(readlink -f "$NODE_BIN" 2>/dev/null || echo "$NODE_BIN")
 [ -x "$NODE_BIN" ] || die "node 路径不可执行：$NODE_BIN"
 # 心潮服务在本机 18110；令牌从它自己的 .env 读，不把密钥写进仓库
-XINCHAO_TOKEN=""
-if [ -f "$APP_DIR/xinchao/.env" ]; then
-  XINCHAO_TOKEN=$(grep -E '^SERVICE_TOKEN=' "$APP_DIR/xinchao/.env" | head -1 | cut -d= -f2- | tr -d '\r')
+# 心潮服务可能不在 $APP_DIR/xinchao：优先问 systemd 它的工作目录，再退回常见位置
+XINCHAO_DIR="$APP_DIR/xinchao"
+XINCHAO_UNIT_DIR=$(systemctl show xinchao -p WorkingDirectory --value 2>/dev/null | tr -d '\r')
+if [ -n "${XINCHAO_UNIT_DIR:-}" ] && [ -d "$XINCHAO_UNIT_DIR" ]; then
+  XINCHAO_DIR="$XINCHAO_UNIT_DIR"
 fi
+XINCHAO_TOKEN=""
+if [ -f "$XINCHAO_DIR/.env" ]; then
+  XINCHAO_TOKEN=$(grep -E '^SERVICE_TOKEN=' "$XINCHAO_DIR/.env" | head -1 | cut -d= -f2- | tr -d '\r')
+fi
+echo "心潮目录：$XINCHAO_DIR（token ${#XINCHAO_TOKEN} 字符）"
 echo "node：$NODE_BIN（$(node -v)）"
 node -v | grep -q '^v24' || die "Node 版本是 $(node -v)，必须是 v24（better-sqlite3 只按 24 编译）"
 if ! command -v gcc >/dev/null 2>&1; then
