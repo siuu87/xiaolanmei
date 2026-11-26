@@ -1,4 +1,3 @@
-import { TokenCard } from './TokenCard';
 import { GiftBoxCard } from './GiftBoxCard';
 import { PetSlot } from './PetSlot';
 import { WindChime } from './WindChime';
@@ -23,25 +22,14 @@ import { LetterInboxCard } from '@/features/notes/LetterInboxCard';
 export function WidgetRow() {
   return (
     <div className="grid grid-cols-2 gap-3">
-      {/* Token 胶囊：2026-11-21 用户「宽度缩小一点」，从铺满左列收到 150px，
-          在左列里居中（w-full + max-w 收敛、justify-self 居中，
-          列更窄时自动回退铺满，不会溢出）。右列各卡位置尺寸不动。 */}
-      <div data-testid="token-capsule" className="w-full max-w-[150px] justify-self-center">
-        <TokenCard />
+      {/* Token 卡已移到「设置 → Token 统计」，首页不再占一格 */}
+      <div className="flex min-h-0 items-center gap-1.5">
+        <LetterInboxCard className="aspect-[8/5] w-[112px] max-w-full shrink-0" />
+        <WindChime />
       </div>
       <div className="flex min-w-0 flex-col gap-3">
-        {/* 上排：信封**顶左**（左沿与下方礼物盒对齐），风铃挂在信封右侧、**垂直居中**。
-            2026-11-20 用户定：原先整组居中，信封左沿和礼物盒左沿没对上；
-            改成 flex-start 后信封贴左，风铃垂在它右边，像挂在信封侧面。
-            2026-11-21：风铃再调成居中（items-center），别顶在最上边。 */}
-        <div className="flex min-h-0 flex-1 items-center gap-1.5">
-          <LetterInboxCard className="aspect-[8/5] w-[112px] max-w-full shrink-0" />
-          <WindChime />
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <GiftBoxCard />
-          <PetSlot />
-        </div>
+        <GiftBoxCard />
+        <PetSlot />
       </div>
     </div>
   );

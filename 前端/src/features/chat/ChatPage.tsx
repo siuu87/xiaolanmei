@@ -94,7 +94,7 @@ import { Flower2, Orbit } from 'lucide-react';
 import { useTimetableStore } from '@/features/schedule/timetableStore';
 import { useShellStore } from '@/stores/shellStore';
 import { useProfileStore } from '@/stores/profileStore';
-import { useChatStyle, CHAT_STYLE_META, CHAT_STYLE_STORAGE_KEY } from '@/stores/chatStyleStore';
+import { useChatStyle, CHAT_STYLE_STORAGE_KEY } from '@/stores/chatStyleStore';
 import { useDietStore } from '@/features/diet/dietStore';
 import { useTasksStore } from './tasksStore';
 import { matchDietHits } from '@/features/diet/dietHits';
@@ -1000,7 +1000,6 @@ export function ChatPage() {
   const playing = usePlayerStore((s) => s.playing);
   /** 说话风格（💕 碎片流 / 🩷 沉浸流），存 localStorage，刷新保持 */
   const chatStyleMode = useChatStyle((s) => s.mode);
-  const toggleChatStyle = useChatStyle((s) => s.toggle);
   const syncChatStyle = useChatStyle((s) => s.syncFromStorage);
   // 另一个标签页切了风格 → storage 事件只发给「别的」标签页，正好用来同步
   useEffect(() => {
@@ -1017,11 +1016,25 @@ export function ChatPage() {
 
   /** 长短对话（顶栏爱心键）：实心 = 长对话（工具 + Markdown，默认）；空心 = 短对话，像发消息一样。存 localStorage */
   const [longChat, setLongChat] = useState(() => localStorage.getItem('bb-long-chat') !== '0');
-  const toggleLongChat = () =>
-    setLongChat((v) => {
-      localStorage.setItem('bb-long-chat', v ? '0' : '1');
-      return !v;
-    });
+  /**
+   * 一个按钮同时切换「单/双气泡」和「发言方式」：
+   * - 单气泡 = immersive（Claude 式整段连贯）
+   * - 双气泡 = fragmented（Operit 式一行一条多发）
+   */
+  const toggleLongChat = () => {
+    const next = !longChat;
+    setLongChat(next);
+    try {
+      localStorage.setItem('bb-long-chat', next ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+    useChatStyle.getState().setMode(next ? 'immersive' : 'fragmented');
+  };
+  // 首次加载把历史偏好对齐：单气泡 = immersive，双气泡 = fragmented
+  useEffect(() => {
+    useChatStyle.getState().setMode(longChat ? 'immersive' : 'fragmented');
+  }, [longChat]);
   const [stationId, setStationId] = useState<string | null>(null);
   const [model, setModel] = useState<string | null>(null);
   const [vision, setVision] = useState<{ model: string | null } | null>(null);
@@ -1083,15 +1096,6 @@ export function ChatPage() {
   const fileDocRef = useRef<HTMLInputElement>(null);
   const pressTimerRef = useRef<number | null>(null);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
-  /** 气泡键长按 = 切对白风格（对白键已并入此键，2026-10-29；图标由爱心改气泡 2026-11-04） */
-  const stylePressRef = useRef<number | null>(null);
-  const styleLongFiredRef = useRef(false);
-  const cancelStylePress = () => {
-    if (stylePressRef.current) {
-      window.clearTimeout(stylePressRef.current);
-      stylePressRef.current = null;
-    }
-  };
 
   useEffect(() => {
     void load();
@@ -1883,38 +1887,14 @@ export function ChatPage() {
         >
           <Menu className="h-[18px] w-[18px]" />
         </button>
-        {/* 汉堡旁：气泡键（二合一，2026-10-29 并入；2026-11-04 晚 爱心改气泡图标）
-            点击 = 长短对话切换：**单气泡 = 长对话**（工具 + Markdown）、
-            **双气泡 = 短对话**（像发消息一样）
-            长按 500ms = 切对白风格（💕 碎片流 / 🩷 沉浸流）——原对白键的功能并到这里 */}
+        {/* 汉堡旁：发言方式切换（一个按钮，不再分长按/点击）
+            单气泡 = Claude 式整段连贯；双气泡 = Operit 式一行一条多发 */}
         <button
           type="button"
-          onClick={() => {
-            if (styleLongFiredRef.current) {
-              styleLongFiredRef.current = false;
-              return;
-            }
-            toggleLongChat();
-          }}
-          onPointerDown={() => {
-            styleLongFiredRef.current = false;
-            if (stylePressRef.current) window.clearTimeout(stylePressRef.current);
-            stylePressRef.current = window.setTimeout(() => {
-              styleLongFiredRef.current = true;
-              toggleChatStyle();
-            }, 500);
-          }}
-          onPointerUp={() => {
-            if (stylePressRef.current) {
-              window.clearTimeout(stylePressRef.current);
-              stylePressRef.current = null;
-            }
-          }}
-          onPointerLeave={cancelStylePress}
-          onPointerCancel={cancelStylePress}
+          onClick={toggleLongChat}
           aria-pressed={longChat}
-          aria-label={`气泡：点击切长短对话（当前${longChat ? '单气泡·长对话' : '双气泡·短对话'}），长按切对白风格（当前${CHAT_STYLE_META[chatStyleMode].title}）`}
-          title={`点击：长短对话（当前${longChat ? '单气泡 = 长对话' : '双气泡 = 短对话'}）\n长按：切对白风格（当前${CHAT_STYLE_META[chatStyleMode].title}）`}
+          aria-label={`发言方式：当前${longChat ? '单气泡 · Claude 连贯' : '双气泡 · Operit 多发'}`}
+          title={`当前：${longChat ? '单气泡 · Claude 连贯' : '双气泡 · Operit 多发'}\n点一下切换`}
           data-testid="chat-mode-toggle"
           data-mode={longChat ? 'long' : 'short'}
           data-style={chatStyleMode}
@@ -1923,7 +1903,7 @@ export function ChatPage() {
               longChat ? 'text-chat-pill-fg' : 'text-chat-meta',
             )}
         >
-          {/* 单气泡 = 长对话（实心）；双气泡 = 短对话（发消息的格式） */}
+          {/* 单气泡 = 实心；双气泡 = 多条 */}
           {longChat ? (
             <MessageSquare className="h-[18px] w-[18px] fill-current" />
           ) : (

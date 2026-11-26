@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.9.16",
+    "date": "2026-11-26",
+    "highlights": [
+      "首页 Token 小组件删掉，改成「设置 → Token 统计」入口",
+      "发言方式一个按钮：单气泡 = Claude 式整段，双气泡 = Operit 式一行一条多发",
+      "部署脚本自动把心潮 SERVICE_TOKEN 注进后端，修复心潮 /now 503"
+    ]
+  },
+  {
     "version": "0.9.15",
     "date": "2026-11-26",
     "highlights": [

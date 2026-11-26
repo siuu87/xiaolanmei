@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useBack } from '@/lib/navigateBack';
 import {
   AlertCircle,
@@ -14,6 +15,7 @@ import {
   Plus,
   RefreshCw,
   SlidersHorizontal,
+  BarChart3,
   Smile,
   Star,
   Trash2,
@@ -111,6 +113,7 @@ function InlineError({ text }: { text: string | null }) {
  */
 export function SettingsPage() {
   const goBack = useBack();
+  const navigate = useNavigate();
   const theme = useAppStore((s) => s.theme);
 
   const stations = useStationStore((s) => s.stations);
@@ -441,6 +444,15 @@ export function SettingsPage() {
             </div>
           </div>
         )}
+
+        <IOSSettingItem
+          icon={<BarChart3 className="h-4 w-4" />}
+          iconBg="bg-emerald-500"
+          title="Token 统计"
+          subtitle="按站子 / 模型看用量与调用次数"
+          showChevron
+          onClick={() => navigate('/token')}
+        />
 
         <IOSSettingItem
           icon={<Eye className="h-4 w-4" />}

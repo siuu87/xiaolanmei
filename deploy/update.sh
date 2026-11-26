@@ -87,6 +87,11 @@ NODE_BIN=$(command -v node 2>/dev/null || true)
 [ -n "${NODE_BIN:-}" ] || die "找不到 node，先跑 vps-install-lite.sh"
 NODE_BIN=$(readlink -f "$NODE_BIN" 2>/dev/null || echo "$NODE_BIN")
 [ -x "$NODE_BIN" ] || die "node 路径不可执行：$NODE_BIN"
+# 心潮服务在本机 18110；令牌从它自己的 .env 读，不把密钥写进仓库
+XINCHAO_TOKEN=""
+if [ -f "$APP_DIR/xinchao/.env" ]; then
+  XINCHAO_TOKEN=$(grep -E '^SERVICE_TOKEN=' "$APP_DIR/xinchao/.env" | head -1 | cut -d= -f2- | tr -d '\r')
+fi
 echo "node：$NODE_BIN（$(node -v)）"
 node -v | grep -q '^v24' || die "Node 版本是 $(node -v)，必须是 v24（better-sqlite3 只按 24 编译）"
 if ! command -v gcc >/dev/null 2>&1; then
@@ -118,6 +123,8 @@ Type=simple
 WorkingDirectory=$APP_DIR/后端
 Environment=NODE_ENV=production
 Environment=PORT=$PORT
+Environment=XINCHAO_URL=http://127.0.0.1:18110
+Environment=XINCHAO_TOKEN=$XINCHAO_TOKEN
 ExecStart=$NODE_BIN $APP_DIR/后端/node_modules/tsx/dist/cli.mjs src/server.ts
 Restart=always
 RestartSec=3
