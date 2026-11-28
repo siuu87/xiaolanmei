@@ -98,6 +98,13 @@ XINCHAO_TOKEN=""
 if [ -f "$XINCHAO_DIR/.env" ]; then
   XINCHAO_TOKEN=$(grep -E '^SERVICE_TOKEN=' "$XINCHAO_DIR/.env" | head -1 | cut -d= -f2- | tr -d '\r')
 fi
+if [ -z "$XINCHAO_TOKEN" ]; then
+  for f in /opt/*/xinchao/.env /root/*/xinchao/.env /opt/xinchao/.env /root/xinchao/.env; do
+    [ -f "$f" ] || continue
+    XINCHAO_TOKEN=$(grep -E '^SERVICE_TOKEN=' "$f" | head -1 | cut -d= -f2- | tr -d '\r')
+    [ -n "$XINCHAO_TOKEN" ] && { XINCHAO_DIR=$(dirname "$f"); break; }
+  done
+fi
 echo "心潮目录：$XINCHAO_DIR（token ${#XINCHAO_TOKEN} 字符）"
 echo "node：$NODE_BIN（$(node -v)）"
 node -v | grep -q '^v24' || die "Node 版本是 $(node -v)，必须是 v24（better-sqlite3 只按 24 编译）"

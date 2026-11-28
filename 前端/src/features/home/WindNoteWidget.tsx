@@ -118,7 +118,11 @@ export function WindNoteWidget() {
         {/* 正面 */}
         <div className="absolute inset-0 overflow-hidden rounded-[20px] border border-cyan-200/15 bg-[linear-gradient(135deg,#081820_0%,#0b2530_55%,#0a1b26_100%)] p-3 text-[#e7f3f5] shadow-[0_18px_50px_-24px_rgba(0,220,255,0.35)] [backface-visibility:hidden]">
           <div className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full bg-cyan-400/10 blur-3xl" />
-          <div className="relative flex h-full gap-3">
+          <span className="absolute right-3 top-2 z-10 flex items-center gap-1 text-[9px] text-cyan-100/35">
+            <RotateCw className="h-2.5 w-2.5" />
+            {pendingCount > 0 ? `${pendingCount} 件待办` : '翻面'}
+          </span>
+          <div className="relative flex h-full gap-3 pt-1">
             {/* 左：天气胶囊 */}
             <div className="flex w-[44%] min-w-0 flex-col justify-between rounded-2xl border border-cyan-200/10 bg-white/[0.035] p-3">
               <div className="flex items-center gap-2">
@@ -154,10 +158,6 @@ export function WindNoteWidget() {
               <p className="text-[11px] leading-5 text-cyan-100/55">
                 {advice(weather, night)}
               </p>
-              <span className="absolute bottom-2 right-3 flex items-center gap-1 text-[9px] text-cyan-100/30">
-                <RotateCw className="h-2.5 w-2.5" />
-                {pendingCount > 0 ? `${pendingCount} 件待办` : '翻面看清单'}
-              </span>
             </div>
           </div>
         </div>
