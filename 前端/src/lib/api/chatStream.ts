@@ -19,6 +19,8 @@ export interface StreamChatOptions {
   chatStyle?: 'fragmented' | 'immersive';
   /** 长短对话：`false` = 短对话（空心爱心）——不调工具、纯文本口语回复；默认长对话 */
   longChat?: boolean;
+  /** 项目知识库：只检索这个 collection */
+  collectionId?: string | null;
   onDelta?: (text: string) => void;
   onReasoning?: (text: string) => void;
   onToolCall?: (name: string) => void;
@@ -40,7 +42,7 @@ export interface StreamChatOptions {
  */
 export async function streamChat(
   messages: ChatPayloadMessage[],
-  { signal, conversationId, userMessageId, model, stationId, web, chatStyle, longChat, onDelta, onReasoning, onToolCall, onNeedsConfirm, onMemoAdded, onIncomingCall, onGiftSent, onTaskSent, onDone, onError }: StreamChatOptions = {},
+  { signal, conversationId, userMessageId, model, stationId, web, chatStyle, longChat, collectionId, onDelta, onReasoning, onToolCall, onNeedsConfirm, onMemoAdded, onIncomingCall, onGiftSent, onTaskSent, onDone, onError }: StreamChatOptions = {},
 ): Promise<void> {
   let res: Response;
   try {
@@ -56,6 +58,7 @@ export async function streamChat(
         ...(web ? { web: true } : {}),
         ...(chatStyle ? { chatStyle } : {}),
         ...(longChat === false ? { longChat: false } : {}),
+        ...(collectionId ? { collectionId } : {}),
       }),
       signal,
     });

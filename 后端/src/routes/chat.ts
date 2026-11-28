@@ -51,6 +51,8 @@ interface ChatStreamBody {
   userMessageId?: string | null;
   /** 长短对话（2026-10-28）：`false` = 短对话——不挂任何工具，并要求模型纯文本口语回复（不写 Markdown） */
   longChat?: boolean;
+  /** 项目/知识库：只在这个 collection 里做 RAG 检索 */
+  collectionId?: string | null;
 }
 
 const WEB_NOTE =
@@ -357,7 +359,9 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       : '';
 
     // 阶段 11：RAG 检索长期记忆 + Skill 上下文（rag !== false 时）
-    const ragResults = ragOn ? await retrieveChunks(query, { topK: 5, minScore: 0.3 }) : [];
+    const ragResults = ragOn
+      ? await retrieveChunks(query, { topK: 5, minScore: 0.3, collectionId: body.collectionId ?? null })
+      : [];
     const ragBlock = ragOn
       ? (() => {
           const parts: string[] = [];

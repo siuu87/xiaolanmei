@@ -94,6 +94,7 @@ import { Flower2, Orbit } from 'lucide-react';
 import { useTimetableStore } from '@/features/schedule/timetableStore';
 import { useShellStore } from '@/stores/shellStore';
 import { useProfileStore } from '@/stores/profileStore';
+import { useProjectStore } from '@/features/projects/projectStore';
 import { useChatStyle, CHAT_STYLE_STORAGE_KEY } from '@/stores/chatStyleStore';
 import { useDietStore } from '@/features/diet/dietStore';
 import { useTasksStore } from './tasksStore';
@@ -986,6 +987,9 @@ export function ChatPage() {
   const [flash, setFlash] = useState<string | null>(null);
   const flashTimer = useRef<number | null>(null);
   const openDrawer = useShellStore((s) => s.openDrawer);
+  const activeProjectId = useProjectStore((s) => s.activeCollectionId);
+  const activeProjectName = useProjectStore((s) => s.activeCollectionName);
+  const clearProject = useProjectStore((s) => s.clear);
   const partnerAvatar = useProfileStore((s) => s.partnerAvatar);
   const partnerName = useProfileStore((s) => s.partnerName);
   const partnerRemark = useProfileStore((s) => s.partnerRemark);
@@ -1439,6 +1443,8 @@ export function ChatPage() {
       chatStyle: useChatStyle.getState().mode,
       // 短对话（空心爱心）：不挂工具、纯文本口语回复
       longChat,
+      // 项目知识库：只在当前项目里检索
+      collectionId: activeProjectId ?? undefined,
       onDelta: (delta) => {
         updateMessage(assistantId, (prev) => ({ content: prev.content + delta }));
       },
@@ -2512,6 +2518,26 @@ export function ChatPage() {
         style={{ paddingBottom: 'calc(var(--safe-b, 0px) + 1rem)' }}
       >
         {/* 没有可用模型站子时也不弹配置教程，避免挡聊天 */}
+        {activeProjectId && (
+          <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-full border border-cyan-300/20 bg-[#0b2530]/90 px-3 py-1 text-[11px] text-cyan-100/80">
+            <span className="truncate">项目知识库 · {activeProjectName || '未命名项目'}</span>
+            <button
+              type="button"
+              onClick={() => navigate(`/projects/${activeProjectId}`)}
+              className="shrink-0 text-cyan-200/70 underline-offset-2 hover:underline"
+            >
+              管理
+            </button>
+            <button
+              type="button"
+              onClick={clearProject}
+              aria-label="退出项目"
+              className="shrink-0 text-cyan-200/50 hover:text-cyan-100"
+            >
+              ×
+            </button>
+          </div>
+        )}
         {activeSkills.length > 0 && (
           <div className="mx-auto mb-2 flex w-full max-w-3xl flex-wrap gap-1.5">
             {activeSkills.map((s) => (

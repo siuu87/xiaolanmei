@@ -43,6 +43,8 @@ const MomentsPage = lazyPage(() => import('@/features/moments/MomentsPage'), 'Mo
 const MePage = lazyPage(() => import('@/features/me/MePage'), 'MePage');
 const GamesPage = lazyPage(() => import('@/features/games/GamesPage'), 'GamesPage');
 const GameEntry = lazyPage(() => import('@/features/games/GameEntry'), 'GameEntry');
+const ProjectsPage = lazyPage(() => import('@/features/projects/ProjectsPage'), 'ProjectsPage');
+const ProjectDetailPage = lazyPage(() => import('@/features/projects/ProjectDetailPage'), 'ProjectDetailPage');
 const CharacterPage = lazyPage(() => import('@/features/chat/CharacterPage'), 'CharacterPage');
 const CallsPage = lazyPage(() => import('@/features/chat/CallsPage'), 'CallsPage');
 const CallDetailPage = lazyPage(() => import('@/features/chat/CallsPage'), 'CallDetailPage');
@@ -94,6 +96,8 @@ export const router = createBrowserRouter([
       { path: 'home', element: withSuspense(<HomePage />) },
       { path: 'token', element: withSuspense(<TokenPage />) },
       { path: 'together', element: withSuspense(<TogetherPage />) },
+      { path: 'projects', element: withSuspense(<ProjectsPage />) },
+      { path: 'projects/:id', element: withSuspense(<ProjectDetailPage />) },
       { path: 'watch', element: withSuspense(<WatchTogetherPage />) },
       { path: 'goodnight', element: withSuspense(<GoodnightPage />) },
       // 旧「星空」地址重定向到 together，避免旧链接失效

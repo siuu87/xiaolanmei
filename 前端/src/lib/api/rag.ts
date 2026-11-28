@@ -32,7 +32,27 @@ export interface RagDocumentInput {
   category?: RagCategory | string;
   tags?: string[];
   importance?: number;
+  collectionId?: string | null;
+  fileType?: string | null;
 }
+
+export interface RagCollectionDTO {
+  id: string;
+  name: string;
+  description: string | null;
+  color: string | null;
+  documentCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export const listRagCollections = () => request<RagCollectionDTO[]>('/api/rag/collections');
+
+export const createRagCollection = (input: { name: string; description?: string; color?: string }) =>
+  request<{ id: string }>('/api/rag/collections', { method: 'POST', body: JSON.stringify(input) });
+
+export const deleteRagCollection = (id: string) =>
+  request<{ ok: true }>(`/api/rag/collections/${id}`, { method: 'DELETE' });
 
 export const listRagDocuments = (params?: {
   collectionId?: string;

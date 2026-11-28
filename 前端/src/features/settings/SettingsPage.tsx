@@ -16,6 +16,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
   BarChart3,
+  FolderKanban,
   Smile,
   Star,
   Trash2,
@@ -444,6 +445,15 @@ export function SettingsPage() {
             </div>
           </div>
         )}
+
+        <IOSSettingItem
+          icon={<FolderKanban className="h-4 w-4" />}
+          iconBg="bg-indigo-500"
+          title="项目 · 知识库"
+          subtitle="按项目上传资料，聊天只检索当前项目"
+          showChevron
+          onClick={() => navigate('/projects')}
+        />
 
         <IOSSettingItem
           icon={<BarChart3 className="h-4 w-4" />}
