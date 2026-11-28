@@ -6,6 +6,7 @@ import { TodoCard } from './TodoCard';
 import { useProfileStore } from '@/stores/profileStore';
 import { ModuleCards } from '@/features/shell/DrawerSections';
 import { WidgetRow } from './WidgetRow';
+import { WindNoteWidget } from './WindNoteWidget';
 import { useNotesStore } from '@/features/notes/notesStore';
 import { loveDays, LOVE_START } from '@/features/shell/loveDays';
 import { MemorialRings } from './MemorialRings';
@@ -127,9 +128,10 @@ export function HomePage() {
           {/* 待办卡：独立一张卡（对齐设计稿 77:705，从日历右轨拆出） */}
           <TodoCard />
 
-          {/* 小组件一排：Token ｜ 深夜来信 + 礼物盒 + 小程序占位（2026-11-18 抽成
-              `WidgetRow`，与抽屉「日常生活」共用一份；礼物盒缩成正方形，
-              右边那格留给待填入的小程序） */}
+          {/* 风场与牵挂：左天气 + 右便签，翻面是待办（2026-11-28） */}
+          <WindNoteWidget />
+
+          {/* 小组件一排：深夜来信 + 礼物盒 + 宠物位 */}
           <WidgetRow />
 
           {/* 模块区：together / 酒馆 / 生活小趣味，移动端与桌面端同一份入口 */}

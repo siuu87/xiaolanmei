@@ -1,6 +1,4 @@
 import { GiftBoxCard } from './GiftBoxCard';
-import { PetSlot } from './PetSlot';
-import { WindChime } from './WindChime';
 import { LetterInboxCard } from '@/features/notes/LetterInboxCard';
 
 /**
@@ -22,15 +20,9 @@ import { LetterInboxCard } from '@/features/notes/LetterInboxCard';
 export function WidgetRow() {
   return (
     <div className="grid grid-cols-2 gap-3">
-      {/* Token 卡已移到「设置 → Token 统计」，首页不再占一格 */}
-      <div className="flex min-h-0 items-center gap-1.5">
-        <LetterInboxCard className="aspect-[8/5] w-[112px] max-w-full shrink-0" />
-        <WindChime />
-      </div>
-      <div className="flex min-w-0 flex-col gap-3">
-        <GiftBoxCard />
-        <PetSlot />
-      </div>
+      {/* 极简：只留深夜来信 + 礼物盒；宠物位/风铃已移除 */}
+      <LetterInboxCard className="aspect-[8/5] w-full" />
+      <GiftBoxCard />
     </div>
   );
 }
