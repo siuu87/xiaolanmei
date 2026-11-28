@@ -66,6 +66,9 @@ import {
   type ChatImage,
 } from './chatStore';
 import { Markdown } from '@/components/Markdown';
+import { ArtifactChips } from '@/features/artifacts/ArtifactChips';
+import { ArtifactPanel } from '@/features/artifacts/ArtifactPanel';
+import type { Artifact } from '@/features/artifacts/artifactParse';
 import { AvatarContent } from '@/components/AvatarContent';
 import { CaptionView } from '@/components/VoiceCaption';
 import { useVoiceCaption } from '@/lib/caption/useVoiceCaption';
@@ -983,6 +986,7 @@ export function ChatPage() {
   // 点名字直接进「心潮念」完整页（2026-10-20 起不再开旧的内心中枢抽屉）
   /** 多图堆叠卡片点开的大图查看器（整页、纯色不透明，遵守「点开=新页面」） */
   const [photoView, setPhotoView] = useState<{ urls: string[]; index: number } | null>(null);
+  const [artifactOpen, setArtifactOpen] = useState<Artifact | null>(null);
   /** 长按菜单里「记进灵感库」的轻提示（1.8s 自己消失，不做全局 toast 系统） */
   const [flash, setFlash] = useState<string | null>(null);
   const flashTimer = useRef<number | null>(null);
@@ -2174,6 +2178,7 @@ export function ChatPage() {
                             {!longChat ? <span className="whitespace-pre-wrap">{seg}</span> : <Markdown>{seg}</Markdown>}
                           </div>
                         ))}
+                        <ArtifactChips content={m.content} onOpen={setArtifactOpen} />
                       </div>
                     ) : (
                     <div
@@ -2241,7 +2246,10 @@ export function ChatPage() {
                       ) : m.voiceMs ? (
                         <VoiceBubble id={m.id} ms={m.voiceMs} text={m.content} />
                       ) : m.role === 'assistant' ? (
-                        <AssistantBody content={m.content} streaming={m.status === 'streaming'} owner={ownerName} plain={!longChat} />
+                        <>
+                          <AssistantBody content={m.content} streaming={m.status === 'streaming'} owner={ownerName} plain={!longChat} />
+                          <ArtifactChips content={m.content} onOpen={setArtifactOpen} />
+                        </>
                       ) : m.sticker ? (
                         <StickerBubble emoji={m.sticker} />
                       ) : (
@@ -3053,6 +3061,8 @@ export function ChatPage() {
           </div>
         </div>
       )}
+
+      <ArtifactPanel artifact={artifactOpen} onClose={() => setArtifactOpen(null)} />
 
     </div>
   );

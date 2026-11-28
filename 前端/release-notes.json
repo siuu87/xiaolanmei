@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.12.0",
+    "date": "2026-11-29",
+    "highlights": [
+      "新增 Claude 式 Artifacts：AI 回复里的 HTML/SVG/Markdown/代码块会自动出现「打开」入口",
+      "右侧面板可预览 HTML/SVG、渲染 Markdown、查看代码，支持复制与下载",
+      "HTML 预览走 sandbox iframe，不执行站内权限；移动端全屏打开"
+    ]
+  },
+  {
     "version": "0.11.1",
     "date": "2026-11-28",
     "highlights": [
