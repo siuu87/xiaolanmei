@@ -80,7 +80,7 @@ export function ProjectsPage() {
             type="button"
             disabled={busy || !name.trim()}
             onClick={() => void create()}
-            className="flex items-center gap-1 rounded-xl bg-primary px-3 py-2 text-[12px] font-medium text-primary-foreground disabled:opacity-50"
+            className="flex items-center gap-1 rounded-xl bg-[#0e4b5b] px-3 py-2 text-[12px] font-medium text-[#e6f7f9] transition hover:bg-[#126175] disabled:opacity-50"
           >
             <FolderPlus className="h-4 w-4" /> 新建
           </button>
@@ -101,7 +101,7 @@ export function ProjectsPage() {
                 onClick={() => navigate(`/projects/${p.id}`)}
                 className="flex min-w-0 flex-1 items-center gap-3 text-left"
               >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400/10 text-cyan-300">
                   <BookOpen className="h-5 w-5" />
                 </span>
                 <span className="min-w-0 flex-1">
