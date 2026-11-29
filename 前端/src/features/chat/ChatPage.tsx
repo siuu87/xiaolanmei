@@ -48,7 +48,6 @@ import { matchLocalIntent } from './assistant';
 import { PhotoStack } from '@/components/PhotoStack';
 import { streamChat, type ChatPayloadMessage } from '@/lib/api/chatStream';
 import { buildSupportContext } from '@/features/tavern/phone/datacore/contextBridge';
-import { matchSkills } from '@/lib/api/skills';
 import { uploadImage, urlToDataUrl } from '@/lib/api/attachments';
 import { getSettings } from '@/lib/api/settings';
 import { describeImage } from '@/lib/api/vision';
@@ -1091,9 +1090,6 @@ export function ChatPage() {
   const [memoAdded, setMemoAdded] = useState<
     Record<string, { id?: string; title: string; fromWho?: string; toWho?: string }[]>
   >({});
-  const [activeSkills, setActiveSkills] = useState<
-    { id: string; name: string; slug: string; reason: string; confidence: number }[]
-  >([]);
   const abortRef = useRef<AbortController | null>(null);
   const streamMsgRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -1132,21 +1128,6 @@ export function ChatPage() {
   }, []);
 
   // 对白风格存在 localStorage，store 初始化时就已读好，这里不需要再拉一次
-
-  // 输入变化时（防抖）预判当前会激活哪些技能，显示在输入框上方
-  useEffect(() => {
-    const q = input.trim();
-    if (!q) {
-      setActiveSkills([]);
-      return;
-    }
-    const t = setTimeout(() => {
-      matchSkills(q)
-        .then((r) => setActiveSkills(r.matches))
-        .catch(() => setActiveSkills([]));
-    }, 400);
-    return () => clearTimeout(t);
-  }, [input]);
 
   const path = useMemo(() => (conversation ? activePath(conversation) : []), [conversation]);
 
@@ -2544,19 +2525,6 @@ export function ChatPage() {
             >
               ×
             </button>
-          </div>
-        )}
-        {activeSkills.length > 0 && (
-          <div className="mx-auto mb-2 flex w-full max-w-3xl flex-wrap gap-1.5">
-            {activeSkills.map((s) => (
-              <span
-                key={s.id}
-                title={`触发：${s.reason}`}
-                className="flex items-center gap-1 rounded-full bg-chat-accent/10 px-2 py-0.5 text-[11px] text-chat-accent"
-              >
-                {s.name}
-              </span>
-            ))}
           </div>
         )}
         {toolStatus && (
