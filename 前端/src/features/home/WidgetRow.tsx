@@ -1,5 +1,6 @@
 import { GiftBoxCard } from './GiftBoxCard';
 import { LetterInboxCard } from '@/features/notes/LetterInboxCard';
+import { PetSlot } from './PetSlot';
 
 /**
  * 小组件那一排（2026-11-18 立、当晚按用户要求又调了一版）
@@ -20,9 +21,10 @@ import { LetterInboxCard } from '@/features/notes/LetterInboxCard';
 export function WidgetRow() {
   return (
     <div className="grid grid-cols-2 gap-3">
-      {/* 极简：只留深夜来信 + 礼物盒；宠物位/风铃已移除 */}
+      {/* 极简：来信 + 礼物盒 + 鱼缸（鱼缸保留，不再加风铃） */}
       <LetterInboxCard className="aspect-[8/5] w-full" />
       <GiftBoxCard />
+      <PetSlot />
     </div>
   );
 }

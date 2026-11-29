@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MessageSquare } from 'lucide-react';
+import { MessageSquare, CloudSun } from 'lucide-react';
+import { getWeather, type WeatherNow } from '@/lib/api/weather';
 
 /**
  * 房间首页（2026-11-25）。
@@ -64,6 +65,19 @@ export function RoomPage() {
   const navigate = useNavigate();
   const boxRef = useRef<HTMLDivElement>(null);
   const [rect, setRect] = useState({ left: 0, top: 0, width: 0, height: 0 });
+  const [weather, setWeather] = useState<WeatherNow | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void getWeather()
+      .then((w) => {
+        if (alive) setWeather(w);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     const calc = () => {
@@ -160,6 +174,18 @@ export function RoomPage() {
         <span className="pointer-events-auto rounded-full bg-black/35 px-3 py-1.5 text-[12px] tracking-[0.2em] text-white/90 backdrop-blur">
           🪐 room
         </span>
+        <button
+          type="button"
+          onClick={() => go('/home')}
+          className="pointer-events-auto flex min-w-0 items-center gap-1 rounded-full bg-black/35 px-2.5 py-1.5 text-[11px] text-white/85 backdrop-blur active:scale-95"
+          title="天气与今日便签"
+        >
+          <CloudSun className="h-3.5 w-3.5 shrink-0 text-cyan-200/80" />
+          <span className="truncate">
+            {weather?.temp != null ? `${Math.round(weather.temp)}°` : '天气'}
+            {weather?.desc ? ` · ${weather.desc}` : ''}
+          </span>
+        </button>
         <button
           type="button"
           onClick={() => go('/chat')}

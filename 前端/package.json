@@ -1,6 +1,6 @@
 {
   "name": "blueberry-frontend",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "private": true,
   "type": "module",
   "description": "木星 AI 陪伴应用 - 前端（React + TypeScript + Vite + Tailwind）",
