@@ -5,6 +5,9 @@ import {
   BookOpen,
   Images,
   Moon,
+  Utensils,
+  NotebookPen,
+  Heart,
   ChevronRight,
   ArrowLeft,
   ChevronUp,
@@ -25,6 +28,9 @@ const BLOCKS: TogetherBlock[] = [
   { key: 'watch', label: 'watch', hint: '电视 · 片单', to: '/watch', icon: Tv },
   { key: 'read', label: 'read', hint: '书架 · 管理', to: '/library', icon: BookOpen },
   { key: 'gallery', label: 'gallery', hint: '相册 · 图像记忆', to: '/gallery', icon: Images },
+  { key: 'food', label: 'food', hint: '食谱 · 今天吃什么', to: '/food', icon: Utensils },
+  { key: 'diary', label: 'diary', hint: '日记 · 一天的时刻', to: '/diary', icon: NotebookPen },
+  { key: 'memorial', label: 'memorial', hint: '纪念日 · 一起走过', to: '/memorial', icon: Heart },
   { key: 'goodnight', label: 'goodnight', hint: '哄睡 · 陪睡', to: '/goodnight', icon: Moon },
 ];
 
@@ -106,8 +112,8 @@ export function TogetherPage() {
             <ArrowLeft className="h-4 w-4" />
           </button>
           <div className="absolute left-1/2 -translate-x-1/2 text-center">
-            <p className="text-[9px] tracking-[0.42em] text-cyan-200/35">TOGETHER</p>
-            <h1 className="mt-1 font-serif text-[17px] tracking-[0.18em] text-cyan-50/90">日夜相伴</h1>
+            <p className="text-[9px] tracking-[0.42em] text-cyan-200/35">MOMENTS</p>
+            <h1 className="mt-1 font-serif text-[17px] tracking-[0.18em] text-cyan-50/90">拾光</h1>
           </div>
         </header>
 

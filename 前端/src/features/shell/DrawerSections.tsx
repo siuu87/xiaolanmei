@@ -144,15 +144,16 @@ interface ModuleGroup {
 
 const MODULE_GROUPS: ModuleGroup[] = [
   {
-    title: 'together',
+    title: '拾光',
     icon: Star,
-    // 与 TogetherPage 的分块保持一致（watch/read/gallery/goodnight）——
-    // 抽屉是镜像入口，那边加一块这边也要加，否则「收拢」就只收了一半。
-    // 2026-11-09：diary（日记本）按需求移到「生活小趣味」组，不再挂在 together。
+    // 与 TogetherPage 的滚轮保持一致（watch/read/gallery/food/diary/memorial/goodnight）
     entries: [
       { to: '/watch', label: 'watch', hint: '电视 · 片单', icon: Tv },
       { to: '/library', label: 'read', hint: '书架 · 管理', icon: BookOpen },
       { to: '/gallery', label: 'gallery', hint: '相册 · 图像记忆', icon: Images },
+      { to: '/food', label: 'food', hint: '食谱 · 今天吃什么', icon: Utensils },
+      { to: '/diary', label: 'diary', hint: '日记 · 一天的时刻', icon: NotebookPen },
+      { to: '/memorial', label: 'memorial', hint: '纪念日 · 一起走过', icon: Cake },
       { to: '/goodnight', label: 'goodnight', hint: '哄睡 · 陪睡', icon: Moon },
     ],
   },

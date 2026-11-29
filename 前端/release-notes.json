@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.15.1",
+    "date": "2026-11-29",
+    "highlights": [
+      "滚轮模块正式更名「拾光」（MOMENTS），不再叫 together",
+      "滚轮从 4 项扩到 7 项：watch / read / gallery / food / diary / memorial / goodnight",
+      "抽屉「拾光」分组同步这 7 个入口"
+    ]
+  },
+  {
     "version": "0.15.0",
     "date": "2026-11-29",
     "highlights": [
