@@ -199,16 +199,21 @@ export function CharacterPage() {
             身份资料只留「他是谁」+ 世界书（2026-11-23 用户定：内置人设和语言风格各并一处）。
             每块标题下都写一句「这块是干什么的」，免得看不懂填什么（2026-11-18 晚） */}
         <div className="mt-5 space-y-3">
-          <EditableCard
+          <ExpandCard
             title="他是谁"
-            hint="TA 的身份、性格、背景故事——这份就是 TA 的人设，AI 照着它说话做事"
-            value={persona}
-            placeholder="写一下 ta 是谁、性格、背景故事…"
-            onSave={(v) => void savePersona(v)}
-          />
-          <p className="-mt-1 px-1 text-[11px] leading-4 text-chat-meta">
-            {personaSaving ? '正在写入人设…' : '保存后会进入系统提示，TA 下一句就按这份设定来。'}
-          </p>
+            hint="TA 的身份、性格、背景故事——这份就是 TA 的人设"
+            defaultOpen={false}
+          >
+            <EditableCard
+              title="他是谁"
+              value={persona}
+              placeholder="写一下 ta 是谁、性格、背景故事…"
+              onSave={(v) => void savePersona(v)}
+            />
+            <p className="mt-2 text-[11px] leading-4 text-chat-meta">
+              {personaSaving ? '正在写入人设…' : '保存后会进入系统提示，TA 下一句就按这份设定来。'}
+            </p>
+          </ExpandCard>
           <ExpandCard
             title="世界书"
             hint="TA 的世界设定与说话方式，决定每句台词怎么讲；可按模块分组"

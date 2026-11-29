@@ -11,8 +11,10 @@ import { listNotes } from '@/lib/api/home';
 import {
   EditableCard,
   EditableSubline,
+  ExpandCard,
   useAvatarUploader,
 } from '@/features/shell/ProfileInlineEdit';
+import { UserProfileEditor } from '@/features/profile/UserProfileEditor';
 
 /**
  * 我的资料页（/me，对齐 2026-11-04 设计稿 130:62）。
@@ -121,13 +123,23 @@ export function MePage() {
         {/* 区块就地编辑：名字/签名已收进头像下那行小字（只签名能就地改），
             剩下「我是谁」——每块标题下写一句「这块是干什么的」（2026-11-18 晚） */}
         <div className="mt-5 space-y-3">
-          <EditableCard
-            title="我是谁"
-            hint="你的身份、喜好、近况——告诉 AI 你是谁，它的回应才会更贴近你"
-            value={description}
-            placeholder="介绍一下你是谁、喜欢什么、最近在忙什么…"
-            onSave={(v) => setDescription(v)}
-          />
+          <ExpandCard title="我是谁" hint="你的身份、喜好、近况——告诉 AI 你是谁" defaultOpen={false}>
+            <EditableCard
+              title="我是谁"
+              value={description}
+              placeholder="介绍一下你是谁、喜欢什么、最近在忙什么…"
+              onSave={(v) => setDescription(v)}
+            />
+          </ExpandCard>
+
+          {/* 观察手记也收进资料页，抽屉式展开，不再单独出现在设置里 */}
+          <ExpandCard
+            title="观察手记"
+            hint="长期相处边界；1-5 节每轮注入，第 6 节只观察"
+            defaultOpen={false}
+          >
+            <UserProfileEditor compact />
+          </ExpandCard>
         </div>
       </ProfileCoverSheet>
 
