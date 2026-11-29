@@ -11,6 +11,7 @@ import { buildTimeSense } from '../emotion/timeSense.js';
 import { chatStyleBlock, normalizeChatStyle, type ChatStyleMode } from '../persona/chatStyle.js';
 import { getChatStyleMode } from './settings.js';
 import { DIET_GRADING_BLOCK, DIET_VAR_ALLERGIES, DIET_VAR_DISLIKES } from '../diet/profile.js';
+import { getProfileInjection } from '../services/userProfile.js';
 
 /**
  * 恋爱起点，与前端 `features/shell/loveDays.ts` 的 `LOVE_START` 同源。
@@ -124,11 +125,14 @@ export function buildSystemPrompt(
   const hasDiet = !!(
     shared[DIET_VAR_DISLIKES]?.trim() || shared[DIET_VAR_ALLERGIES]?.trim()
   );
+  // 手边观察手记（2026-11-29）：只拼 1-5 节，放在静态人设之后，保护前段缓存
+  const profileBlock = getProfileInjection();
   const blocks = [
     render(style.before),
     parts.slice(0, cut),
     render(style.middle),
     parts.slice(cut),
+    ...(profileBlock ? [[profileBlock]] : []),
     render(style.after),
     ...(hasDiet ? [[DIET_GRADING_BLOCK]] : []),
     [styleBlock],

@@ -17,6 +17,7 @@ import {
   SlidersHorizontal,
   BarChart3,
   FolderKanban,
+  NotebookPen,
   Smile,
   Star,
   Trash2,
@@ -445,6 +446,15 @@ export function SettingsPage() {
             </div>
           </div>
         )}
+
+        <IOSSettingItem
+          icon={<NotebookPen className="h-4 w-4" />}
+          iconBg="bg-teal-600"
+          title="观察手记 · User Profile"
+          subtitle="1-5 节常驻注入；第 6 节只观察不注入"
+          showChevron
+          onClick={() => navigate('/profile')}
+        />
 
         <IOSSettingItem
           icon={<FolderKanban className="h-4 w-4" />}
