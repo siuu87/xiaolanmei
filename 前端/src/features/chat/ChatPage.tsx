@@ -97,6 +97,7 @@ import { useTimetableStore } from '@/features/schedule/timetableStore';
 import { useShellStore } from '@/stores/shellStore';
 import { useProfileStore } from '@/stores/profileStore';
 import { useProjectStore } from '@/features/projects/projectStore';
+import { useStationStore } from '@/stores/stationStore';
 import { useChatStyle, CHAT_STYLE_STORAGE_KEY } from '@/stores/chatStyleStore';
 import { useDietStore } from '@/features/diet/dietStore';
 import { useTasksStore } from './tasksStore';
@@ -172,7 +173,7 @@ function autoDigest(): void {
     const recent = path.slice(-4);
     if (recent.length) {
       const text = recent
-        .map((m) => `${m.role === 'user' ? '用户' : '小蓝莓'}：${m.content}`)
+        .map((m) => `${m.role === 'user' ? '用户' : '木星'}：${m.content}`)
         .join('\n');
       void extractMemories(text).catch(() => {});
     }
@@ -1042,8 +1043,48 @@ export function ChatPage() {
   useEffect(() => {
     useChatStyle.getState().setMode(longChat ? 'immersive' : 'fragmented');
   }, [longChat]);
-  const [stationId, setStationId] = useState<string | null>(null);
-  const [model, setModel] = useState<string | null>(null);
+  const [stationId, setStationId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('bb-station-id');
+    } catch {
+      return null;
+    }
+  });
+  const [model, setModel] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('bb-model');
+    } catch {
+      return null;
+    }
+  });
+  /** 记住上次站子/模型，重开页面不跳回“默认” */
+  const chooseModel = (sid: string | null, m: string | null) => {
+    setStationId(sid);
+    setModel(m);
+    try {
+      if (sid) localStorage.setItem('bb-station-id', sid);
+      else localStorage.removeItem('bb-station-id');
+      if (m) localStorage.setItem('bb-model', m);
+      else localStorage.removeItem('bb-model');
+    } catch {
+      /* ignore */
+    }
+  };
+  const stations = useStationStore((s) => s.stations);
+  // 站子被删/模型被下架时，回退到该站第一个可用模型，避免发消息才报错
+  useEffect(() => {
+    if (!stations.length) return;
+    const st = stationId ? stations.find((s) => s.id === stationId) : null;
+    if (stationId && !st) {
+      const first = stations.find((s) => s.enabled);
+      chooseModel(first?.id ?? null, first?.models[0] ?? null);
+      return;
+    }
+    if (st && model && !st.models.includes(model)) {
+      chooseModel(st.id, st.models[0] ?? null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stations, stationId, model]);
   const [vision, setVision] = useState<{ model: string | null } | null>(null);
   const [toolStatus, setToolStatus] = useState<string | null>(null);
   const [pendingImages, setPendingImages] = useState<ChatImage[]>([]);
@@ -1975,7 +2016,7 @@ export function ChatPage() {
               className="display min-w-0 max-w-[40vw] truncate text-[16px] font-semibold tracking-tight text-foreground md:max-w-[420px]"
             >
               {/* 称呼：抽屉里改过就用自定义的，没改过还是沿用会话标题 */}
-              {displayName || conversation?.title || '小蓝莓'}
+              {displayName || conversation?.title || '木星'}
             </span>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 text-chat-meta" aria-hidden />
           </button>
@@ -2009,7 +2050,7 @@ export function ChatPage() {
       <MoodPopover
         open={moodOpen}
         onClose={() => setMoodOpen(false)}
-        partnerName={displayName || conversation?.title || '小蓝莓'}
+        partnerName={displayName || conversation?.title || '木星'}
         partnerAvatar={partnerAvatar}
       />
 
@@ -2615,8 +2656,7 @@ export function ChatPage() {
                 stationId={stationId}
                 model={model}
                 onChange={(sid, m) => {
-                  setStationId(sid);
-                  setModel(m);
+                  chooseModel(sid, m);
                 }}
                 onBeforeOpen={() => {
                   setAttachOpen(false);
@@ -2931,7 +2971,7 @@ export function ChatPage() {
         <CallDetailSheet
           call={callDetail.call}
           ts={callDetail.ts}
-          name={displayName || conversation?.title || '小蓝莓'}
+          name={displayName || conversation?.title || '木星'}
           avatar={partnerAvatar}
           onClose={() => setCallDetail(null)}
           onCallAgain={() => {
@@ -2946,13 +2986,13 @@ export function ChatPage() {
         (paiVoice?.up && sessionKind === 'voice' ? (
           <PaiVoiceOverlay
             wsUrl={paiVoice.wsUrl}
-            name={displayName || '小蓝莓'}
+            name={displayName || '木星'}
             onEnd={(seconds) => endCall({ state: 'answered', seconds })}
           />
         ) : (
           <CallOverlay
             kind={sessionKind}
-            name={displayName || '小蓝莓'}
+            name={displayName || '木星'}
             avatar={partnerAvatar}
             subtitle={lastAssistantLine}
             startConnected

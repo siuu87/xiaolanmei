@@ -385,7 +385,7 @@ export function PromptsPanel({ namePrefixes, showPreview = true, heading = '角�
                 value={form.variables}
                 onChange={(e) => set('variables', e.target.value)}
                 rows={2}
-                placeholder='如 {"name":"小蓝莓"}'
+                placeholder='如 {"name":"木星"}'
                 className={cn(inputCls, 'resize-none font-mono text-xs')}
               />
             </div>

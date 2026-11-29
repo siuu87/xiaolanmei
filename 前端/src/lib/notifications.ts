@@ -97,7 +97,7 @@ export async function enableNotifications(): Promise<{ ok: boolean; message: str
         ? await Notification.requestPermission()
         : Notification.permission;
     if (permission !== 'granted') {
-      return { ok: false, message: '没拿到通知权限，去浏览器设置里允许「小蓝莓」通知再来开。' };
+      return { ok: false, message: '没拿到通知权限，去浏览器设置里允许「木星」通知再来开。' };
     }
 
     const reg = (await registerSw()) ?? (await navigator.serviceWorker.ready);

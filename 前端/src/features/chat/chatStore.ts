@@ -237,7 +237,7 @@ interface ChatState {
   removeOne: (msgId: string) => Promise<void>;
 }
 
-const DEFAULT_TITLE = '小蓝莓';
+const DEFAULT_TITLE = '木星';
 
 /**
  * 单窗口聊天 store（阶段 3 精简）：取消多会话，只保留一个会话，

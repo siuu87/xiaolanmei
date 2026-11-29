@@ -107,7 +107,7 @@ export function MemoSection() {
           </button>
           <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
             <Sparkles className="h-3 w-3" />
-            小蓝莓在对话里也会自己记
+            木星在对话里也会自己记
           </span>
         </div>
         {err && (

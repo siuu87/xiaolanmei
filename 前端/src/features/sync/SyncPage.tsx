@@ -40,7 +40,7 @@ export function SyncPanel() {
   const syncNow = async () => {
     const remote = remoteUrl.trim();
     if (!remote) {
-      setResult('请先填写远端地址（VPS 上的小蓝莓后端地址）');
+      setResult('请先填写远端地址（VPS 上的木星后端地址）');
       return;
     }
     setBusy(true);
@@ -115,7 +115,7 @@ export function SyncPanel() {
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
           <p>· 同步采用「游标增量 + updated_at 最后写入胜出（LWW）+ 墓碑删除」。</p>
-          <p>· 远端是另一台跑着「小蓝莓」后端的小蓝莓实例（阶段 13 部署到 VPS 后填它的地址）。</p>
+          <p>· 远端是另一台跑着「木星」后端的木星实例（阶段 13 部署到 VPS 后填它的地址）。</p>
           <p>· 敏感数据（API Key、MCP 密钥）只留本端，不会进入同步范围。</p>
         </CardContent>
       </Card>

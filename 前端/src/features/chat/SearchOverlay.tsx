@@ -579,7 +579,7 @@ export function SearchOverlay({
                 >
                   <div className="flex items-baseline gap-2 text-[12px] text-chat-meta">
                     <span className="truncate font-medium text-chat-ai-fg/90">
-                      {r.role === 'assistant' ? '小蓝莓' : '我'}
+                      {r.role === 'assistant' ? '木星' : '我'}
                     </span>
                     <span className="ml-auto shrink-0 tabular-nums">{fmtTime(r.createdAt)}</span>
                   </div>

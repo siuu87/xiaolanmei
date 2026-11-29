@@ -67,7 +67,7 @@ export function MemoCard({ memo, onEdit, onDelete, onTogglePin, onToggleNotify, 
         <span className={cn('shrink-0 rounded px-1.5 py-0.5 text-[10px]', meta.cls)}>{meta.label}</span>
         <span
           className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-          title={memo.authorType === 'agent' ? '小蓝莓自动记录' : '手动记录'}
+          title={memo.authorType === 'agent' ? '木星自动记录' : '手动记录'}
         >
           {memo.authorType === 'agent' ? (
             <>

@@ -55,7 +55,7 @@ export function CallsPage() {
   const partnerAvatar = useProfileStore((s) => s.partnerAvatar);
   const calls = useCalls();
 
-  const name = (partnerRemark || partnerName || '小蓝莓').trim();
+  const name = (partnerRemark || partnerName || '木星').trim();
 
   return (
     <PageShell title="通话记录" eyebrow="CALLS" testId="calls-page">
@@ -118,7 +118,7 @@ export function CallDetailPage() {
   const calls = useCalls();
 
   const call = (calls ?? []).find((c) => c.id === id) ?? null;
-  const name = (partnerRemark || partnerName || '小蓝莓').trim();
+  const name = (partnerRemark || partnerName || '木星').trim();
 
   const secs = call?.seconds ?? 0;
   const metaLine = call

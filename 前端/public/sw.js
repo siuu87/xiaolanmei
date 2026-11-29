@@ -57,7 +57,7 @@ self.addEventListener('push', (event) => {
   } catch {
     data = { body: event.data ? event.data.text() : '' };
   }
-  const title = data.title || '小蓝莓';
+  const title = data.title || '木星';
   const options = {
     body: data.body || '给你发了新消息',
     icon: '/icon-192.png',

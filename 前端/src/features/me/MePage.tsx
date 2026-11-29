@@ -15,6 +15,7 @@ import {
   useAvatarUploader,
 } from '@/features/shell/ProfileInlineEdit';
 import { UserProfileEditor } from '@/features/profile/UserProfileEditor';
+import { fetchAppVersion, type AppVersionInfo } from '@/lib/appVersion';
 
 /**
  * 我的资料页（/me，对齐 2026-11-04 设计稿 130:62）。
@@ -41,6 +42,11 @@ export function MePage() {
   const [calls, setCalls] = useState<number | null>(null);
   const [memories, setMemories] = useState<MemoryDTO[] | null>(null);
   const [letters, setLetters] = useState<number | null>(null);
+  const [version, setVersion] = useState<AppVersionInfo | null>(null);
+
+  useEffect(() => {
+    void fetchAppVersion().then(setVersion).catch(() => {});
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -139,6 +145,42 @@ export function MePage() {
             defaultOpen={false}
           >
             <UserProfileEditor compact />
+          </ExpandCard>
+
+          <ExpandCard
+            title="版本更新"
+            hint={version ? `当前 v${version.version}` : '查看最近更新内容'}
+            defaultOpen={false}
+          >
+            {version ? (
+              <div className="space-y-3">
+                <div>
+                  <p className="text-[12px] font-medium text-foreground">v{version.version}</p>
+                  <p className="mt-0.5 text-[10.5px] text-muted-foreground">
+                    {new Date(version.builtAt).toLocaleString()}
+                  </p>
+                  <ul className="mt-1.5 space-y-1">
+                    {version.notes.map((n, i) => (
+                      <li key={i} className="text-[11.5px] leading-5 text-foreground/75">
+                        · {n}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                {version.history.slice(1, 4).map((h) => (
+                  <div key={h.version} className="border-t border-border/50 pt-2">
+                    <p className="text-[11px] text-muted-foreground">
+                      v{h.version} {h.date ?? ''}
+                    </p>
+                    <p className="mt-0.5 line-clamp-2 text-[11px] leading-5 text-foreground/55">
+                      {h.highlights.join(' · ')}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11.5px] text-muted-foreground">版本信息读取中…</p>
+            )}
           </ExpandCard>
         </div>
       </ProfileCoverSheet>

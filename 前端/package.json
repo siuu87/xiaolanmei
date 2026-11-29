@@ -1,9 +1,9 @@
 {
   "name": "blueberry-frontend",
-  "version": "0.13.2",
+  "version": "0.14.0",
   "private": true,
   "type": "module",
-  "description": "小蓝莓 AI 陪伴应用 - 前端（React + TypeScript + Vite + Tailwind）",
+  "description": "木星 AI 陪伴应用 - 前端（React + TypeScript + Vite + Tailwind）",
   "scripts": {
     "dev": "node scripts/gen-version.mjs && vite",
     "build": "node scripts/gen-version.mjs && tsc --noEmit && vite build",

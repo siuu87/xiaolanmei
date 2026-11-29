@@ -360,7 +360,7 @@ export function downloadBackup(): string {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, '0');
   a.href = url;
-  a.download = `小蓝莓备份-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+  a.download = `木星备份-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();

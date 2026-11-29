@@ -46,13 +46,13 @@ export function Sidebar() {
       {/* 品牌区 */}
       <div className="flex items-center gap-3 px-2 pb-7 pt-1">
         <span className="brand-seal h-10 w-10 text-[19px] shadow-glow" aria-hidden>
-          {skin === 'jupiter' ? '🪐' : '🫐'}
+          🪐
         </span>
         <div className="min-w-0">
           <p className="display truncate text-[17px] font-semibold leading-tight text-foreground">
-            {skin === 'jupiter' ? 'room' : '小蓝莓'}
+            木星
           </p>
-          <p className="eyebrow mt-0.5 leading-none">Nocturne Journal</p>
+          <p className="eyebrow mt-0.5 leading-none">Callisto</p>
         </div>
       </div>
 

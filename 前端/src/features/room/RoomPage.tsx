@@ -109,7 +109,7 @@ export function RoomPage() {
             className="absolute"
             style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
           >
-            <img src={IMG_SRC} alt="小蓝莓的房间" className="h-full w-full select-none object-cover" draggable={false} />
+            <img src={IMG_SRC} alt="木星的房间" className="h-full w-full select-none object-cover" draggable={false} />
 
             {/* 热点：按图片百分比定位，跟着图片实际显示矩形走 */}
             {HOTSPOTS.map((h) => (

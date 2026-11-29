@@ -10,6 +10,7 @@ import { WindNoteWidget } from './WindNoteWidget';
 import { useNotesStore } from '@/features/notes/notesStore';
 import { loveDays, LOVE_START } from '@/features/shell/loveDays';
 import { MemorialRings } from './MemorialRings';
+import { useAppVersion } from '@/lib/useAppVersion';
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 
@@ -21,9 +22,6 @@ function firstLetterLine(content: string): string | null {
     .find((s) => s && !/^\d{4}[.\-/]\d{1,2}[.\-/]\d{1,2}$/.test(s));
   return line ?? null;
 }
-
-/** 与 package.json 对齐；仅用于页脚展示 */
-const APP_VERSION = '0.1.0';
 
 /**
  * 首页 · 完全对齐设计稿（首页稿 2:1 连续长页）：
@@ -37,6 +35,7 @@ const APP_VERSION = '0.1.0';
 export function HomePage() {
   const avatar = useProfileStore((s) => s.avatar);
   const partnerAvatar = useProfileStore((s) => s.partnerAvatar);
+  const appVersion = useAppVersion();
   const navigate = useNavigate();
   const notes = useNotesStore((s) => s.notes);
   const now = new Date();
@@ -138,7 +137,7 @@ export function HomePage() {
           <ModuleCards />
 
           <footer className="flex items-center justify-between border-t border-border/70 pt-4 text-[11px] text-muted-foreground">
-            <span className="tracking-wide">小蓝莓 · v{APP_VERSION}</span>
+            <span className="tracking-wide">木星 · Callisto · v{appVersion?.version ?? '—'}</span>
             <Link to="/settings" className="transition hover:text-foreground">
               设置
             </Link>

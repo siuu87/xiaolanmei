@@ -161,7 +161,7 @@ export function MemoryPanel() {
           <div className="flex items-center justify-between">
             <div>
               <CardTitle>长期记忆</CardTitle>
-              <CardDescription>小蓝莓会在聊天中引用这些内容</CardDescription>
+              <CardDescription>木星会在聊天中引用这些内容</CardDescription>
             </div>
             <Button size="sm" onClick={startCreate}>
               <Plus className="h-4 w-4" /> 记一条

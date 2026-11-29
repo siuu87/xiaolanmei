@@ -49,7 +49,7 @@ export function GameRival({
   const partnerAvatar = useProfileStore((s) => s.partnerAvatar);
   const partnerRemark = useProfileStore((s) => s.partnerRemark);
   const partnerName = useProfileStore((s) => s.partnerName);
-  const displayName = partnerRemark || partnerName || '小蓝莓';
+  const displayName = partnerRemark || partnerName || '木星';
   const voice = useGameVoice();
 
   const [bubble, setBubble] = useState<Bubble | null>(null);

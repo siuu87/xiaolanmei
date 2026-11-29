@@ -10,6 +10,34 @@ import type {
 } from './types.js';
 import { mapHttpError } from '../utils/errors.js';
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * 上游偶发 fetch failed / 502 / 503（Cloudflare 抽风）时重试 3 次。
+ * 只在拿到响应头之前重试；401/400 这种明确错误不重试。
+ */
+async function fetchWithRetry(
+  url: string,
+  init: Parameters<typeof fetch>[1],
+  signal?: AbortSignal,
+): Promise<Response> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(url, { ...init, signal });
+      if (res.status !== 429 && res.status < 500) return res;
+      if (attempt === 2) return res;
+      await res.text().catch(() => '');
+    } catch (err) {
+      lastErr = err;
+      if (signal?.aborted || (err as Error).name === 'AbortError') throw err;
+      if (attempt === 2) throw err;
+    }
+    await sleep(400 * (attempt + 1));
+  }
+  throw lastErr;
+}
+
 export interface OpenAIConfig {
   baseUrl: string;
   apiKey?: string;
@@ -57,20 +85,23 @@ export function openaiCompatibleAdapter(config: OpenAIConfig): ChatAdapter {
 
       let res: Response;
       try {
-        res = await fetch(endpoint, {
-          method: 'POST',
-          headers: headers(),
-          body: JSON.stringify({
-            model: req.model,
-            messages: req.messages.map(toApiMessage),
-            stream: true,
-            stream_options: { include_usage: true },
-            ...(req.tools && req.tools.length > 0 ? { tools: req.tools } : {}),
-            ...(req.temperature != null ? { temperature: req.temperature } : {}),
-            ...(req.maxTokens != null ? { max_tokens: req.maxTokens } : {}),
-          }),
-          signal: opts?.signal,
-        });
+        res = await fetchWithRetry(
+          endpoint,
+          {
+            method: 'POST',
+            headers: headers(),
+            body: JSON.stringify({
+              model: req.model,
+              messages: req.messages.map(toApiMessage),
+              stream: true,
+              stream_options: { include_usage: true },
+              ...(req.tools && req.tools.length > 0 ? { tools: req.tools } : {}),
+              ...(req.temperature != null ? { temperature: req.temperature } : {}),
+              ...(req.maxTokens != null ? { max_tokens: req.maxTokens } : {}),
+            }),
+          },
+          opts?.signal,
+        );
       } catch (err) {
         if (opts?.signal?.aborted || (err as Error).name === 'AbortError') return;
         yield {
@@ -194,18 +225,21 @@ export function openaiCompatibleAdapter(config: OpenAIConfig): ChatAdapter {
     async complete(req: ChatRequest, opts?: StreamOptions): Promise<CompletionResult> {
       let res: Response;
       try {
-        res = await fetch(endpoint, {
-          method: 'POST',
-          headers: headers(),
-          body: JSON.stringify({
-            model: req.model,
-            messages: req.messages.map(toApiMessage),
-            ...(req.tools && req.tools.length > 0 ? { tools: req.tools } : {}),
-            ...(req.temperature != null ? { temperature: req.temperature } : {}),
-            ...(req.maxTokens != null ? { max_tokens: req.maxTokens } : {}),
-          }),
-          signal: opts?.signal,
-        });
+        res = await fetchWithRetry(
+          endpoint,
+          {
+            method: 'POST',
+            headers: headers(),
+            body: JSON.stringify({
+              model: req.model,
+              messages: req.messages.map(toApiMessage),
+              ...(req.tools && req.tools.length > 0 ? { tools: req.tools } : {}),
+              ...(req.temperature != null ? { temperature: req.temperature } : {}),
+              ...(req.maxTokens != null ? { max_tokens: req.maxTokens } : {}),
+            }),
+          },
+          opts?.signal,
+        );
       } catch (err) {
         throw new Error(`无法连接模型服务：${(err as Error).message}`);
       }

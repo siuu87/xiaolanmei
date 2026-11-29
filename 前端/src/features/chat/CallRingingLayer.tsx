@@ -32,7 +32,7 @@ export function CallRingingLayer() {
   const partnerAvatar = useProfileStore((s) => s.partnerAvatar);
   const partnerRemark = useProfileStore((s) => s.partnerRemark);
   const partnerName = useProfileStore((s) => s.partnerName);
-  const name = (partnerRemark || partnerName || '小蓝莓').trim();
+  const name = (partnerRemark || partnerName || '木星').trim();
   const [secsLeft, setSecsLeft] = useState(Math.ceil(INCOMING_TIMEOUT_MS / 1000));
 
   const goChat = () => {

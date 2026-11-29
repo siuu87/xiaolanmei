@@ -712,7 +712,7 @@ export function SettingsPage() {
           icon={<Brain className="h-4 w-4" />}
           iconBg="bg-sky-400"
           title="记忆与技能"
-          subtitle="小蓝莓的长期记忆 + 聊天时可触发的技能"
+          subtitle="木星的长期记忆 + 聊天时可触发的技能"
           showChevron
           onClick={() => toggle('memory-skills')}
         />
