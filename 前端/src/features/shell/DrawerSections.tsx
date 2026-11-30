@@ -50,55 +50,79 @@ import { TOOLBOX_SECTIONS } from '@/features/chat/toolboxSections';
  * 改完主界面顶栏的称呼与挂件头像立刻跟着变。
  */
 export function ProfileHeader() {
-  const { avatar, partnerAvatar } = useProfileStore();
+  const { avatar, partnerAvatar, name, partnerName } = useProfileStore();
   const navigate = useNavigate();
   const days = useMemo(() => loveDays(), []);
+  const version = useAppVersion();
+  const partner = partnerName || '白起';
 
   return (
     <div className="shrink-0 px-4 pb-4 pt-3" data-testid="anniversary-block">
-      <div className="flex w-full items-start gap-3">
-        {/* 左：两人头像贴在一起（第二个往左叠一点 + 页面底色描边分出前后），中间不放爱心 */}
-        <div className="flex shrink-0" data-testid="anniversary-avatars">
-          <button
-            type="button"
-            onClick={() => navigate('/partner')}
-            aria-label="他的资料"
-            title="他的资料"
-            data-testid="avatar-partner"
-            className="group relative rounded-full transition focus-visible:outline-none"
-          >
-            <span className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-white ring-2 ring-[hsl(var(--page-bg))] transition group-hover:ring-primary/40">
-              <AvatarContent value={partnerAvatar} className="h-full w-full bg-white" />
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/me')}
-            aria-label="我的资料"
-            title="我的资料"
-            data-testid="avatar-me"
-            className="group relative -ml-2.5 rounded-full transition focus-visible:outline-none"
-          >
-            <span className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-white ring-2 ring-[hsl(var(--page-bg))] transition group-hover:ring-primary/40">
-              <AvatarContent value={avatar} className="h-full w-full bg-white" />
-            </span>
-          </button>
+      {/* 绝区零/无期迷途式名片：深色卡面 + 身份编号 + 挂饰 */}
+      <div className="relative rounded-[22px] border border-cyan-200/15 bg-[linear-gradient(135deg,#071a22_0%,#0b2a34_55%,#071821_100%)] p-4 text-[#e7f3f5] shadow-[0_18px_50px_-30px_rgba(0,220,255,0.55)]">
+        {/* 顶部挂饰：细链 + 三枚小吊牌 */}
+        <div className="pointer-events-none absolute -right-1 -top-2 flex items-start gap-1.5">
+          <span className="mt-0 h-9 w-px bg-cyan-200/25" />
+          <span className="mt-8 flex h-6 w-6 rotate-[-8deg] items-center justify-center rounded-full border border-cyan-200/25 bg-[#0d3540] text-[9px] text-cyan-100/70 shadow">
+            ✦
+          </span>
+          <span className="mt-10 h-px w-4 bg-cyan-200/20" />
+          <span className="mt-10 flex h-7 w-7 rotate-[10deg] items-center justify-center rounded-lg border border-cyan-200/20 bg-[#0a2a34] text-[10px] text-cyan-100/60 shadow">
+            ☾
+          </span>
         </div>
 
-        {/* 中：「已经 N 天了」—— 顶部在头像一半（24px）的高度上，往下垂 */}
-        <div className="min-w-0 flex-1 text-center">
-          <div className="mt-6 flex items-baseline justify-center gap-1">
-            <span className="text-[13px] text-muted-foreground">已经</span>
-            <span
-              data-testid="love-days"
-              className="display text-[30px] font-semibold leading-none tracking-tight text-foreground"
+        <div className="flex items-center justify-between">
+          <span className="text-[8px] tracking-[0.32em] text-cyan-200/40">CALLISTO / ID CARD</span>
+          <span className="font-serif text-[8px] tracking-[0.2em] text-cyan-100/30">NO.1013</span>
+        </div>
+
+        <div className="mt-3 flex items-center gap-3">
+          <div className="flex shrink-0" data-testid="anniversary-avatars">
+            <button
+              type="button"
+              onClick={() => navigate('/partner')}
+              aria-label="他的资料"
+              title="他的资料"
+              data-testid="avatar-partner"
+              className="group relative rounded-full transition focus-visible:outline-none"
             >
-              {days}
-            </span>
-            <span className="text-[13px] text-muted-foreground">天了</span>
+              <span className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-white ring-2 ring-[#0b2a34] transition group-hover:ring-cyan-300/40">
+                <AvatarContent value={partnerAvatar} className="h-full w-full bg-white" />
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/me')}
+              aria-label="我的资料"
+              title="我的资料"
+              data-testid="avatar-me"
+              className="group relative -ml-2.5 rounded-full transition focus-visible:outline-none"
+            >
+              <span className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-white ring-2 ring-[#0b2a34] transition group-hover:ring-cyan-300/40">
+                <AvatarContent value={avatar} className="h-full w-full bg-white" />
+              </span>
+            </button>
           </div>
-          <span className="mt-1 block font-serif text-[10px] tracking-wide text-muted-foreground/80">
-            {LOVE_START.y}.{LOVE_START.m}.{LOVE_START.d} 起
+
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-serif text-[16px] tracking-[0.08em] text-cyan-50">
+              {name || '我'} <span className="text-cyan-100/35">×</span> {partner}
+            </p>
+            <p className="mt-0.5 text-[10px] tracking-[0.08em] text-cyan-100/40">
+              已相伴 <span data-testid="love-days">{days}</span> 天 · {LOVE_START.y}.{LOVE_START.m}.{LOVE_START.d} 起
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-end justify-between border-t border-cyan-200/10 pt-2.5">
+          <div className="flex h-5 items-end gap-[2px]" aria-hidden>
+            {[3, 5, 2, 6, 4, 2, 5, 3, 6, 2, 4, 5, 2, 6, 3].map((h, i) => (
+              <span key={i} className="w-[2px] rounded-sm bg-cyan-100/25" style={{ height: `${h * 2}px` }} />
+            ))}
+          </div>
+          <span className="text-[8px] tracking-[0.16em] text-cyan-100/25">
+            {version ? `v${version.version}` : 'LOCAL ARCHIVE'}
           </span>
         </div>
       </div>

@@ -6,9 +6,9 @@ import { useBubbleTheme, type BubbleTheme } from '@/features/chat/bubbleTheme';
 import { useImmersiveStore } from '@/stores/immersiveStore';
 import { useShellStore } from '@/stores/shellStore';
 import { cn } from '@/lib/utils';
-import { Sidebar } from './Sidebar';
 import { ChatPage } from '@/features/chat/ChatPage';
 import { Drawer } from '@/features/shell/Drawer';
+import { BottomNav } from '@/features/shell/BottomNav';
 import { LetterSheetModal } from '@/features/notes/LetterSheetModal';
 import { useNotesStore } from '@/features/notes/notesStore';
 import { useEdgeSwipe } from '@/features/shell/useEdgeSwipe';
@@ -168,18 +168,7 @@ export function AppLayout() {
       // 去挡它——屏幕最左缘那一划交给系统原路返回，抽屉改从最左缘往里一点起手（见 useEdgeSwipe）
       style={{ height: 'var(--app-h, 100dvh)' }}
     >
-      {/* 桌面侧边栏（沉浸式时收起）。不做「实体」：无边框，底色直接用聊天页的
-          --chat-bg——在聊天页上与页面背景完全同色，导航就像悬浮在页面本身上
-          （2026-10-29：之前用 bg-transparent 透出的是 --background，和聊天页差 4%，
-          看起来仍是一条实体柱）。 */}
-      {!immersive && (
-        <aside className="relative hidden w-64 shrink-0 bg-chat-bg md:block">
-          <div className="relative h-full">
-            <Sidebar />
-          </div>
-        </aside>
-      )}
-
+      {/* 桌面常驻侧栏已移除；主抽屉仍可从左侧滑出，底部是导航栏 */}
       {/* 主区：底座 + 覆盖层 */}
       <div className="relative min-w-0 flex-1">
         {/* 第一层：主聊天流（只在 /chat 可见；其他路由隐藏但保持挂载，返回时不丢滚动/草稿） */}
@@ -193,6 +182,7 @@ export function AppLayout() {
         <main
           className={cn(
             'h-full overflow-y-auto',
+            !fullReplace && 'pb-[calc(58px+env(safe-area-inset-bottom,0px))]',
             !fullReplace && onChat && 'absolute inset-0',
             (onChat || !!letterId) && !fullReplace && 'pointer-events-none',
           )}
@@ -203,6 +193,9 @@ export function AppLayout() {
 
       {/* 移动端抽屉 */}
       {!immersive && <Drawer />}
+
+      {/* 底部导航：取代桌面常驻侧栏 */}
+      {!immersive && !fullReplace && <BottomNav />}
 
       {/* 睡前提醒（设置页「提醒与健康」里开启；22:00–02:59 每天最多一次） */}
 

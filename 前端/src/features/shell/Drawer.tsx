@@ -53,7 +53,7 @@ export function Drawer() {
     <>
       <AnimatePresence>
         {open && (
-          <div className="fixed inset-0 z-[1200] md:hidden" data-testid="main-drawer">
+          <div className="fixed inset-0 z-[1200]" data-testid="main-drawer">
             {/* 背板：纯色不透明，底下的页面不透出来。
                 2026-11-16 修「打开时闪一下」：原来背板 0.18s 就完全不透明，
                 而面板要 500ms 才滑到位 —— 于是面板还没盖上来，整屏先被纯色刷了一遍，
