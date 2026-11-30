@@ -1459,6 +1459,30 @@ export function ChatPage() {
       /* 读不到就照常聊 */
     }
     let didSaveCourses = false;
+    /**
+     * 流式增量按帧合并：模型可能每几十毫秒吐一次，逐条 setState 会把整页消息树
+     * 重渲染几十次；这里先攒进 buffer，一帧最多刷一次。
+     */
+    let deltaBuf = '';
+    let reasonBuf = '';
+    let raf = 0;
+    const flushStream = () => {
+      raf = 0;
+      if (deltaBuf) {
+        const d = deltaBuf;
+        deltaBuf = '';
+        updateMessage(assistantId, (prev) => ({ content: prev.content + d }));
+      }
+      if (reasonBuf) {
+        const r = reasonBuf;
+        reasonBuf = '';
+        updateMessage(assistantId, (prev) => ({ reasoning: (prev.reasoning ?? '') + r }));
+      }
+    };
+    const scheduleFlush = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(flushStream);
+    };
     await streamChat(payload, {
       signal: controller.signal,
       conversationId: convId,
@@ -1478,10 +1502,12 @@ export function ChatPage() {
       // 本轮附件：后端注入系统上下文，带页码/工作表引用
       documents: documents?.length ? documents : undefined,
       onDelta: (delta) => {
-        updateMessage(assistantId, (prev) => ({ content: prev.content + delta }));
+        deltaBuf += delta;
+        scheduleFlush();
       },
       onReasoning: (delta) => {
-        updateMessage(assistantId, (prev) => ({ reasoning: (prev.reasoning ?? '') + delta }));
+        reasonBuf += delta;
+        scheduleFlush();
       },
       onToolCall: (name) => {
         if (name === 'save_courses') didSaveCourses = true;
@@ -1526,10 +1552,12 @@ export function ChatPage() {
         setConfirming({ confirmId, toolName, summary });
       },
       onDone: () => {
+        flushStream();
         setToolStatus(null);
         void finalizeMessage(assistantId, { status: 'done' });
       },
       onError: (msg) => {
+        flushStream();
         setToolStatus(null);
         const cur = useChatStore.getState().conversation?.messages.find((m) => m.id === assistantId);
         const content = (cur?.content ? cur.content + '\n\n' : '') + `⚠️ ${msg}`;
@@ -1539,6 +1567,9 @@ export function ChatPage() {
 
     // 图片识别已写入课程 → 同步课表
     if (didSaveCourses) void useTimetableStore.getState().reload();
+
+    if (raf) window.cancelAnimationFrame(raf);
+    flushStream();
 
     const cur = useChatStore.getState().conversation?.messages.find((m) => m.id === assistantId);
     if (cur?.status === 'streaming') {

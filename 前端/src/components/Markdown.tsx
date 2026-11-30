@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Copy } from 'lucide-react';
@@ -73,8 +73,8 @@ const inlineComponents: Components = {
   p: ({ children }) => <span className="whitespace-pre-wrap">{children}</span>,
 };
 
-/** 消息 Markdown 渲染（GFM + 代码高亮 + 复制） */
-export function Markdown({ children, inline = false }: { children: string; inline?: boolean }) {
+/** 消息 Markdown 渲染（GFM + 代码高亮 + 复制）。memo 避免父级滚动/状态变化时重复 parse。 */
+export const Markdown = memo(function Markdown({ children, inline = false }: { children: string; inline?: boolean }) {
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
@@ -84,4 +84,4 @@ export function Markdown({ children, inline = false }: { children: string; inlin
       {children}
     </ReactMarkdown>
   );
-}
+});

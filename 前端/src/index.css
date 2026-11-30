@@ -1365,3 +1365,9 @@
   0%, 100% { transform: rotate(-4deg); }
   50% { transform: rotate(5deg); }
 }
+
+/* 长聊天列表：屏幕外的消息跳过布局/绘制，滚动回来再补算 */
+[data-msg-row] {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
