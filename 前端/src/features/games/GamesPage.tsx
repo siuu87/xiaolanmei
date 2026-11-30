@@ -148,7 +148,7 @@ export function GamesPage() {
                     <span className="flex h-full w-full flex-col items-center justify-center gap-1">
                       <span className="text-[28px] leading-none">🫐</span>
                       <span className="text-[9px] tracking-[0.18em] text-[#C68C9E] dark:text-[#A87C8A]">
-                        BLUEBERRY
+                        CALLISTO
                       </span>
                     </span>
                   ) : (

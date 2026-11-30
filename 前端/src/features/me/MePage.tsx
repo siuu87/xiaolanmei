@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageShell } from '@/components/PageShell';
+import { Settings2 } from 'lucide-react';
 import { AvatarContent } from '@/components/AvatarContent';
 import { ProfileCoverSheet, ProfileStats } from '@/components/ProfileCoverSheet';
 import { useProfileStore } from '@/stores/profileStore';
@@ -82,6 +83,16 @@ export function MePage() {
       title="我的资料"
       eyebrow="ME"
       testId="me-page"
+      right={
+        <button
+          type="button"
+          onClick={() => navigate('/settings')}
+          aria-label="设置"
+          className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-2"
+        >
+          <Settings2 className="h-4 w-4" />
+        </button>
+      }
       bodyClassName="px-0 pb-6 pt-0"
     >
       <ProfileCoverSheet

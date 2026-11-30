@@ -115,6 +115,9 @@ export function HomePage() {
         <MemorialRings />
 
         <div className="relative mt-4 space-y-4">
+          {/* 模块区：拾光默认展开，放在最前，进首页就能看到入口 */}
+          <ModuleCards />
+
           {/* DAILY：日历卡（全宽，选中日详情在左栏切换） */}
           <section>
             <div className="mb-2 flex items-center gap-2">
@@ -132,9 +135,6 @@ export function HomePage() {
 
           {/* 小组件一排：深夜来信 + 礼物盒 + 宠物位 */}
           <WidgetRow />
-
-          {/* 模块区：together / 酒馆 / 生活小趣味，移动端与桌面端同一份入口 */}
-          <ModuleCards />
 
           <footer className="flex items-center justify-between border-t border-border/70 pt-4 text-[11px] text-muted-foreground">
             <span className="tracking-wide">木星 · Callisto · v{appVersion?.version ?? '—'}</span>

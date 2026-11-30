@@ -16,7 +16,6 @@ import {
   Check,
   X,
   Copy,
-  Menu,
   MessageSquare,
   MessagesSquare,
   Globe,
@@ -95,7 +94,6 @@ import { composeKeepsakeCode, KEEPSAKE_PRESETS, type KeepsakeRecipe } from '@/fe
 import { ClassicBoxArt, TINT } from '@/features/gifts/GiftBoxArt';
 import { Flower2, Orbit } from 'lucide-react';
 import { useTimetableStore } from '@/features/schedule/timetableStore';
-import { useShellStore } from '@/stores/shellStore';
 import { useProfileStore } from '@/stores/profileStore';
 import { useProjectStore } from '@/features/projects/projectStore';
 import { useStationStore } from '@/stores/stationStore';
@@ -991,7 +989,6 @@ export function ChatPage() {
   /** 长按菜单里「记进灵感库」的轻提示（1.8s 自己消失，不做全局 toast 系统） */
   const [flash, setFlash] = useState<string | null>(null);
   const flashTimer = useRef<number | null>(null);
-  const openDrawer = useShellStore((s) => s.openDrawer);
   const activeProjectId = useProjectStore((s) => s.activeCollectionId);
   const activeProjectName = useProjectStore((s) => s.activeCollectionName);
   const clearProject = useProjectStore((s) => s.clear);
@@ -1922,18 +1919,7 @@ export function ChatPage() {
         // 刘海 / 挖孔 / 全屏时把按钮往下压，别被状态栏盖住（普通标签页 --safe-t = 0，布局不变）
         style={{ paddingTop: 'var(--safe-t, 0px)' }}
       >
-        {/* 移动端：汉堡 → 主抽屉（桌面有左侧常驻栏，不给重复入口） */}
-        <button
-          type="button"
-          onClick={openDrawer}
-          aria-label="打开菜单"
-          title="菜单"
-          data-testid="chat-hamburger"
-          className="pointer-events-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition hover:bg-chat-line active:scale-95 md:hidden"
-        >
-          <Menu className="h-[18px] w-[18px]" />
-        </button>
-        {/* 汉堡旁：发言方式切换（一个按钮，不再分长按/点击）
+        {/* 发言方式切换（一个按钮，不再分长按/点击）
             单气泡 = Claude 式整段连贯；双气泡 = Operit 式一行一条多发 */}
         <button
           type="button"

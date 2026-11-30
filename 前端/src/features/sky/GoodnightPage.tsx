@@ -135,6 +135,8 @@ export function GoodnightPage() {
   const [levels, setLevels] = useState<Record<LayerKind, number>>({ rain: 0, fire: 0, wind: 0 });
   const [ambientVolume, setAmbientVolume] = useState(0.18);
   const [voiceVolume] = useState(0.9);
+  const [sleepTimerEnd, setSleepTimerEnd] = useState<number | null>(null);
+  const [sleepLeft, setSleepLeft] = useState(0);
 
   /* ── 往期录音（保留原上传音频功能） ──────────────────── */
   const [items, setItems] = useState<SleepAudioDTO[]>([]);
@@ -441,6 +443,25 @@ export function GoodnightPage() {
     if (playing && mode === 'live') stopLive();
     else startLive();
   }, [playing, mode, startLive, stopLive]);
+
+  // 睡眠定时：到点停掉直播/回放 + 环境声，避免整夜播
+  useEffect(() => {
+    if (!sleepTimerEnd) return;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((sleepTimerEnd - Date.now()) / 1000));
+      setSleepLeft(left);
+      if (left <= 0) {
+        setSleepTimerEnd(null);
+        stopLive();
+        audioRef.current?.pause();
+        setLevels({ rain: 0, fire: 0, wind: 0 });
+        setStatus('定时到了，晚安');
+      }
+    };
+    tick();
+    const t = window.setInterval(tick, 1000);
+    return () => window.clearInterval(t);
+  }, [sleepTimerEnd, stopLive]);
 
   /* ── 往期录音 / 回放 ────────────────────────────────── */
   const playingItem = useMemo(() => items.find((i) => i.id === replayId) ?? null, [items, replayId]);
@@ -793,6 +814,37 @@ export function GoodnightPage() {
         </div>
 
         {/* ── 往期录音 ── */}
+        {/* 睡眠定时：到点停直播/回放和环境声 */}
+        <div className="rounded-3xl border border-black/10 bg-black/[0.03] p-5 dark:border-white/10 dark:bg-white/[0.04]">
+          <div className="mb-3 flex items-center justify-between">
+            <span className="text-[13px] font-medium" style={{ color: GN_ACCENT }}>睡眠定时</span>
+            <span className="text-[12px] tabular-nums text-black/45 dark:text-white/45">
+              {sleepTimerEnd ? formatTime(sleepLeft) : '未开启'}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {[15, 30, 45, 60].map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => { setSleepTimerEnd(Date.now() + m * 60_000); setSleepLeft(m * 60); }}
+                className="rounded-full border border-black/10 px-3 py-1.5 text-[12px] text-black/65 transition active:scale-95 dark:border-white/15 dark:text-white/65"
+              >
+                {m} 分钟
+              </button>
+            ))}
+            {sleepTimerEnd && (
+              <button
+                type="button"
+                onClick={() => { setSleepTimerEnd(null); setSleepLeft(0); }}
+                className="rounded-full px-3 py-1.5 text-[12px] text-black/40 dark:text-white/40"
+              >
+                取消
+              </button>
+            )}
+          </div>
+        </div>
+
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <h2 className="text-[15px] font-semibold">往期录音</h2>

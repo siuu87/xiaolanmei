@@ -292,8 +292,8 @@ export function ModuleGroupCard({ title }: { title: string }) {
 }
 
 export function ModuleCards() {
-  // 手风琴：同时只展开一个分组，点已展开的收起
-  const [expanded, setExpanded] = useState<string | null>(null);
+  // 默认展开「拾光」，首页一进来就能看到入口模块
+  const [expanded, setExpanded] = useState<string | null>('拾光');
 
   return (
     <section className="px-4 pb-3">

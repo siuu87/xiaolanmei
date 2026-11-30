@@ -34,8 +34,10 @@ function iconOf(desc: string, night: boolean): LucideIcon {
   return CloudSun;
 }
 
-function advice(w: WeatherNow | null, night: boolean): string {
-  if (!w) return '外面怎么样都好，出门记得照顾好自己。';
+function advice(w: WeatherNow | null, night: boolean, failed = false): string {
+  if (!w) {
+    return failed ? '天气暂时读不到，先看看窗外；出门记得自己判断冷暖。' : '正在读取天气…';
+  }
   const t = w.temp;
   const wind = w.windKmph ?? 0;
   const d = w.desc.toLowerCase();
@@ -60,6 +62,8 @@ const NOTES = [
 
 export function WindNoteWidget() {
   const [weather, setWeather] = useState<WeatherNow | null>(null);
+  const [weatherFailed, setWeatherFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const partnerName = useProfileStore((s) => s.partnerRemark || s.partnerName || '白起');
@@ -68,12 +72,31 @@ export function WindNoteWidget() {
 
   useEffect(() => {
     let alive = true;
+    let cached: WeatherNow | null = null;
+    try {
+      const raw = localStorage.getItem('bb-weather-cache');
+      if (raw) cached = JSON.parse(raw) as WeatherNow;
+    } catch {
+      cached = null;
+    }
+    if (cached) setWeather(cached);
+
     const load = () => {
       void getWeather()
         .then((w) => {
-          if (alive) setWeather(w);
+          if (!alive) return;
+          setWeather(w);
+          setWeatherFailed(false);
+          try {
+            localStorage.setItem('bb-weather-cache', JSON.stringify(w));
+          } catch {
+            /* ignore */
+          }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (!alive) return;
+          if (!cached) setWeatherFailed(true);
+        });
     };
     load();
     const t = setInterval(load, 10 * 60_000);
@@ -83,7 +106,7 @@ export function WindNoteWidget() {
       clearInterval(t);
       clearInterval(clock);
     };
-  }, []);
+  }, [retry]);
 
   const night = now.getHours() >= 19 || now.getHours() < 6;
   const WeatherIcon = iconOf(weather?.desc ?? '', night);
@@ -97,7 +120,7 @@ export function WindNoteWidget() {
   return (
     <div
       data-testid="wind-note-widget"
-      className="relative h-[150px] w-full select-none [perspective:1200px]"
+      className="relative h-[150px] w-full select-none overflow-visible [perspective:1200px]"
       onClick={() => setFlipped((v) => !v)}
       role="button"
       tabIndex={0}
@@ -139,7 +162,22 @@ export function WindNoteWidget() {
                 <span className="mb-0.5 text-[12px] text-cyan-100/55">°C</span>
               </div>
               <div className="flex items-center gap-2 text-[10px] text-cyan-100/55">
-                <span className="truncate">{weather?.desc ?? '读取中'}</span>
+                <span className="truncate">
+                  {weather?.desc ?? (weatherFailed ? '暂不可用' : '读取中…')}
+                </span>
+                {weatherFailed && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setWeatherFailed(false);
+                      setRetry((v) => v + 1);
+                    }}
+                    className="shrink-0 text-cyan-200/70 underline-offset-2 hover:underline"
+                  >
+                    重试
+                  </button>
+                )}
                 {weather?.windKmph != null && (
                   <span className="flex shrink-0 items-center gap-0.5">
                     <Wind className="h-3 w-3" />
@@ -156,7 +194,7 @@ export function WindNoteWidget() {
                 {note}
               </p>
               <p className="text-[11px] leading-5 text-cyan-100/55">
-                {advice(weather, night)}
+                {advice(weather, night, weatherFailed)}
               </p>
             </div>
           </div>

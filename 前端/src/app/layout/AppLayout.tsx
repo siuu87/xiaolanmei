@@ -4,14 +4,11 @@ import { AnimatePresence } from 'framer-motion';
 import { useAppStore, ACCENT_HSL, type Accent, type NumFont, type Theme } from '@/stores/appStore';
 import { useBubbleTheme, type BubbleTheme } from '@/features/chat/bubbleTheme';
 import { useImmersiveStore } from '@/stores/immersiveStore';
-import { useShellStore } from '@/stores/shellStore';
 import { cn } from '@/lib/utils';
 import { ChatPage } from '@/features/chat/ChatPage';
-import { Drawer } from '@/features/shell/Drawer';
 import { BottomNav } from '@/features/shell/BottomNav';
 import { LetterSheetModal } from '@/features/notes/LetterSheetModal';
 import { useNotesStore } from '@/features/notes/notesStore';
-import { useEdgeSwipe } from '@/features/shell/useEdgeSwipe';
 import { CallRingingLayer } from '@/features/chat/CallRingingLayer';
 import { triggerIncomingCall } from '@/features/chat/callSession';
 import { useAppHeight } from '@/lib/useAppHeight';
@@ -37,9 +34,6 @@ export function AppLayout() {
   const immersive = useImmersiveStore((s) => s.immersive);
   const numFont = useAppStore((s) => s.numFont);
   const accent = useAppStore((s) => s.accent);
-  const openDrawer = useShellStore((s) => s.openDrawer);
-  const closeDrawer = useShellStore((s) => s.closeDrawer);
-  const closeAppearance = useShellStore((s) => s.closeAppearance);
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -72,9 +66,6 @@ export function AppLayout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname]);
 
-  useEdgeSwipe(openDrawer, !immersive && !fullReplace);
-
-  // 软键盘弹起时把根容器压到「可见视口」高度，否则输入框会被顶到键盘底下
   useAppHeight();
 
   // ?incoming=1：立刻弹一通来电（预览 / 验收用）。用完把参数抹掉，刷新不会重复弹。
@@ -138,16 +129,6 @@ export function AppLayout() {
       .catch(() => { /* 老后端没这个接口，静默跳过 */ });
   }, []);
 
-  // 进入任何覆盖层路由（非 /chat）时收起抽屉与外观浮层，让覆盖层浮在抽屉之上。
-  // 否则从抽屉里点头像进资料页时，抽屉（z-1200）会盖住页面，得先手动关抽屉才看得到；
-  // 退出覆盖层（回到 /chat）后抽屉维持关闭，符合「退出直接回聊天底座」。
-  useEffect(() => {
-    if (location.pathname !== '/chat') {
-      closeDrawer();
-      closeAppearance();
-    }
-  }, [location.pathname, closeDrawer, closeAppearance]);
-
   /**
    * 伴侣备注（就是聊天顶栏显示的名字）以**后端**为准：
    * AI 通过 `set_partner_remark` 工具改的是 settings，localStorage 它碰不到，
@@ -193,10 +174,7 @@ export function AppLayout() {
         </main>
       </div>
 
-      {/* 移动端抽屉 */}
-      {!immersive && <Drawer />}
-
-      {/* 底部导航：取代桌面常驻侧栏 */}
+      {/* 底部导航：固定五个主入口 */}
       {!immersive && !fullReplace && <BottomNav />}
 
       {/* 睡前提醒（设置页「提醒与健康」里开启；22:00–02:59 每天最多一次） */}
