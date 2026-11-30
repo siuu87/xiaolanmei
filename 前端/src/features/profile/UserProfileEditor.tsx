@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Check, History, RotateCcw, Save, ShieldAlert, Trash2 } from 'lucide-react';
+import { Check, History, RotateCcw, Save, ShieldAlert, Trash2, WandSparkles } from 'lucide-react';
 import {
   clearUserProfile,
   getUserProfile,
+  refreshUserProfile,
   rollbackUserProfile,
   saveUserProfile,
   type RevisionDTO,
@@ -16,6 +17,7 @@ export function UserProfileEditor({ compact = false }: { compact?: boolean }) {
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [autoBusy, setAutoBusy] = useState(false);
 
   const load = () => {
     void getUserProfile()
@@ -64,6 +66,25 @@ export function UserProfileEditor({ compact = false }: { compact?: boolean }) {
     }
   };
 
+  const autoRefresh = async () => {
+    setAutoBusy(true);
+    setErr('');
+    setMsg('');
+    try {
+      const r = await refreshUserProfile();
+      setMsg(
+        r.changed
+          ? `已整理最近 ${r.count ?? 0} 条对话，手记已更新`
+          : r.message || '最近没有值得沉淀的新长期特征',
+      );
+      if (r.changed) load();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setAutoBusy(false);
+    }
+  };
+
   const active = profile?.activeChars ?? 0;
   const over = active > 1500;
 
@@ -95,6 +116,16 @@ export function UserProfileEditor({ compact = false }: { compact?: boolean }) {
       />
 
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={autoBusy}
+          onClick={() => void autoRefresh()}
+          title="每 12 小时自动整理一次；也可以现在手动跑"
+          className="flex items-center gap-1.5 rounded-lg border border-violet-300/25 bg-violet-400/10 px-3 py-1.5 text-[11.5px] text-violet-100/85 hover:bg-violet-400/15 disabled:opacity-50"
+        >
+          <WandSparkles className={`h-3.5 w-3.5 ${autoBusy ? 'animate-pulse' : ''}`} />
+          {autoBusy ? '整理中…' : '整理最近对话'}
+        </button>
         <button
           type="button"
           disabled={busy}
@@ -146,7 +177,7 @@ export function UserProfileEditor({ compact = false }: { compact?: boolean }) {
 
       <p className="mt-3 flex items-start gap-1.5 text-[10px] leading-4 text-cyan-100/30">
         <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0" />
-        保存会校验六节结构、字数、55% 最小留存；带时间戳的聊天原文会被拒收。
+        每 12 小时自动拉增量整理；手动点「整理最近对话」也会走同一套校验。
       </p>
     </div>
   );

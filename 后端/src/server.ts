@@ -68,6 +68,7 @@ import { paivoiceRoutes } from './routes/paivoice.js';
 import { deviceRoutes } from './routes/device.js';
 import { weatherRoutes } from './routes/weather.js';
 import { userProfileRoutes } from './routes/userProfile.js';
+import { startUserProfileScheduler } from './services/userProfileAuto.js';
 import { rememberMeProxyRoutes } from './routes/rememberMeProxy.js';
 import { seedBuiltinSkills } from './services/skillEngine.js';
 import { seedPersonaModules } from './persona/seed.js';
@@ -190,6 +191,7 @@ async function main(): Promise<void> {
   }
   // 相册：新图自动分类 + 每 5 分钟补一次积压（没配识图模型会静默跳过）
   startGalleryAutoClassify();
+  startUserProfileScheduler();
 }
 
 main().catch((err) => {

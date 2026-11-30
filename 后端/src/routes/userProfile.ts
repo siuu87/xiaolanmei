@@ -6,6 +6,7 @@ import {
   rollback,
   saveProfile,
 } from '../services/userProfile.js';
+import { readCursor, refreshUserProfile, setAutoModel } from '../services/userProfileAuto.js';
 
 /** User Profile / 活手记：单文件六节，1-5 注入、第 6 节隔离。 */
 export async function userProfileRoutes(app: FastifyInstance): Promise<void> {
@@ -39,4 +40,17 @@ export async function userProfileRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post('/user-profile/clear', async () => clearProfile());
+
+  app.get('/user-profile/auto/status', async () => readCursor());
+
+  app.post('/user-profile/auto/refresh', async (req, reply) => {
+    const body = (req.body ?? {}) as { force?: boolean; model?: string };
+    if (body.model !== undefined) setAutoModel(body.model.trim() || null);
+    const r = await refreshUserProfile({ force: body.force === true, model: body.model });
+    if (!r.ok) {
+      reply.code(r.code === 'BUSY' ? 409 : 422).send(r);
+      return;
+    }
+    return r;
+  });
 }

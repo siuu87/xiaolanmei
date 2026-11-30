@@ -37,4 +37,15 @@ export const rollbackUserProfile = (id: string) =>
 export const clearUserProfile = () =>
   request<{ ok: true }>('/api/user-profile/clear', { method: 'POST' });
 
+export const refreshUserProfile = (force = false) =>
+  request<{ ok: boolean; changed?: boolean; count?: number; changes?: { op?: string; summary?: string }[]; message?: string }>(
+    '/api/user-profile/auto/refresh',
+    { method: 'POST', body: JSON.stringify({ force }) },
+  );
+
+export const getProfileAutoStatus = () =>
+  request<{ cursor: number; lastRunAt: number | null; lastError: string | null }>(
+    '/api/user-profile/auto/status',
+  );
+
 export const listProfileRevisions = () => request<RevisionDTO[]>('/api/user-profile/revisions');
