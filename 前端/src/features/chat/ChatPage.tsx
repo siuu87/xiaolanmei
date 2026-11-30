@@ -2030,7 +2030,7 @@ export function ChatPage() {
               className="display min-w-0 max-w-[40vw] truncate text-[16px] font-semibold tracking-tight text-foreground md:max-w-[420px]"
             >
               {/* 称呼：抽屉里改过就用自定义的，没改过还是沿用会话标题 */}
-              {displayName || conversation?.title || '木星'}
+              {displayName || (conversation?.title === '小蓝莓' ? '木星' : conversation?.title) || '木星'}
             </span>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 text-chat-meta" aria-hidden />
           </button>
@@ -2064,7 +2064,7 @@ export function ChatPage() {
       <MoodPopover
         open={moodOpen}
         onClose={() => setMoodOpen(false)}
-        partnerName={displayName || conversation?.title || '木星'}
+        partnerName={displayName || (conversation?.title === '小蓝莓' ? '木星' : conversation?.title) || '木星'}
         partnerAvatar={partnerAvatar}
       />
 
@@ -2083,7 +2083,7 @@ export function ChatPage() {
           // 底部留 96px 给输入条，同样叠一层手势条安全区，最后一条消息不会被盖住
           style={{
             paddingTop: 'calc(104px + var(--safe-t, 0px))',
-            paddingBottom: 'calc(154px + var(--safe-b, 0px))',
+            paddingBottom: 'calc(96px + var(--bottom-nav-h, 58px) + var(--safe-b, 0px))',
           }}
         >
           <div className="mx-auto w-full max-w-3xl">
@@ -2559,7 +2559,7 @@ export function ChatPage() {
         data-testid="chat-input-bar"
         className="absolute inset-x-0 bottom-0 z-30 bg-transparent px-4 pt-3"
         // 底部手势条 / Home 指示条：输入条和发送键再抬一点，别贴到屏幕最边缘
-        style={{ paddingBottom: 'calc(var(--safe-b, 0px) + 1rem + 58px)' }}
+        style={{ paddingBottom: 'calc(var(--safe-b, 0px) + 1rem + var(--bottom-nav-h, 58px))' }}
       >
         {/* 没有可用模型站子时也不弹配置教程，避免挡聊天 */}
         {pendingDocs.length > 0 && (
@@ -3032,7 +3032,7 @@ export function ChatPage() {
         <CallDetailSheet
           call={callDetail.call}
           ts={callDetail.ts}
-          name={displayName || conversation?.title || '木星'}
+          name={displayName || (conversation?.title === '小蓝莓' ? '木星' : conversation?.title) || '木星'}
           avatar={partnerAvatar}
           onClose={() => setCallDetail(null)}
           onCallAgain={() => {

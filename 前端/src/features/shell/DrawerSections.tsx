@@ -61,7 +61,10 @@ export function ProfileHeader() {
       {/* 绝区零/无期迷途式名片：深色卡面 + 身份编号 + 挂饰 */}
       <div className="relative rounded-[22px] border border-cyan-200/15 bg-[linear-gradient(135deg,#071a22_0%,#0b2a34_55%,#071821_100%)] p-4 text-[#e7f3f5] shadow-[0_18px_50px_-30px_rgba(0,220,255,0.55)]">
         {/* 顶部挂饰：细链 + 三枚小吊牌 */}
-        <div className="pointer-events-none absolute -right-1 -top-2 flex items-start gap-1.5">
+        <div
+          className="pointer-events-none absolute -right-1 -top-2 flex animate-[bb-charm-swing_3.6s_ease-in-out_infinite] items-start gap-1.5"
+          style={{ transformOrigin: 'top center' }}
+        >
           <span className="mt-0 h-9 w-px bg-cyan-200/25" />
           <span className="mt-8 flex h-6 w-6 rotate-[-8deg] items-center justify-center rounded-full border border-cyan-200/25 bg-[#0d3540] text-[9px] text-cyan-100/70 shadow">
             ✦

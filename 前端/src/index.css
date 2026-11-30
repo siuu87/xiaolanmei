@@ -1349,3 +1349,19 @@
   color: hsl(var(--foreground));
 }
 
+
+/* 底部导航高度：默认 58，小屏/横屏收一点，聊天输入条跟着它抬 */
+:root {
+  --bottom-nav-h: 58px;
+}
+@media (max-height: 720px) {
+  :root {
+    --bottom-nav-h: 54px;
+  }
+}
+
+/* 名片挂饰轻微摆动（只在抽屉里用，低幅度） */
+@keyframes bb-charm-swing {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(5deg); }
+}
