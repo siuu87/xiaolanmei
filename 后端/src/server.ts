@@ -68,6 +68,7 @@ import { paivoiceRoutes } from './routes/paivoice.js';
 import { deviceRoutes } from './routes/device.js';
 import { weatherRoutes } from './routes/weather.js';
 import { userProfileRoutes } from './routes/userProfile.js';
+import { heatmapRoutes } from './routes/heatmap.js';
 import { startUserProfileScheduler } from './services/userProfileAuto.js';
 import { rememberMeProxyRoutes } from './routes/rememberMeProxy.js';
 import { seedBuiltinSkills } from './services/skillEngine.js';
@@ -155,6 +156,7 @@ async function main(): Promise<void> {
   await app.register(deviceRoutes, { prefix: '/api' });
   await app.register(weatherRoutes, { prefix: '/api' });
   await app.register(userProfileRoutes, { prefix: '/api' });
+  await app.register(heatmapRoutes, { prefix: '/api' });
 
   // Remember-Me 反向代理（记忆相册）：浏览器走 3001，后端转发到内部 8787 侧车。
   // 必须在 SPA fallback 之前注册，路径 /dashboard、/dashboard/static/*、/api/v1/* 才不会被回退成 index.html。

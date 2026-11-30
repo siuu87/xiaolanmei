@@ -5,7 +5,8 @@ import { Settings2, Sun, Moon } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { AvatarContent } from '@/components/AvatarContent';
 import { ProfileCoverSheet, ProfileStats } from '@/components/ProfileCoverSheet';
-import { CalendarCard } from '@/features/home/CalendarCard';
+import { DiaryCalendarCard } from './DiaryCalendarCard';
+import { ChatHeatmap } from './ChatHeatmap';
 import { useProfileStore } from '@/stores/profileStore';
 import { useChatStore } from '@/features/chat/chatStore';
 import { callStats } from '@/lib/api/calls';
@@ -152,7 +153,11 @@ export function MePage() {
         </div>
 
         <div className="mt-5">
-          <CalendarCard />
+          <DiaryCalendarCard />
+        </div>
+
+        <div className="mt-3">
+          <ChatHeatmap />
         </div>
 
         {/* 区块就地编辑：名字/签名已收进头像下那行小字（只签名能就地改），
