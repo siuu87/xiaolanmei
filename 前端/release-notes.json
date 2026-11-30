@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.22.2",
+    "date": "2026-11-30",
+    "highlights": [
+      "保存 zziying/fidgets 参考仓库到 public/fidgets（原样保留四个效果与 MIT 协议）",
+      "新增 /fidgets/ 索引页，之后要用时直接打开挑，不接入主流程",
+      "小红书原文仍受登录墙限制，未作为依据"
+    ]
+  },
+  {
     "version": "0.22.1",
     "date": "2026-11-30",
     "highlights": [

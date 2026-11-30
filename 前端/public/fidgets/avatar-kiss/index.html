@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>亲亲捏脸 · avatar-kiss demo</title>
+<style>
+  :root{ --bg:#F4F2EF; --ai:#EBE7E5; --me:#DDE3EA; --ink:#36404B; --soft:#8A93A0; --avatar:40px; }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{ margin:0; height:100%; }
+  body{ background:var(--bg); color:var(--ink); font:15px/1.55 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; overscroll-behavior:none; }
+  .app{ height:100dvh; display:flex; flex-direction:column; max-width:520px; margin:0 auto; }
+  header{ padding:calc(12px + env(safe-area-inset-top)) 18px 10px; display:flex; align-items:baseline; gap:10px; }
+  header h1{ font-size:18px; margin:0; font-weight:600; }
+  header small{ color:var(--soft); font-size:12px; }
+  .chat{ flex:1; overflow-y:auto; padding:8px 14px 20px; display:flex; flex-direction:column; }
+  .msg{ display:flex; align-items:flex-end; gap:8px; max-width:82%; margin-top:12px; }
+  .msg.grouped{ margin-top:4px; }
+  .msg.them{ align-self:flex-start; }
+  .msg.me{ align-self:flex-end; flex-direction:row-reverse; }
+  .avatar{ width:var(--avatar); height:var(--avatar); border-radius:50%; flex:0 0 auto; background:#ccc center/cover no-repeat;
+           touch-action:manipulation; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  .msg:not(.tail) .avatar{ visibility:hidden; }   /* only the last row of a group shows its avatar; the others keep the column */
+  .bubble{ padding:9px 13px; border-radius:16px; background:var(--ai); -webkit-user-select:none; user-select:none; }
+  .msg.them.tail .bubble{ border-bottom-left-radius:5px; }
+  .msg.me .bubble{ background:var(--me); }
+  .msg.me.tail .bubble{ border-bottom-right-radius:5px; }
+  .sys{ align-self:center; font-size:12px; color:var(--soft); margin:14px 0 2px; text-align:center; }
+  .wire{ align-self:center; font:11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--soft); margin:2px 0; padding:3px 9px; border-radius:8px; background:rgba(62,76,94,.07); text-align:center; word-break:break-all; }
+  .hint{ align-self:center; font-size:12px; color:var(--soft); padding:6px 12px; border:1px dashed #cfd5dc; border-radius:14px; margin:6px 0; text-align:center; line-height:1.7; }
+
+  footer{ padding:8px 14px calc(12px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:8px; }
+  .bar{ display:flex; gap:8px; }
+  .bar button{ flex:1; padding:10px 6px; border:0; border-radius:12px; background:#3E4C5E; color:#fff; font:inherit; font-size:13px; cursor:pointer; white-space:nowrap; }
+  .bar button.ghost{ background:rgba(62,76,94,.1); color:var(--ink); }
+  .bar button:active{ transform:scale(.97); }
+  .bar button:disabled{ opacity:.45; }
+  .field{ display:flex; gap:8px; }
+  .field input{ flex:1; min-width:0; border:0; border-radius:12px; padding:10px 12px; font:inherit; background:#fff; color:var(--ink); outline:none; }
+  .field button{ border:0; border-radius:12px; padding:0 16px; background:#3E4C5E; color:#fff; font:inherit; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header><h1>亲亲捏脸</h1><small>点下面「对方亲你」</small></header>
+  <div class="chat" id="chat">
+    <div class="hint">按钮先倒数三下，对方才伸手<br>狂点「挣扎」＝闹，点够了能挣开 · 长按「挣扎」＝真不要，对方立刻松手<br>挣开之后 10 秒内点对方头像 / 发一条消息 ＝ 又凑回去了</div>
+  </div>
+  <footer>
+    <div class="bar">
+      <button id="go">对方亲你</button>
+      <button id="reply" class="ghost">对方回一句</button>
+      <button id="quick" class="ghost">倒数：开</button>
+    </div>
+    <div class="field"><input id="inp" placeholder="说点什么…" autocomplete="off"><button id="send">发送</button></div>
+  </footer>
+</div>
+<script src="avatar-kiss.js"></script>
+<script>
+  // demo avatars: two inline SVG faces so the page has zero external assets
+  function face(bg, fg){
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="${bg}"/>
+      <circle cx="32" cy="36" r="18" fill="${fg}"/><circle cx="25" cy="33" r="2.6" fill="#2b2b2b"/><circle cx="39" cy="33" r="2.6" fill="#2b2b2b"/>
+      <path d="M27 42q5 4 10 0" stroke="#2b2b2b" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`;
+    return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+  }
+  const FACES = { them: face("#BFD3E6", "#F5F2EC"), me: face("#F1D6D0", "#FBF7F3") };
+  const chat = document.getElementById("chat");
+
+  function add(side, text){
+    const last = chat.lastElementChild;
+    const grouped = last && last.classList.contains("msg") && last.classList.contains(side);
+    if (grouped) last.classList.remove("tail");
+    const row = document.createElement("div");
+    row.className = `msg ${side} tail${grouped ? " grouped" : ""}`;
+    row.innerHTML = `<div class="avatar"></div><div class="bubble"></div>`;
+    row.querySelector(".avatar").style.backgroundImage = `url("${FACES[side]}")`;
+    row.querySelector(".bubble").textContent = text;
+    chat.appendChild(row);
+    chat.scrollTop = chat.scrollHeight;
+  }
+  function line(cls, text){
+    const d = document.createElement("div"); d.className = cls; d.textContent = text;
+    chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
+    return d;
+  }
+  const sys = (text) => line("sys", "✦ " + text + " ✦");
+  [["them", "过来"], ["them", "让我亲一下"], ["me", "不要"], ["me", "你想得美"]].forEach(([s, t]) => add(s, t));
+
+  const kiss = AvatarKiss.attach({ container: chat, from: ".msg.them", to: ".msg.me", avatar: ".avatar" });
+
+  const go = document.getElementById("go");
+  go.onclick = async () => {
+    go.disabled = true;
+    const r = await kiss.play();
+    if (!r){ go.disabled = false; return; }
+    let marker = `[companion:kiss struggle=${r.struggle} dur=${r.dur}s released=${r.released}`;
+    if (r.released === "none"){
+      sys(r.struggle ? `对方亲了你一口，捏了捏脸；你挣了 ${r.struggle} 下，没挣开` : "对方亲了你一口，捏了捏脸；你没挣");
+    }else{
+      const s = sys(r.released === "tap" ? `你挣了 ${r.struggle} 下，挣开了……` : "你按住叫停，对方松手了……");
+      const back = await kiss.awaitReturn();
+      s.textContent = s.textContent.replace("…… ✦", back ? "，又凑回去了 ✦" : "，没回去 ✦");
+      marker += ` returned=${back ? "yes" : "no"}`;
+    }
+    line("wire", marker + "]");
+    go.disabled = false;
+  };
+
+  const LINES = ["嗯？", "脸好软", "再跑一个试试", "好好好，不闹你了", "过来嘛"];
+  let li = 0;
+  document.getElementById("reply").onclick = () => add("them", LINES[li++ % LINES.length]);
+  document.getElementById("quick").onclick = (e) => {
+    kiss.options.count = kiss.options.count ? 0 : 3;
+    e.target.textContent = kiss.options.count ? "倒数：开" : "倒数：关";
+  };
+  const inp = document.getElementById("inp");
+  const send = () => { const t = inp.value.trim(); if (!t) return; inp.value = ""; add("me", t); kiss.noteSent(); };
+  document.getElementById("send").onclick = send;
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+</script>
+</body>
+</html>

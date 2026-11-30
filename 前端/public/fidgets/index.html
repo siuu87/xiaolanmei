@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>fidgets · 备用交互特效</title>
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: #06141c;
+        color: #e7f3f5;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      main { max-width: 720px; margin: 0 auto; padding: 48px 20px; }
+      h1 { font-size: 20px; letter-spacing: 0.08em; font-weight: 600; }
+      p { color: #8ab4bd; font-size: 13px; line-height: 1.8; }
+      ul { list-style: none; padding: 0; margin: 24px 0 0; display: grid; gap: 10px; }
+      a {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 16px 18px;
+        border: 1px solid rgba(120, 220, 255, 0.16);
+        border-radius: 16px;
+        background: rgba(10, 35, 44, 0.75);
+        color: #e7f3f5;
+        text-decoration: none;
+      }
+      a:hover { border-color: rgba(120, 220, 255, 0.4); }
+      small { color: #6f99a3; font-size: 11px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>fidgets</h1>
+      <p>
+        来自 <a href="https://github.com/zziying/fidgets" target="_blank" rel="noreferrer">zziying/fidgets</a>
+        的零依赖头像交互特效，已原样保存，方便以后按需接入。当前不参与木星主流程。
+      </p>
+      <ul>
+        <li><a href="./avatar-fling/">avatar-fling <small>拉扯 / 弹飞</small></a></li>
+        <li><a href="./avatar-puff/">avatar-puff <small>鼓气 / 撒气</small></a></li>
+        <li><a href="./bubble-gun/">bubble-gun <small>气泡字机关枪</small></a></li>
+        <li><a href="./avatar-kiss/">avatar-kiss <small>捏脸 / 亲吻</small></a></li>
+      </ul>
+      <p><small>MIT License · 原仓库结构与 README 均保留在各子目录。</small></p>
+    </main>
+  </body>
+</html>
