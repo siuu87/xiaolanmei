@@ -21,6 +21,8 @@ export interface StreamChatOptions {
   longChat?: boolean;
   /** 项目知识库：只检索这个 collection */
   collectionId?: string | null;
+  /** 深度研究：多步搜索 + 读正文 + 引用报告 */
+  research?: boolean;
   onDelta?: (text: string) => void;
   onReasoning?: (text: string) => void;
   onToolCall?: (name: string) => void;
@@ -42,7 +44,7 @@ export interface StreamChatOptions {
  */
 export async function streamChat(
   messages: ChatPayloadMessage[],
-  { signal, conversationId, userMessageId, model, stationId, web, chatStyle, longChat, collectionId, onDelta, onReasoning, onToolCall, onNeedsConfirm, onMemoAdded, onIncomingCall, onGiftSent, onTaskSent, onDone, onError }: StreamChatOptions = {},
+  { signal, conversationId, userMessageId, model, stationId, web, chatStyle, longChat, collectionId, research, onDelta, onReasoning, onToolCall, onNeedsConfirm, onMemoAdded, onIncomingCall, onGiftSent, onTaskSent, onDone, onError }: StreamChatOptions = {},
 ): Promise<void> {
   let res: Response;
   try {
@@ -59,6 +61,7 @@ export async function streamChat(
         ...(chatStyle ? { chatStyle } : {}),
         ...(longChat === false ? { longChat: false } : {}),
         ...(collectionId ? { collectionId } : {}),
+        ...(research ? { research: true } : {}),
       }),
       signal,
     });

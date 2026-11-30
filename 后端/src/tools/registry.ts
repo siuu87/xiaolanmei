@@ -95,43 +95,118 @@ const webSearch: BuiltinTool = {
   async execute(args) {
     const query = String(args.query ?? '').trim();
     if (!query) return '错误：query 不能为空';
-    // 用 DuckDuckGo 静态 HTML 端点（免 Key，尽力而为）
-    const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; LittleBlueberry/1.0)' },
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!res.ok) return `搜索失败：HTTP ${res.status}`;
-    const html = await res.text();
 
-    // 抓结果块：每条含标题链接 + 摘要
-    const results: { title: string; url: string; snippet: string }[] = [];
-    const blockRe = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-    const snippetRe = /<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
-    let m: RegExpExecArray | null;
-    while ((m = blockRe.exec(html)) !== null && results.length < 8) {
-      const rawUrl = m[1];
-      // DuckDuckGo 的 href 是跳转链接，真正的 URL 在 uddg 参数里
-      let url = rawUrl;
-      const uddg = rawUrl.match(/uddg=([^&]+)/);
-      if (uddg) {
-        try {
-          url = decodeURIComponent(uddg[1]);
-        } catch {
-          url = uddg[1];
+    type Hit = { title: string; url: string; snippet: string };
+    const clean = (s: string) => decodeEntities(s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+    const unwrapBing = (raw: string): string => {
+      try {
+        const u = new URL(raw, 'https://cn.bing.com');
+        if (!/bing\.com\/ck\/a/.test(u.href)) return u.href;
+        const code = u.searchParams.get('u') ?? '';
+        if (code.startsWith('a1')) {
+          const b64 = code.slice(2).replace(/-/g, '+').replace(/_/g, '/');
+          return Buffer.from(b64, 'base64').toString('utf8');
+        }
+        return u.href;
+      } catch {
+        return raw;
+      }
+    };
+
+    // 优先搜狗（国内可达，中文结果比 Bing 稳定）；Bing / DuckDuckGo 兜底
+    try {
+      const res = await fetch(`https://www.sogou.com/web?query=${encodeURIComponent(query)}`, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36',
+          'Accept-Language': 'zh-CN,zh;q=0.9',
+        },
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (res.ok) {
+        const html = await res.text();
+        const re =
+          /<h3 class="vr-title"[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+        const hits: Hit[] = [];
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(html)) !== null && hits.length < 8) {
+          let url = m[1];
+          if (url.startsWith('//')) url = `https:${url}`;
+          if (!/^https?:\/\//i.test(url)) continue;
+          hits.push({ title: clean(m[2]), url, snippet: '' });
+        }
+        if (hits.length) {
+          return hits.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}\n   ${r.snippet}`).join('\n');
         }
       }
-      results.push({ title: decodeEntities(m[2].replace(/<[^>]+>/g, '')), url, snippet: '' });
-    }
-    let si = 0;
-    while ((m = snippetRe.exec(html)) !== null && si < results.length) {
-      results[si].snippet = decodeEntities(m[1].replace(/<[^>]+>/g, ''));
-      si += 1;
+    } catch {
+      /* 继续走 Bing */
     }
 
-    if (results.length === 0) return '没有搜到结果（可能是网络受限或被限流），建议换关键词或稍后再试。';
-    return results
-      .map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}\n   ${r.snippet}`)
-      .join('\n');
+    // 其次 Bing（国内可达）
+    try {
+      const res = await fetch(`https://cn.bing.com/search?q=${encodeURIComponent(query)}&setlang=zh-Hans`, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36',
+          'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+        },
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (res.ok) {
+        const html = await res.text();
+        const blocks = html.match(/<li class="b_algo"[\s\S]*?<\/li>/g) ?? [];
+        const hits: Hit[] = [];
+        for (const block of blocks.slice(0, 8)) {
+          const a = block.match(/<h2[^>]*>[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+          if (!a) continue;
+          const p = block.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
+          const url = unwrapBing(a[1]);
+          if (!/^https?:\/\//i.test(url)) continue;
+          hits.push({ title: clean(a[2]), url, snippet: p ? clean(p[1]) : '' });
+        }
+        if (hits.length) {
+          return hits.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}\n   ${r.snippet}`).join('\n');
+        }
+      }
+    } catch {
+      /* 走 DuckDuckGo 兜底 */
+    }
+
+    try {
+      const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; LittleBlueberry/1.0)' },
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!res.ok) return `搜索失败：HTTP ${res.status}`;
+      const html = await res.text();
+      const results: Hit[] = [];
+      const blockRe = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+      const snippetRe = /<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
+      let m: RegExpExecArray | null;
+      while ((m = blockRe.exec(html)) !== null && results.length < 8) {
+        const rawUrl = m[1];
+        let url = rawUrl;
+        const uddg = rawUrl.match(/uddg=([^&]+)/);
+        if (uddg) {
+          try {
+            url = decodeURIComponent(uddg[1]);
+          } catch {
+            url = uddg[1];
+          }
+        }
+        results.push({ title: clean(m[2]), url, snippet: '' });
+      }
+      let si = 0;
+      while ((m = snippetRe.exec(html)) !== null && si < results.length) {
+        results[si].snippet = clean(m[1]);
+        si += 1;
+      }
+      if (results.length === 0) return '没有搜到结果（可能是网络受限或被限流），建议换关键词或稍后再试。';
+      return results.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}\n   ${r.snippet}`).join('\n');
+    } catch (e) {
+      return `搜索失败：${(e as Error).message}`;
+    }
   },
 };
 

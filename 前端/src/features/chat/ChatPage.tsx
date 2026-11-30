@@ -34,6 +34,7 @@ import {
   BookmarkPlus,
   Heart,
   Radio,
+  Telescope,
   PhoneIncoming,
   PhoneMissed,
   PhoneOutgoing,
@@ -1024,6 +1025,8 @@ export function ChatPage() {
 
   /** 长短对话（顶栏爱心键）：实心 = 长对话（工具 + Markdown，默认）；空心 = 短对话，像发消息一样。存 localStorage */
   const [longChat, setLongChat] = useState(() => localStorage.getItem('bb-long-chat') !== '0');
+  /** 深度研究：多步搜索 + 读正文 + 引用报告 */
+  const [researchMode, setResearchMode] = useState(false);
   /**
    * 一个按钮同时切换「单/双气泡」和「发言方式」：
    * - 单气泡 = immersive（Claude 式整段连贯）
@@ -1468,9 +1471,11 @@ export function ChatPage() {
       // 对白风格按请求带：存 localStorage，后端据此拼提示词（不依赖服务端设置）
       chatStyle: useChatStyle.getState().mode,
       // 短对话（空心爱心）：不挂工具、纯文本口语回复
-      longChat,
+      longChat: researchMode ? true : longChat,
       // 项目知识库：只在当前项目里检索
       collectionId: activeProjectId ?? undefined,
+      // 深度研究：强制联网 + 多步检索提示词
+      research: researchMode || undefined,
       onDelta: (delta) => {
         updateMessage(assistantId, (prev) => ({ content: prev.content + delta }));
       },
@@ -2548,6 +2553,20 @@ export function ChatPage() {
         style={{ paddingBottom: 'calc(var(--safe-b, 0px) + 1rem + 58px)' }}
       >
         {/* 没有可用模型站子时也不弹配置教程，避免挡聊天 */}
+        {researchMode && (
+          <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-full border border-violet-300/25 bg-[#1b1430]/90 px-3 py-1 text-[11px] text-violet-100/85">
+            <Telescope className="h-3 w-3 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">深度研究：会多步搜索、读正文并给出引用</span>
+            <button
+              type="button"
+              onClick={() => setResearchMode(false)}
+              aria-label="退出深度研究"
+              className="shrink-0 text-violet-200/60 hover:text-violet-100"
+            >
+              ×
+            </button>
+          </div>
+        )}
         {activeProjectId && (
           <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-full border border-cyan-300/20 bg-[#0b2530]/90 px-3 py-1 text-[11px] text-cyan-100/80">
             <span className="truncate">项目知识库 · {activeProjectName || '未命名项目'}</span>
@@ -2821,6 +2840,15 @@ export function ChatPage() {
                     icon={<FileText className="h-6 w-6" />}
                     label="文件"
                     onClick={() => fileDocRef.current?.click()}
+                  />
+                  <AttachButton
+                    icon={<Telescope className="h-6 w-6" />}
+                    label={researchMode ? '研究：开' : '深度研究'}
+                    testid="attach-research"
+                    onClick={() => {
+                      setAttachOpen(false);
+                      setResearchMode((v) => !v);
+                    }}
                   />
                   <AttachButton
                     icon={<Mic className="h-6 w-6" />}

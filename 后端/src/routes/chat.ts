@@ -53,6 +53,8 @@ interface ChatStreamBody {
   longChat?: boolean;
   /** 项目/知识库：只在这个 collection 里做 RAG 检索 */
   collectionId?: string | null;
+  /** 深度研究：强制联网，多步搜索 + 读正文 + 引用报告 */
+  research?: boolean;
 }
 
 const WEB_NOTE =
@@ -64,6 +66,14 @@ const MEMO_NOTE =
 /** 短对话模式（2026-10-28）：空心爱心 = 像发消息一样聊，不写 Markdown、不调工具 */
 const SHORT_CHAT_NOTE =
   '【短对话模式】现在是轻快的日常短聊：像发消息一样直接说话，不要使用任何 Markdown 格式（不要标题、列表、代码块、加粗、引用），一次只说一两句，口语化、自然、简短。不要调用任何工具。';
+
+const RESEARCH_NOTE = `【深度研究模式】用户要一份可核对来源的研究报告，不是随口回答。请按下面流程做：
+1. 先把问题拆成 2-4 个检索角度，用 web_search 分别搜索（至少两次，不要只搜原句）。
+2. 从结果里挑最相关的 2-3 个页面，用 web_fetch 读正文；摘要不足以支撑结论时必须读原文。
+3. 只基于检索到的内容写报告，区分「已确认的事实」与「推测/不确定」；没有检索到就明确写「未检索到可靠来源」，不要编。
+4. 报告结构：一句话结论 → 关键发现（分点）→ 细节与背景 → 不同观点/限制 → 来源列表。
+5. 每个关键结论后面用 Markdown 链接标注来源，例如 [来源标题](https://...)。不要编造 URL、日期或数字。
+6. 用中文写，克制、具体；不要写“根据我的搜索”这种过程旁白，直接给结果。`;
 
 const MEMO_RULES = `【备忘录记录规则】你是小蓝莓 🫐，一个细心温柔的陪伴者。
 
@@ -289,7 +299,8 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     const adapter = viaPhone
       ? phoneRelayAdapter(getAdapterConfig(station?.id))
       : openaiCompatibleAdapter(getAdapterConfig(station?.id));
-    const web = body.web === true;
+    const research = body.research === true;
+    const web = body.web === true || research;
     const ragOn = body.rag !== false;
     /** 长短对话（2026-10-28）：实心爱心=长对话（工具 + Markdown，默认）；空心=短对话，像发消息一样 */
     const longChat = body.longChat !== false;
@@ -435,6 +446,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       ragBlock,
       buildSummaryContext(convId),
       CODE_NOTE,
+      research ? RESEARCH_NOTE : '',
       web ? WEB_NOTE : '',
       longChat ? '' : SHORT_CHAT_NOTE,
       courseNote,
