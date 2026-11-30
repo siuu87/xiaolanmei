@@ -1,7 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { AppLayout } from './layout/AppLayout';
-import { useAppStore } from '@/stores/appStore';
 
 /**
  * 路由级代码分割（2026-11-24，手机端首屏优化）
@@ -18,7 +17,6 @@ const lazyPage = <T extends string>(loader: () => Promise<Record<T, ComponentTyp
   lazy(() => loader().then((m) => ({ default: m[name] })));
 
 const HomePage = lazyPage(() => import('@/features/home/HomePage'), 'HomePage');
-const RoomPage = lazyPage(() => import('@/features/room/RoomPage'), 'RoomPage');
 const TokenPage = lazyPage(() => import('@/features/home/TokenPage'), 'TokenPage');
 const TogetherPage = lazyPage(() => import('@/features/sky/TogetherPage'), 'TogetherPage');
 const WatchTogetherPage = lazyPage(() => import('@/features/sky/WatchTogetherPage'), 'WatchTogetherPage');
@@ -70,13 +68,10 @@ const withSuspense = (node: ReactNode) => <Suspense fallback={<RoutePending />}>
 const Noop = () => null;
 
 /**
- * 首页按皮肤分流（2026-11-25）：
- * - 小蓝莓（默认）→ /chat，和原来一样；
- * - 木星 → /room，先看房间，点手机进聊天。
+ * 首页固定回聊天：room 主题已移除，不再按皮肤分流。
  */
 function HomeRedirect() {
-  const skin = useAppStore((s) => s.skin);
-  return <Navigate to={skin === 'jupiter' ? '/room' : '/chat'} replace />;
+  return <Navigate to="/chat" replace />;
 }
 
 /**
@@ -93,7 +88,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <HomeRedirect /> },
       { path: 'chat', element: <Noop /> },
-      { path: 'room', element: withSuspense(<RoomPage />) },
+      { path: 'room', element: <Navigate to="/chat" replace /> },
       { path: 'home', element: withSuspense(<HomePage />) },
       { path: 'token', element: withSuspense(<TokenPage />) },
       { path: 'together', element: withSuspense(<TogetherPage />) },

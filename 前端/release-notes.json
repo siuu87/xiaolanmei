@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.20.0",
+    "date": "2026-11-30",
+    "highlights": [
+      "移除 room 主题：外观里不再有主题切换，/room 直接回 /chat",
+      "历史 localStorage 里的 jupiter 自动迁回默认皮肤，不再显示房间首页",
+      "底部导航固定为：菜单 / 聊天 / 拾光 / 晚安 / 我"
+    ]
+  },
+  {
     "version": "0.19.1",
     "date": "2026-11-30",
     "highlights": [

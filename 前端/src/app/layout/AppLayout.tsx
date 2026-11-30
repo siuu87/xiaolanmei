@@ -33,6 +33,7 @@ import { getSettings } from '@/lib/api/settings';
 export function AppLayout() {
   const theme = useAppStore((s) => s.theme);
   const skin = useAppStore((s) => s.skin);
+  const setSkin = useAppStore((s) => s.setSkin);
   const immersive = useImmersiveStore((s) => s.immersive);
   const numFont = useAppStore((s) => s.numFont);
   const accent = useAppStore((s) => s.accent);
@@ -95,11 +96,12 @@ export function AppLayout() {
     syncThemeColor(theme);
   }, [theme]);
 
-  // 皮肤：默认 / room；标题统一「木星」
+  // 皮肤：room 主题已移除；历史 localStorage 里的 jupiter 自动回默认
   useEffect(() => {
+    if (skin !== 'blueberry') setSkin('blueberry');
     document.documentElement.dataset.skin = skin;
     document.title = '木星';
-  }, [skin]);
+  }, [skin, setSkin]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-num-font', numFont);
