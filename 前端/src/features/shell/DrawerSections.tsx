@@ -333,7 +333,7 @@ export function ModuleCards() {
  * 由 Drawer 下钻一层全宽渲染（不再卡中卡）。
  */
 export function ToolboxCard({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  const openDrawerSection = useShellStore((s) => s.openDrawerSection);
+  const navigate = useNavigate();
 
   return (
     <div className="paper-card overflow-hidden">
@@ -366,7 +366,7 @@ export function ToolboxCard({ open, onToggle }: { open: boolean; onToggle: () =>
                 <button
                   key={s.key}
                   type="button"
-                  onClick={() => openDrawerSection(s.key)}
+                  onClick={() => navigate(s.key === 'plugins' ? '/mcp' : '/settings')}
                   data-testid={`toolbox-entry-${s.key}`}
                   className="flex flex-col items-center gap-1.5 rounded-xl px-2 py-3 text-center transition active:scale-[0.98] hover:bg-foreground/5"
                 >

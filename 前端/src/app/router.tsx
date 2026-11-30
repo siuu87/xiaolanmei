@@ -44,6 +44,7 @@ const GameEntry = lazyPage(() => import('@/features/games/GameEntry'), 'GameEntr
 const ProjectsPage = lazyPage(() => import('@/features/projects/ProjectsPage'), 'ProjectsPage');
 const ProjectDetailPage = lazyPage(() => import('@/features/projects/ProjectDetailPage'), 'ProjectDetailPage');
 const UserProfilePage = lazyPage(() => import('@/features/profile/UserProfilePage'), 'UserProfilePage');
+const McpPage = lazyPage(() => import('@/features/mcp/McpPage'), 'McpPage');
 const CharacterPage = lazyPage(() => import('@/features/chat/CharacterPage'), 'CharacterPage');
 const CallsPage = lazyPage(() => import('@/features/chat/CallsPage'), 'CallsPage');
 const CallDetailPage = lazyPage(() => import('@/features/chat/CallsPage'), 'CallDetailPage');
@@ -108,6 +109,7 @@ export const router = createBrowserRouter([
       { path: 'tavern', element: withSuspense(<TavernPage />) },
       { path: 'read/:id', element: withSuspense(<BookReaderPage />) },
       { path: 'settings', element: withSuspense(<SettingsPage />) },
+      { path: 'mcp', element: withSuspense(<McpPage />) },
       // 详情子页（非 Tab）。gallery 入口在 together；diary 归抽屉「生活小趣味」，路由本身不变。
       { path: 'diary', element: withSuspense(<DiaryPage />) },
       { path: 'gallery', element: withSuspense(<GalleryPage />) },
