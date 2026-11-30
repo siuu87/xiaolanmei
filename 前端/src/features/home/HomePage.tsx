@@ -1,8 +1,8 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { Settings2 } from 'lucide-react';
 import { AvatarContent } from '@/components/AvatarContent';
-import { CalendarCard } from './CalendarCard';
 import { TodoCard } from './TodoCard';
+
 import { useProfileStore } from '@/stores/profileStore';
 import { ModuleCards } from '@/features/shell/DrawerSections';
 import { WidgetRow } from './WidgetRow';
@@ -118,16 +118,7 @@ export function HomePage() {
           {/* 模块区：拾光默认展开，放在最前，进首页就能看到入口 */}
           <ModuleCards />
 
-          {/* DAILY：日历卡（全宽，选中日详情在左栏切换） */}
-          <section>
-            <div className="mb-2 flex items-center gap-2">
-              <h2 className="eyebrow shrink-0">Daily</h2>
-              <span aria-hidden className="hairline flex-1" />
-            </div>
-            <CalendarCard />
-          </section>
-
-          {/* 待办卡：独立一张卡（对齐设计稿 77:705，从日历右轨拆出） */}
+          {/* 待办卡：独立一张卡 */}
           <TodoCard />
 
           {/* 风场与牵挂：左天气 + 右便签，翻面是待办（2026-11-28） */}

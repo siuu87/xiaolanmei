@@ -8,6 +8,9 @@ import {
   Utensils,
   NotebookPen,
   Heart,
+  Lightbulb,
+  GraduationCap,
+  Gamepad2,
   ChevronRight,
   ArrowLeft,
   ChevronUp,
@@ -31,6 +34,10 @@ const BLOCKS: TogetherBlock[] = [
   { key: 'food', label: 'food', hint: '食谱 · 今天吃什么', to: '/food', icon: Utensils },
   { key: 'diary', label: 'diary', hint: '日记 · 一天的时刻', to: '/diary', icon: NotebookPen },
   { key: 'memorial', label: 'memorial', hint: '纪念日 · 一起走过', to: '/memorial', icon: Heart },
+  { key: 'wishlist', label: 'wishlist', hint: '灵感 · 收进来的句子', to: '/wishlist', icon: Lightbulb },
+  { key: 'moments', label: 'moments', hint: '心动收藏', to: '/moments', icon: Heart },
+  { key: 'schedule', label: 'schedule', hint: '课程表 · 一周安排', to: '/schedule', icon: GraduationCap },
+  { key: 'games', label: 'games', hint: '游戏屋 · 一起玩', to: '/games', icon: Gamepad2 },
   { key: 'goodnight', label: 'goodnight', hint: '哄睡 · 陪睡', to: '/goodnight', icon: Moon },
 ];
 

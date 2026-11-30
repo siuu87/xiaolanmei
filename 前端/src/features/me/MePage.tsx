@@ -4,6 +4,7 @@ import { PageShell } from '@/components/PageShell';
 import { Settings2 } from 'lucide-react';
 import { AvatarContent } from '@/components/AvatarContent';
 import { ProfileCoverSheet, ProfileStats } from '@/components/ProfileCoverSheet';
+import { CalendarCard } from '@/features/home/CalendarCard';
 import { useProfileStore } from '@/stores/profileStore';
 import { useChatStore } from '@/features/chat/chatStore';
 import { callStats } from '@/lib/api/calls';
@@ -135,6 +136,10 @@ export function MePage() {
             letters={letters ?? 0}
             onCalls={goCalls}
           />
+        </div>
+
+        <div className="mt-5">
+          <CalendarCard />
         </div>
 
         {/* 区块就地编辑：名字/签名已收进头像下那行小字（只签名能就地改），

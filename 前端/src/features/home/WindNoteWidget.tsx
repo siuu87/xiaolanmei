@@ -99,10 +99,15 @@ export function WindNoteWidget() {
         });
     };
     load();
+    // 6 秒还没回来就先别一直「读取中」，给个可重试的兜底
+    const guard = window.setTimeout(() => {
+      if (alive && !cached) setWeatherFailed(true);
+    }, 6000);
     const t = setInterval(load, 10 * 60_000);
     const clock = setInterval(() => setNow(new Date()), 60_000);
     return () => {
       alive = false;
+      window.clearTimeout(guard);
       clearInterval(t);
       clearInterval(clock);
     };

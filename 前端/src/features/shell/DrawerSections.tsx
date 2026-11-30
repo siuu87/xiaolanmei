@@ -12,20 +12,8 @@ import {
   CalendarDays,
   ChevronDown,
   ChevronRight,
-  Tv,
-  BookOpen,
-  Images,
-  Phone,
-  Utensils,
-  NotebookPen,
-  Moon,
-  Cake,
-  GraduationCap,
   Puzzle,
   Star,
-  Lightbulb,
-  Heart,
-  Gamepad2,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -173,40 +161,9 @@ const MODULE_GROUPS: ModuleGroup[] = [
   {
     title: '拾光',
     icon: Star,
-    // 与 TogetherPage 的滚轮保持一致（watch/read/gallery/food/diary/memorial/goodnight）
+    // 生活类全部收进拾光滚轮，首页这里只留一个入口
     entries: [
-      { to: '/watch', label: 'watch', hint: '电视 · 片单', icon: Tv },
-      { to: '/library', label: 'read', hint: '书架 · 管理', icon: BookOpen },
-      { to: '/gallery', label: 'gallery', hint: '相册 · 图像记忆', icon: Images },
-      { to: '/food', label: 'food', hint: '食谱 · 今天吃什么', icon: Utensils },
-      { to: '/diary', label: 'diary', hint: '日记 · 一天的时刻', icon: NotebookPen },
-      { to: '/memorial', label: 'memorial', hint: '纪念日 · 一起走过', icon: Cake },
-      { to: '/goodnight', label: 'goodnight', hint: '哄睡 · 陪睡', icon: Moon },
-    ],
-  },
-  {
-    title: '酒馆小手机',
-    icon: Phone,
-    entries: [
-      {
-        to: '/tavern',
-        label: '小手机',
-        hint: '角色卡 · 小世界书 · 朋友圈',
-        icon: Phone,
-      },
-    ],
-  },
-  {
-    title: '生活小趣味',
-    icon: Utensils,
-    entries: [
-      { to: '/food', label: '今天吃什么', icon: Utensils },
-      { to: '/wishlist', label: '灵感库', icon: Lightbulb },
-      { to: '/moments', label: '心动收藏', hint: '聊天里收进来的句子', icon: Heart },
-      { to: '/memorial', label: '纪念日', icon: Cake },
-      { to: '/schedule', label: '课程表', icon: GraduationCap },
-      { to: '/diary', label: '日记本', icon: NotebookPen },
-      { to: '/games', label: '游戏屋', hint: '和 AI 一起玩', icon: Gamepad2 },
+      { to: '/together', label: '拾光', hint: '生活、记录、娱乐都在这里', icon: Star },
     ],
   },
 ];
@@ -294,6 +251,7 @@ export function ModuleGroupCard({ title }: { title: string }) {
 export function ModuleCards() {
   // 默认展开「拾光」，首页一进来就能看到入口模块
   const [expanded, setExpanded] = useState<string | null>('拾光');
+  const navigate = useNavigate();
 
   return (
     <section className="px-4 pb-3">
@@ -302,6 +260,23 @@ export function ModuleCards() {
         <span className="h-px flex-1 bg-border/70" aria-hidden />
       </div>
       <div className="space-y-2.5">
+        {/* ST 单独一个图标，不跟拾光/生活混在一起 */}
+        <button
+          type="button"
+          onClick={() => navigate('/tavern')}
+          data-testid="st-entry"
+          className="paper-card flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:border-primary/30 active:scale-[0.99]"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#3E4C5E] text-[11px] font-semibold tracking-[0.1em] text-white shadow-sm">
+            ST
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13px] font-medium text-foreground">酒馆小手机</span>
+            <span className="mt-0.5 block text-[10.5px] text-muted-foreground">SillyTavern · 角色卡 / 朋友圈</span>
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+        </button>
+
         {MODULE_GROUPS.map((g) => (
           <GroupCard
             key={g.title}
