@@ -13,8 +13,6 @@ import {
   Gamepad2,
   ChevronRight,
   ArrowLeft,
-  ChevronUp,
-  ChevronDown,
   type LucideIcon,
 } from 'lucide-react';
 import { useBack } from '@/lib/navigateBack';
@@ -41,67 +39,102 @@ const BLOCKS: TogetherBlock[] = [
   { key: 'goodnight', label: 'goodnight', hint: '哄睡 · 陪睡', to: '/goodnight', icon: Moon },
 ];
 
-const ITEM_H = 82;
+const STEP = 360 / BLOCKS.length;
+const DIAL = 300;
+const RADIUS = 122;
+
+/** 把角度磨到最近的一格；顺时针/逆时针都取最短的那一格 */
+function snapIndex(angle: number): number {
+  const raw = Math.round(-angle / STEP);
+  return ((raw % BLOCKS.length) + BLOCKS.length) % BLOCKS.length;
+}
+
+function angleForIndex(index: number): number {
+  return -index * STEP;
+}
 
 /**
- * together · 滚轮选择（2026-11-29）
+ * 拾光 · 钟面选择（2026-11-30）
  *
- * 不再是四张平铺卡，而是「日夜相伴」式竖向滚轮：
- * 中间一格高亮，上下滚动吸附；停在哪就选哪，再点「进入」。
+ * 11 个入口围着表盘，12 点方向是当前项；拖表盘 / 滚轮旋转，
+ * 松手吸附到最近一格，点中间「进入」或再点当前图标进入。
  */
 export function TogetherPage() {
   const navigate = useNavigate();
   const goBack = useBack();
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState(0);
-  const raf = useRef<number | null>(null);
-
-  const scrollTo = (idx: number, smooth = true) => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const child = el.children[idx + 1] as HTMLElement | undefined;
-    if (!child) return;
-    el.scrollTo({ top: child.offsetTop - (el.clientHeight - ITEM_H) / 2, behavior: smooth ? 'smooth' : 'auto' });
-  };
+  const dialRef = useRef<HTMLDivElement>(null);
+  const [angle, setAngle] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+  const angleRef = useRef(0);
+  const dragRef = useRef<{ pointer: number; start: number } | null>(null);
 
   useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    requestAnimationFrame(() => scrollTo(0, false));
+    const t = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(t);
   }, []);
 
-  const onScroll = () => {
-    if (raf.current) return;
-    raf.current = requestAnimationFrame(() => {
-      raf.current = null;
-      const el = scrollRef.current;
-      if (!el) return;
-      const center = el.scrollTop + el.clientHeight / 2;
-      let best = 0;
-      let dist = Infinity;
-      for (let i = 0; i < BLOCKS.length; i++) {
-        const child = el.children[i + 1] as HTMLElement | undefined;
-        if (!child) continue;
-        const c = child.offsetTop + child.offsetHeight / 2;
-        const d = Math.abs(c - center);
-        if (d < dist) {
-          dist = d;
-          best = i;
-        }
-      }
-      setActive(best);
-    });
+  const active = snapIndex(angle);
+  const Current = BLOCKS[active];
+
+  const rotateTo = (index: number) => {
+    const a = angleForIndex(index);
+    angleRef.current = a;
+    setAngle(a);
   };
 
-  const choose = (idx: number) => {
-    if (idx === active) {
-      navigate(BLOCKS[idx].to);
+  const pointerAngle = (e: React.PointerEvent<HTMLDivElement>): number => {
+    const el = dialRef.current;
+    if (!el) return 0;
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    return (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+  };
+
+  const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = { pointer: pointerAngle(e), start: angleRef.current };
+    setDragging(true);
+  };
+
+  const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d) return;
+    let delta = pointerAngle(e) - d.pointer;
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+    const next = d.start + delta;
+    angleRef.current = next;
+    setAngle(next);
+  };
+
+  const onUp = () => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    setDragging(false);
+    rotateTo(snapIndex(angleRef.current));
+  };
+
+  const onWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const dir = e.deltaY > 0 ? -1 : 1;
+    const next = angleRef.current + dir * STEP;
+    angleRef.current = next;
+    setAngle(next);
+    window.setTimeout(() => {
+      if (!dragRef.current) rotateTo(snapIndex(angleRef.current));
+    }, 80);
+  };
+
+  const pick = (i: number) => {
+    if (i === active) {
+      navigate(BLOCKS[i].to);
       return;
     }
-    scrollTo(idx);
+    rotateTo(i);
   };
-
-  const Current = BLOCKS[active];
 
   return (
     <div className="relative flex min-h-full flex-col overflow-hidden bg-[var(--cal-bg)] text-[var(--cal-ink)]">
@@ -125,87 +158,99 @@ export function TogetherPage() {
         </header>
 
         <p className="mb-1 mt-5 text-center text-[11px] tracking-[0.12em] text-[var(--cal-muted)]">
-          滚到哪个，就陪你去哪
+          转一圈，挑一个今天想去的地方
         </p>
 
-        {/* 滚轮 */}
-        <div className="relative mt-3 h-[410px]">
-          {/* 中间高亮框 */}
+        <div className="mt-4 flex flex-1 flex-col items-center">
           <div
-            className="pointer-events-none absolute inset-x-3 top-1/2 z-10 -translate-y-1/2 rounded-2xl border border-[var(--cal-line)] bg-[var(--cal-accent-soft)]"
-            style={{ height: ITEM_H }}
-          />
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-24 bg-gradient-to-b from-[var(--cal-bg)] to-transparent" />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-24 bg-gradient-to-t from-[var(--cal-bg)] to-transparent" />
-
-          <div
-            ref={scrollRef}
-            onScroll={onScroll}
-            data-testid="together-wheel"
-            className="wheel-scroll relative z-0 h-[410px] snap-y snap-mandatory overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            style={{ scrollPaddingTop: (410 - ITEM_H) / 2, scrollPaddingBottom: (410 - ITEM_H) / 2 }}
+            ref={dialRef}
+            onPointerDown={onDown}
+            onPointerMove={onMove}
+            onPointerUp={onUp}
+            onPointerCancel={onUp}
+            onWheel={onWheel}
+            data-testid="together-clock"
+            className="relative touch-none select-none rounded-full border border-[var(--cal-line)] bg-[var(--cal-panel)] shadow-[0_24px_70px_-40px_rgba(0,0,0,0.45)]"
+            style={{ width: DIAL, height: DIAL, maxWidth: '100%' }}
           >
-            <div style={{ height: (410 - ITEM_H) / 2 }} aria-hidden />
+            {/* 12 个钟点刻度 */}
+            {Array.from({ length: 12 }).map((_, i) => (
+              <span
+                key={i}
+                aria-hidden
+                className="pointer-events-none absolute left-1/2 top-1/2 origin-top bg-[var(--cal-line)]"
+                style={{
+                  width: i % 3 === 0 ? 2 : 1,
+                  height: i % 3 === 0 ? 10 : 6,
+                  transform: `rotate(${i * 30}deg) translateY(-${DIAL / 2 - 10}px)`,
+                }}
+              />
+            ))}
+
+            {/* 12 点指针 */}
+            <span className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2 text-[9px] tracking-[0.2em] text-[var(--cal-accent)]">
+              ▲
+            </span>
+
+            {/* 表盘上的 11 个入口 */}
             {BLOCKS.map((b, i) => {
-              const selected = i === active;
               const Icon = b.icon;
+              const isActive = i === active;
+              const a = i * STEP + angle;
               return (
                 <button
                   key={b.key}
                   type="button"
-                  onClick={() => choose(i)}
-                  data-testid={`together-wheel-item-${b.key}`}
-                  data-active={selected ? '1' : '0'}
-                  className="flex snap-center items-center justify-between gap-3 px-6 transition-[transform,opacity] duration-200"
+                  onClick={() => pick(i)}
+                  aria-label={b.label}
+                  data-testid={`together-clock-item-${b.key}`}
+                  data-active={isActive ? '1' : '0'}
+                  className="absolute left-1/2 top-1/2 flex flex-col items-center gap-1"
                   style={{
-                    height: ITEM_H,
-                    transform: `scale(${selected ? 1 : 0.9})`,
-                    opacity: selected ? 1 : 0.42,
+                    transform: `translate(-50%, -50%) rotate(${a}deg) translateY(-${RADIUS}px) rotate(${-a}deg)`,
+                    transition: dragging ? 'none' : 'transform 320ms cubic-bezier(.22,1,.36,1)',
                   }}
                 >
-                  <span className="flex min-w-0 items-center gap-4">
-                    <span
-                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border transition ${
-                        selected
-                          ? 'border-[var(--cal-accent)] bg-[var(--cal-accent-soft)] text-[var(--cal-accent)]'
-                          : 'border-[var(--cal-line)] bg-[var(--cal-panel)] text-[var(--cal-muted)]'
-                      }`}
-                    >
-                      <Icon className="h-5 w-5" />
-                    </span>
-                    <span className="min-w-0 text-left">
-                      <span
-                        className={`block truncate font-serif tracking-[0.14em] ${
-                          selected ? 'text-[19px] text-[var(--cal-ink)]' : 'text-[16px] text-[var(--cal-muted)]'
-                        }`}
-                      >
-                        {b.label}
-                      </span>
-                      <span className="mt-0.5 block text-[10.5px] tracking-[0.1em] text-[var(--cal-muted)]">{b.hint}</span>
-                    </span>
+                  <span
+                    className={`flex h-10 w-10 items-center justify-center rounded-full border transition ${
+                      isActive
+                        ? 'border-[var(--cal-accent)] bg-[var(--cal-accent-soft)] text-[var(--cal-accent)] shadow-[0_0_20px_-6px_var(--cal-accent)]'
+                        : 'border-[var(--cal-line)] bg-[var(--cal-bg)] text-[var(--cal-muted)]'
+                    }`}
+                  >
+                    <Icon className="h-[17px] w-[17px]" />
                   </span>
-                  {selected && <ChevronRight className="h-4 w-4 shrink-0 text-[var(--cal-accent)]" />}
                 </button>
               );
             })}
-            <div style={{ height: (410 - ITEM_H) / 2 }} aria-hidden />
+
+            {/* 表盘中心：真实时间 + 当前项 + 进入 */}
+            <div className="absolute inset-[70px] flex flex-col items-center justify-center rounded-full border border-[var(--cal-line)] bg-[var(--cal-bg)] px-3 text-center">
+              <span className="font-serif text-[13px] tabular-nums tracking-[0.18em] text-[var(--cal-muted)]">
+                {now.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}
+              </span>
+              <span className="mt-1 max-w-full truncate font-serif text-[19px] tracking-[0.1em] text-[var(--cal-ink)]">
+                {Current.label}
+              </span>
+              <span className="mt-0.5 max-w-full truncate text-[9.5px] text-[var(--cal-muted)]">{Current.hint}</span>
+              <button
+                type="button"
+                onClick={() => navigate(Current.to)}
+                className="mt-2 flex items-center gap-0.5 rounded-full bg-[var(--cal-btn)] px-3 py-1 text-[10.5px] text-[var(--cal-btn-ink)] transition active:scale-95"
+              >
+                进入 <ChevronRight className="h-3 w-3" />
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div className="mt-4 flex items-center justify-center gap-3 text-[var(--cal-muted)]">
-          <ChevronUp className="h-3.5 w-3.5" />
-          <span className="text-[10px] tracking-[0.25em]">SCROLL</span>
-          <ChevronDown className="h-3.5 w-3.5" />
+          <p className="mt-4 flex items-center gap-2 text-[10px] tracking-[0.16em] text-[var(--cal-muted)]">
+            <span>拖动表盘</span>
+            <span className="h-1 w-1 rounded-full bg-[var(--cal-muted)]" />
+            <span>滚轮旋转</span>
+            <span className="h-1 w-1 rounded-full bg-[var(--cal-muted)]" />
+            <span>12 点方向为当前</span>
+          </p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => navigate(Current.to)}
-          className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-[var(--cal-line)] bg-[var(--cal-btn)] py-3 text-[13px] tracking-[0.16em] text-[var(--cal-btn-ink)] shadow-[0_14px_40px_-24px_rgba(0,0,0,0.35)] transition hover:opacity-90 active:scale-[0.99]"
-        >
-          进入 {Current.label}
-          <ChevronRight className="h-4 w-4" />
-        </button>
       </div>
     </div>
   );
