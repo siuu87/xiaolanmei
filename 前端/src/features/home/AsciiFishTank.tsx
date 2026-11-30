@@ -105,11 +105,28 @@ export function AsciiFishTank({ className = '' }: { className?: string }) {
   const spawnRef = useRef(0);
   const longTimerRef = useRef<number | null>(null);
   const longFiredRef = useRef(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const visibleRef = useRef(true);
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        visibleRef.current = entry.isIntersecting;
+      },
+      { rootMargin: '120px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   useEffect(() => {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const interval = reduce ? 380 : 100;
     const timer = window.setInterval(() => {
+      // 滚出屏幕就暂停模拟，别在后台白烧 CPU
+      if (!visibleRef.current) return;
       const fish = fishRef.current;
 
       // 气泡上浮、出界移除
@@ -209,6 +226,7 @@ export function AsciiFishTank({ className = '' }: { className?: string }) {
 
   return (
     <div
+      ref={rootRef}
       data-testid="ascii-fish-tank"
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}

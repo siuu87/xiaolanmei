@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.22.1",
+    "date": "2026-11-30",
+    "highlights": [
+      "鱼缸滚出屏幕后用 IntersectionObserver 暂停模拟，不再后台每 100ms 刷新",
+      "对照 fidgets 的自查结论：长列表/流式渲染才是主瓶颈，已做按帧合并与 content-visibility",
+      "保留各 fidget 效果的零依赖思路；暂不往聊天里硬塞拖拽头像小游戏"
+    ]
+  },
+  {
     "version": "0.22.0",
     "date": "2026-11-30",
     "highlights": [
