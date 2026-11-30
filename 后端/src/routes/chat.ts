@@ -55,6 +55,8 @@ interface ChatStreamBody {
   collectionId?: string | null;
   /** 深度研究：强制联网，多步搜索 + 读正文 + 引用报告 */
   research?: boolean;
+  /** 本轮附带的文档（原文 + 页码/工作表） */
+  documents?: { name?: string; text?: string; pages?: number; kind?: string }[];
 }
 
 const WEB_NOTE =
@@ -302,6 +304,15 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     const research = body.research === true;
     const web = body.web === true || research;
     const ragOn = body.rag !== false;
+    const documentBlock = (body.documents ?? [])
+      .filter((d) => typeof d?.text === 'string' && d.text.trim())
+      .slice(0, 3)
+      .map((d) => {
+        const name = String(d.name ?? '文件').slice(0, 120);
+        const pages = d.pages ? `（${d.pages} ${d.kind === 'sheet' ? '个工作表' : '页'}）` : '';
+        return `【文件：${name}${pages}】\n${String(d.text).slice(0, 60_000)}`;
+      })
+      .join('\n\n');
     /** 长短对话（2026-10-28）：实心爱心=长对话（工具 + Markdown，默认）；空心=短对话，像发消息一样 */
     const longChat = body.longChat !== false;
     const convId = body.conversationId ?? null;
@@ -447,6 +458,9 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       buildSummaryContext(convId),
       CODE_NOTE,
       research ? RESEARCH_NOTE : '',
+      documentBlock
+        ? `【用户上传的文档资料】以下内容来自本轮附件，已按页/工作表分段。回答时优先使用这些内容；引用具体位置时写成「文件名 p.页码」或「文件名 · 工作表名」。找不到就明说没写，不要编。\n\n${documentBlock}`
+        : '',
       web ? WEB_NOTE : '',
       longChat ? '' : SHORT_CHAT_NOTE,
       courseNote,

@@ -7,6 +7,13 @@ export interface ChatPayloadMessage {
   images?: string[];
 }
 
+export interface ChatDocument {
+  name: string;
+  text: string;
+  pages?: number;
+  kind?: string;
+}
+
 export interface StreamChatOptions {
   signal?: AbortSignal;
   conversationId?: string;
@@ -23,6 +30,8 @@ export interface StreamChatOptions {
   collectionId?: string | null;
   /** 深度研究：多步搜索 + 读正文 + 引用报告 */
   research?: boolean;
+  /** 本轮附带的文档（原文 + 页码/工作表），由后端注入系统上下文 */
+  documents?: ChatDocument[];
   onDelta?: (text: string) => void;
   onReasoning?: (text: string) => void;
   onToolCall?: (name: string) => void;
@@ -44,7 +53,7 @@ export interface StreamChatOptions {
  */
 export async function streamChat(
   messages: ChatPayloadMessage[],
-  { signal, conversationId, userMessageId, model, stationId, web, chatStyle, longChat, collectionId, research, onDelta, onReasoning, onToolCall, onNeedsConfirm, onMemoAdded, onIncomingCall, onGiftSent, onTaskSent, onDone, onError }: StreamChatOptions = {},
+  { signal, conversationId, userMessageId, model, stationId, web, chatStyle, longChat, collectionId, research, documents, onDelta, onReasoning, onToolCall, onNeedsConfirm, onMemoAdded, onIncomingCall, onGiftSent, onTaskSent, onDone, onError }: StreamChatOptions = {},
 ): Promise<void> {
   let res: Response;
   try {
@@ -62,6 +71,7 @@ export async function streamChat(
         ...(longChat === false ? { longChat: false } : {}),
         ...(collectionId ? { collectionId } : {}),
         ...(research ? { research: true } : {}),
+        ...(documents && documents.length ? { documents } : {}),
       }),
       signal,
     });

@@ -47,7 +47,7 @@ import { cn } from '@/lib/utils';
 import { useGoodnightStore } from '@/stores/goodnightStore';
 import { matchLocalIntent } from './assistant';
 import { PhotoStack } from '@/components/PhotoStack';
-import { streamChat, type ChatPayloadMessage } from '@/lib/api/chatStream';
+import { streamChat, type ChatPayloadMessage, type ChatDocument } from '@/lib/api/chatStream';
 import { buildSupportContext } from '@/features/tavern/phone/datacore/contextBridge';
 import { uploadImage, urlToDataUrl } from '@/lib/api/attachments';
 import { getSettings } from '@/lib/api/settings';
@@ -1091,6 +1091,7 @@ export function ChatPage() {
   const [vision, setVision] = useState<{ model: string | null } | null>(null);
   const [toolStatus, setToolStatus] = useState<string | null>(null);
   const [pendingImages, setPendingImages] = useState<ChatImage[]>([]);
+  const [pendingDocs, setPendingDocs] = useState<(ChatDocument & { chars?: number })[]>([]);
   const [stickerOpen, setStickerOpen] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
   /** 送礼物面板（2026-11-18：聊天里直接赠送，礼物本体落礼物盒、消息流落礼物卡） */
@@ -1415,6 +1416,7 @@ export function ChatPage() {
     userText: string,
     parentId: string,
     context: ChatPayloadMessage[],
+    documents?: ChatDocument[],
   ) => {
     const local = matchLocalIntent(userText);
     if (local !== null) {
@@ -1476,6 +1478,8 @@ export function ChatPage() {
       collectionId: activeProjectId ?? undefined,
       // 深度研究：强制联网 + 多步检索提示词
       research: researchMode || undefined,
+      // 本轮附件：后端注入系统上下文，带页码/工作表引用
+      documents: documents?.length ? documents : undefined,
       onDelta: (delta) => {
         updateMessage(assistantId, (prev) => ({ content: prev.content + delta }));
       },
@@ -1586,12 +1590,14 @@ export function ChatPage() {
             r.onerror = () => reject(new Error('读取文件失败'));
             r.readAsDataURL(f);
           });
-          const { text } = await parseWorldbookDocument({ name: f.name, data });
-          const snippet = text.slice(0, 6000);
-          setInput((prev) =>
-            `${prev}${prev ? '\n\n' : ''}【文件：${f.name}】\n${snippet}${text.length > snippet.length ? '\n…（已截断）' : ''}`,
+          const { text, pages, kind, chars } = await parseWorldbookDocument({ name: f.name, data });
+          setPendingDocs((prev) => [
+            ...prev.slice(0, 2),
+            { name: f.name, text, pages, kind, chars },
+          ]);
+          setToolStatus(
+            `已加入「${f.name}」${pages ? `（${pages} ${kind === 'sheet' ? '个工作表' : '页'}）` : ''}，发送时会带页码引用`,
           );
-          setToolStatus(`已把「${f.name}」转成文字放进输入框`);
           setTimeout(() => setToolStatus(null), 3000);
         } catch (e) {
           setToolStatus(`文件解析失败：${(e as Error).message}`);
@@ -1641,7 +1647,9 @@ export function ChatPage() {
 
   const send = async (overrideText?: string) => {
     const text = (overrideText ?? input).trim();
-    if ((!text && pendingImages.length === 0) || busy) return;
+    if ((!text && pendingImages.length === 0 && pendingDocs.length === 0) || busy) return;
+    const contentText = text || (pendingDocs.length ? '请阅读并分析我上传的文件。' : '');
+    const docs = pendingDocs;
     setInput('');
 
     const conv = useChatStore.getState().conversation;
@@ -1663,7 +1671,7 @@ export function ChatPage() {
     const userMsg: ChatMessage = {
       id: uid(),
       role: 'user',
-      content: text + imgText,
+      content: contentText + imgText,
       parentId,
       status: 'done',
       createdAt: Date.now(),
@@ -1674,6 +1682,7 @@ export function ChatPage() {
         : undefined,
     };
     setPendingImages([]);
+    setPendingDocs([]);
     await appendMessage(userMsg);
     setReplyToId(null);
 
@@ -1683,7 +1692,7 @@ export function ChatPage() {
       ? { ...toPayload(userMsg), content: `（引用 ${quoteMsg.label}）\n${userMsg.content}` }
       : toPayload(userMsg);
     setQuoteMsg(null);
-    await produceReply(text, userMsg.id, [...base, payloadUser]);
+    await produceReply(contentText, userMsg.id, [...base, payloadUser], docs);
   };
 
   /**
@@ -2553,6 +2562,30 @@ export function ChatPage() {
         style={{ paddingBottom: 'calc(var(--safe-b, 0px) + 1rem + 58px)' }}
       >
         {/* 没有可用模型站子时也不弹配置教程，避免挡聊天 */}
+        {pendingDocs.length > 0 && (
+          <div className="mx-auto mb-2 flex w-full max-w-3xl flex-wrap gap-2">
+            {pendingDocs.map((d, i) => (
+              <div
+                key={`${d.name}-${i}`}
+                className="flex max-w-full items-center gap-1.5 rounded-full border border-cyan-200/15 bg-[#0b2530]/90 px-2.5 py-1 text-[10.5px] text-cyan-100/75"
+              >
+                <FileText className="h-3 w-3 shrink-0 text-cyan-200/60" />
+                <span className="min-w-0 max-w-[12rem] truncate">{d.name}</span>
+                <span className="shrink-0 text-cyan-100/35">
+                  {d.pages ? `${d.pages}${d.kind === 'sheet' ? '表' : '页'}` : `${Math.round((d.chars ?? d.text.length) / 1000)}k`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPendingDocs((prev) => prev.filter((_, j) => j !== i))}
+                  aria-label={`移除 ${d.name}`}
+                  className="ml-0.5 shrink-0 text-cyan-100/35 hover:text-cyan-100"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         {researchMode && (
           <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-full border border-violet-300/25 bg-[#1b1430]/90 px-3 py-1 text-[11px] text-violet-100/85">
             <Telescope className="h-3 w-3 shrink-0" />

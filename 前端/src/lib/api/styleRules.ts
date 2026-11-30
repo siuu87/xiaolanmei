@@ -55,7 +55,7 @@ export const deleteStyleRule = (id: string) =>
 
 /** 文档转文字（PDF / DOCX / TXT / MD / JSON / HTML），世界书导入用 */
 export const parseWorldbookDocument = (input: { name: string; data: string }) =>
-  request<{ text: string; chars: number }>('/api/style-rules/parse-document', {
+  request<{ text: string; chars: number; pages?: number; kind?: string }>('/api/style-rules/parse-document', {
     method: 'POST',
     body: JSON.stringify(input),
   });
