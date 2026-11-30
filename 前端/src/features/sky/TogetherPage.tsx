@@ -104,7 +104,7 @@ export function TogetherPage() {
   const Current = BLOCKS[active];
 
   return (
-    <div className="relative flex min-h-full flex-col overflow-hidden bg-[#06141c] text-[#e7f3f5]">
+    <div className="relative flex min-h-full flex-col overflow-hidden bg-[var(--cal-bg)] text-[var(--cal-ink)]">
       <div className="pointer-events-none absolute -left-24 top-10 h-72 w-72 rounded-full bg-cyan-400/10 blur-3xl" />
       <div className="pointer-events-none absolute -right-20 bottom-0 h-64 w-64 rounded-full bg-sky-500/10 blur-3xl" />
 
@@ -114,17 +114,17 @@ export function TogetherPage() {
             type="button"
             onClick={goBack}
             aria-label="返回"
-            className="flex h-9 w-9 items-center justify-center rounded-full text-cyan-100/55 transition hover:bg-cyan-300/10"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--cal-muted)] transition hover:bg-[var(--cal-accent-soft)]"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
           <div className="absolute left-1/2 -translate-x-1/2 text-center">
-            <p className="text-[9px] tracking-[0.42em] text-cyan-200/35">MOMENTS</p>
-            <h1 className="mt-1 font-serif text-[17px] tracking-[0.18em] text-cyan-50/90">拾光</h1>
+            <p className="text-[9px] tracking-[0.42em] text-[var(--cal-muted)]">MOMENTS</p>
+            <h1 className="mt-1 font-serif text-[17px] tracking-[0.18em] text-[var(--cal-ink)]">拾光</h1>
           </div>
         </header>
 
-        <p className="mb-1 mt-5 text-center text-[11px] tracking-[0.12em] text-cyan-100/35">
+        <p className="mb-1 mt-5 text-center text-[11px] tracking-[0.12em] text-[var(--cal-muted)]">
           滚到哪个，就陪你去哪
         </p>
 
@@ -132,11 +132,11 @@ export function TogetherPage() {
         <div className="relative mt-3 h-[410px]">
           {/* 中间高亮框 */}
           <div
-            className="pointer-events-none absolute inset-x-3 top-1/2 z-10 -translate-y-1/2 rounded-2xl border border-cyan-200/20 bg-cyan-300/[0.035]"
+            className="pointer-events-none absolute inset-x-3 top-1/2 z-10 -translate-y-1/2 rounded-2xl border border-[var(--cal-line)] bg-[var(--cal-accent-soft)]"
             style={{ height: ITEM_H }}
           />
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-24 bg-gradient-to-b from-[#06141c] to-transparent" />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-24 bg-gradient-to-t from-[#06141c] to-transparent" />
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-24 bg-gradient-to-b from-[var(--cal-bg)] to-transparent" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-24 bg-gradient-to-t from-[var(--cal-bg)] to-transparent" />
 
           <div
             ref={scrollRef}
@@ -167,8 +167,8 @@ export function TogetherPage() {
                     <span
                       className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border transition ${
                         selected
-                          ? 'border-cyan-300/30 bg-cyan-300/10 text-cyan-200'
-                          : 'border-cyan-200/10 bg-white/[0.025] text-cyan-100/55'
+                          ? 'border-[var(--cal-accent)] bg-[var(--cal-accent-soft)] text-[var(--cal-accent)]'
+                          : 'border-[var(--cal-line)] bg-[var(--cal-panel)] text-[var(--cal-muted)]'
                       }`}
                     >
                       <Icon className="h-5 w-5" />
@@ -176,15 +176,15 @@ export function TogetherPage() {
                     <span className="min-w-0 text-left">
                       <span
                         className={`block truncate font-serif tracking-[0.14em] ${
-                          selected ? 'text-[19px] text-cyan-50' : 'text-[16px] text-cyan-100/55'
+                          selected ? 'text-[19px] text-[var(--cal-ink)]' : 'text-[16px] text-[var(--cal-muted)]'
                         }`}
                       >
                         {b.label}
                       </span>
-                      <span className="mt-0.5 block text-[10.5px] tracking-[0.1em] text-cyan-100/35">{b.hint}</span>
+                      <span className="mt-0.5 block text-[10.5px] tracking-[0.1em] text-[var(--cal-muted)]">{b.hint}</span>
                     </span>
                   </span>
-                  {selected && <ChevronRight className="h-4 w-4 shrink-0 text-cyan-200/70" />}
+                  {selected && <ChevronRight className="h-4 w-4 shrink-0 text-[var(--cal-accent)]" />}
                 </button>
               );
             })}
@@ -192,7 +192,7 @@ export function TogetherPage() {
           </div>
         </div>
 
-        <div className="mt-4 flex items-center justify-center gap-3 text-cyan-100/25">
+        <div className="mt-4 flex items-center justify-center gap-3 text-[var(--cal-muted)]">
           <ChevronUp className="h-3.5 w-3.5" />
           <span className="text-[10px] tracking-[0.25em]">SCROLL</span>
           <ChevronDown className="h-3.5 w-3.5" />
@@ -201,7 +201,7 @@ export function TogetherPage() {
         <button
           type="button"
           onClick={() => navigate(Current.to)}
-          className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-cyan-300/25 bg-[#0d3b47] py-3 text-[13px] tracking-[0.16em] text-cyan-50 shadow-[0_14px_40px_-24px_rgba(0,220,255,0.5)] transition hover:bg-[#115061] active:scale-[0.99]"
+          className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-[var(--cal-line)] bg-[var(--cal-btn)] py-3 text-[13px] tracking-[0.16em] text-[var(--cal-btn-ink)] shadow-[0_14px_40px_-24px_rgba(0,0,0,0.35)] transition hover:opacity-90 active:scale-[0.99]"
         >
           进入 {Current.label}
           <ChevronRight className="h-4 w-4" />

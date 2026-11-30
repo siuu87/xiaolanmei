@@ -30,7 +30,7 @@ export function BottomNav() {
       className="fixed inset-x-0 bottom-0 z-[1100] flex justify-center px-3"
       style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 8px)' }}
     >
-      <div className="flex w-full max-w-md items-center justify-around rounded-[22px] border border-cyan-200/12 bg-[#071821]/92 px-1.5 py-1.5 shadow-[0_-10px_40px_-24px_rgba(0,220,255,0.45)] backdrop-blur-xl">
+      <div className="flex w-full max-w-md items-center justify-around rounded-[22px] border border-[var(--cal-line)] bg-[var(--cal-panel)] px-1.5 py-1.5 shadow-[0_-10px_40px_-24px_rgba(0,0,0,0.25)] backdrop-blur-xl dark:shadow-[0_-10px_40px_-24px_rgba(0,220,255,0.45)]">
         {TABS.map((t) => (
           <NavLink
             key={t.to}
@@ -39,16 +39,16 @@ export function BottomNav() {
             className={({ isActive }) =>
               cn(
                 'relative flex h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95',
-                isActive ? 'text-cyan-100' : 'text-cyan-100/42 hover:text-cyan-100/70',
+                isActive ? 'text-[var(--cal-ink)]' : 'text-[var(--cal-muted)] hover:text-[var(--cal-ink)]',
               )
             }
           >
             {({ isActive }) => (
               <>
                 {isActive && (
-                  <span className="absolute inset-x-2 top-0 h-px rounded-full bg-cyan-200/70" aria-hidden />
+                  <span className="absolute inset-x-2 top-0 h-px rounded-full bg-[var(--cal-accent)]" aria-hidden />
                 )}
-                <t.icon className={cn('h-[17px] w-[17px]', isActive && 'drop-shadow-[0_0_8px_rgba(120,230,255,0.45)]')} />
+                <t.icon className={cn('h-[17px] w-[17px]', isActive && 'text-[var(--cal-accent)]')} />
                 <span className="text-[8.5px] tracking-[0.08em]">{t.label}</span>
               </>
             )}

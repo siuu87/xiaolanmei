@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageShell } from '@/components/PageShell';
-import { Settings2 } from 'lucide-react';
+import { Settings2, Sun, Moon } from 'lucide-react';
+import { useAppStore } from '@/stores/appStore';
 import { AvatarContent } from '@/components/AvatarContent';
 import { ProfileCoverSheet, ProfileStats } from '@/components/ProfileCoverSheet';
 import { CalendarCard } from '@/features/home/CalendarCard';
@@ -37,6 +38,8 @@ export function MePage() {
   const signature = useProfileStore((s) => s.signature);
   const setDescription = useProfileStore((s) => s.setDescription);
   const setSignature = useProfileStore((s) => s.setSignature);
+  const theme = useAppStore((s) => s.theme);
+  const setTheme = useAppStore((s) => s.setTheme);
 
   const conversation = useChatStore((s) => s.conversation);
 
@@ -85,14 +88,24 @@ export function MePage() {
       eyebrow="ME"
       testId="me-page"
       right={
-        <button
-          type="button"
-          onClick={() => navigate('/settings')}
-          aria-label="设置"
-          className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-2"
-        >
-          <Settings2 className="h-4 w-4" />
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            aria-label={theme === 'dark' ? '切到浅色' : '切到深色'}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-2"
+          >
+            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/settings')}
+            aria-label="设置"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-2"
+          >
+            <Settings2 className="h-4 w-4" />
+          </button>
+        </>
       }
       bodyClassName="px-0 pb-6 pt-0"
     >

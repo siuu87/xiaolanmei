@@ -1371,3 +1371,27 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 96px;
 }
+
+/* 浅色 / 深色双主题的低层色板（木星） */
+:root {
+  --cal-bg: #f4f2ef;
+  --cal-panel: #ffffff;
+  --cal-ink: #36404b;
+  --cal-muted: #8a93a0;
+  --cal-line: rgba(54, 64, 75, 0.12);
+  --cal-accent: #5f7f8c;
+  --cal-accent-soft: rgba(95, 127, 140, 0.12);
+  --cal-btn: #3e4c5e;
+  --cal-btn-ink: #ffffff;
+}
+.dark {
+  --cal-bg: #06141c;
+  --cal-panel: #0a2029;
+  --cal-ink: #e7f3f5;
+  --cal-muted: rgba(167, 232, 240, 0.46);
+  --cal-line: rgba(120, 220, 255, 0.15);
+  --cal-accent: #7dd3e0;
+  --cal-accent-soft: rgba(120, 220, 255, 0.1);
+  --cal-btn: #0e4b5b;
+  --cal-btn-ink: #e6f7f9;
+}
