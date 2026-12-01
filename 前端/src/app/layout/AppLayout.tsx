@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
-import { useAppStore, ACCENT_HSL, type Accent, type NumFont, type Theme } from '@/stores/appStore';
+import { useAppStore, type Accent, type NumFont, type Theme } from '@/stores/appStore';
 import { useBubbleTheme, type BubbleTheme } from '@/features/chat/bubbleTheme';
 import { useImmersiveStore } from '@/stores/immersiveStore';
 import { cn } from '@/lib/utils';
@@ -33,7 +33,6 @@ export function AppLayout() {
   const setSkin = useAppStore((s) => s.setSkin);
   const immersive = useImmersiveStore((s) => s.immersive);
   const numFont = useAppStore((s) => s.numFont);
-  const accent = useAppStore((s) => s.accent);
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -98,13 +97,14 @@ export function AppLayout() {
     document.documentElement.setAttribute('data-num-font', numFont);
   }, [numFont]);
 
-  // 强调色：覆盖 --primary / --ring（浅色与深色都生效）
+  // 北欧中性：不再按彩色 accent 覆盖，浅色用墨黑、深色用近白，保证按钮对比
   useEffect(() => {
-    const hsl = ACCENT_HSL[accent];
     const root = document.documentElement;
-    root.style.setProperty('--primary', hsl);
-    root.style.setProperty('--ring', hsl);
-  }, [accent]);
+    const dark = theme === 'dark';
+    root.style.setProperty('--primary', dark ? '0 0% 96%' : '240 6% 10%');
+    root.style.setProperty('--primary-foreground', dark ? '240 6% 10%' : '0 0% 98%');
+    root.style.setProperty('--ring', dark ? '0 0% 96%' : '240 6% 10%');
+  }, [theme]);
 
   /**
    * 内置 AI 调外观：后端存带 version 的白名单预设，前端只在 version 变化时应用一次。

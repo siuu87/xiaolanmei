@@ -124,7 +124,7 @@ export function ProjectDetailPage() {
         <button
           type="button"
           onClick={enterChat}
-          className="mb-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#0e4b5b] py-2.5 text-[13px] font-medium text-[#e6f7f9] transition hover:bg-[#126175]"
+          className="mb-4 flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-2.5 text-[13px] font-medium text-primary-foreground transition hover:opacity-90"
         >
           <MessageSquare className="h-4 w-4" /> 在这个项目里聊天
         </button>
@@ -173,7 +173,7 @@ export function ProjectDetailPage() {
             type="button"
             onClick={() => void addText()}
             disabled={busy || !text.trim()}
-            className="flex items-center gap-1 rounded-lg bg-[#0e4b5b] px-3 py-1.5 text-[12px] text-[#e6f7f9] transition hover:bg-[#126175] disabled:opacity-50"
+            className="flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-[12px] text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
           >
             <Plus className="h-3.5 w-3.5" /> 加入项目
           </button>

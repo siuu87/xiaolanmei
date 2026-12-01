@@ -1782,11 +1782,390 @@ body {
 
 .goodnight-page {
   background:
-    radial-gradient(90% 55% at 78% -10%, rgba(107, 122, 106, 0.18), transparent 62%),
+    radial-gradient(90% 55% at 78% -10%, rgba(255, 255, 255, 0.9), transparent 62%),
     linear-gradient(180deg, hsl(var(--page-bg)), hsl(var(--page-bg)));
 }
 .dark .goodnight-page {
   background:
-    radial-gradient(80% 50% at 78% -10%, rgba(111, 141, 132, 0.16), transparent 62%),
+    radial-gradient(80% 50% at 78% -10%, rgba(255, 255, 255, 0.06), transparent 62%),
     linear-gradient(180deg, hsl(var(--page-bg)), hsl(var(--page-bg)));
 }
+
+/* ==========================================================================
+   Nordic glass — 2026-12-01
+   白 / 灰 / 黑，柔光阴影，大留白；毛玻璃只做分层，不做彩色滤镜。
+   ========================================================================== */
+:root {
+  --background: 240 5% 96%;
+  --foreground: 240 5% 10%;
+  --card: 0 0% 100%;
+  --card-foreground: 240 5% 10%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 240 5% 10%;
+  --primary: 240 6% 10%;
+  --primary-foreground: 0 0% 98%;
+  --secondary: 240 5% 92%;
+  --secondary-foreground: 240 5% 16%;
+  --muted: 240 5% 93%;
+  --muted-foreground: 240 4% 45%;
+  --accent: 240 5% 90%;
+  --accent-foreground: 240 5% 14%;
+  --destructive: 0 0% 22%;
+  --destructive-foreground: 0 0% 98%;
+  --border: 240 5% 86%;
+  --input: 240 5% 86%;
+  --ring: 240 6% 10%;
+  --bubble-ai: 0 0% 100%;
+  --bubble-me: 240 6% 12%;
+
+  --brand: 240 6% 10%;
+  --brand-soft: 240 5% 91%;
+  --brand-ink: 240 6% 10%;
+  --gold: 240 4% 46%;
+  --gold-soft: 240 5% 93%;
+  --on-gold: 0 0% 98%;
+  --glow: 240 5% 91%;
+  --shadow-color: 240 5% 12%;
+
+  --page-bg: 240 5% 96%;
+  --page-line: 240 5% 88%;
+  --surface: 0 0% 100%;
+  --surface-2: 240 5% 93%;
+  --surface-3: 240 5% 88%;
+
+  --chat-bg: 240 5% 96%;
+  --chat-bar: 0 0% 100%;
+  --chat-pill: 0 0% 100%;
+  --chat-pill-fg: 240 5% 12%;
+  --chat-line: 240 5% 86%;
+  --chat-me: 240 6% 12%;
+  --chat-me-fg: 0 0% 98%;
+  --chat-ai: 0 0% 100%;
+  --chat-ai-fg: 240 5% 14%;
+  --chat-meta: 240 4% 48%;
+  --chat-quote: 240 5% 94%;
+  --chat-quote-line: 240 5% 86%;
+  --chat-accent: 240 6% 10%;
+  --chat-accent-fg: 0 0% 98%;
+  --chat-sheet: 0 0% 100%;
+
+  --jp-paper: #f3f3f4;
+  --jp-paper-2: #ebebed;
+  --jp-ink: #18181a;
+  --jp-ink-soft: #77777d;
+  --jp-moss: #77777d;
+  --jp-sumi: #1b1b1f;
+  --jp-shu: #a1a1a7;
+  --jp-washi-line: rgba(20, 20, 22, 0.032);
+  --glass-fill: linear-gradient(155deg, rgba(255, 255, 255, 0.74) 0%, rgba(255, 255, 255, 0.46) 100%);
+  --glass-fill-strong: linear-gradient(160deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.66));
+  --glass-border: rgba(255, 255, 255, 0.86);
+  --glass-highlight: rgba(255, 255, 255, 0.96);
+  --glass-shadow: 0 26px 64px -46px rgba(20, 20, 24, 0.42);
+  --glass-blur: 22px;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.3'/%3E%3C/svg%3E");
+
+  --cal-bg: #f2f2f3;
+  --cal-panel: rgba(255, 255, 255, 0.74);
+  --cal-ink: #1b1b1f;
+  --cal-muted: #7d7d84;
+  --cal-line: rgba(20, 20, 22, 0.12);
+  --cal-accent: #18181a;
+  --cal-accent-soft: rgba(24, 24, 26, 0.07);
+  --cal-btn: #18181a;
+  --cal-btn-ink: #ffffff;
+}
+
+.dark {
+  --background: 240 4% 8%;
+  --foreground: 0 0% 94%;
+  --card: 240 4% 12%;
+  --card-foreground: 0 0% 94%;
+  --popover: 240 4% 13%;
+  --popover-foreground: 0 0% 94%;
+  --primary: 0 0% 96%;
+  --primary-foreground: 240 6% 10%;
+  --secondary: 240 4% 16%;
+  --secondary-foreground: 0 0% 90%;
+  --muted: 240 4% 16%;
+  --muted-foreground: 240 3% 62%;
+  --accent: 240 4% 19%;
+  --accent-foreground: 0 0% 92%;
+  --destructive: 0 0% 78%;
+  --destructive-foreground: 240 4% 8%;
+  --border: 240 4% 22%;
+  --input: 240 4% 22%;
+  --ring: 0 0% 92%;
+  --bubble-ai: 240 4% 13%;
+  --bubble-me: 240 4% 24%;
+
+  --brand: 0 0% 94%;
+  --brand-soft: 240 4% 18%;
+  --brand-ink: 0 0% 94%;
+  --gold: 240 3% 64%;
+  --gold-soft: 240 4% 16%;
+  --on-gold: 240 4% 8%;
+  --glow: 240 4% 20%;
+  --shadow-color: 0 0% 0%;
+
+  --page-bg: 240 4% 8%;
+  --page-line: 240 4% 20%;
+  --surface: 240 4% 12%;
+  --surface-2: 240 4% 16%;
+  --surface-3: 240 4% 21%;
+
+  --chat-bg: 240 4% 8%;
+  --chat-bar: 240 4% 11%;
+  --chat-pill: 240 4% 14%;
+  --chat-pill-fg: 0 0% 92%;
+  --chat-line: 240 4% 22%;
+  --chat-me: 240 4% 24%;
+  --chat-me-fg: 0 0% 96%;
+  --chat-ai: 240 4% 13%;
+  --chat-ai-fg: 0 0% 92%;
+  --chat-meta: 240 3% 58%;
+  --chat-quote: 240 4% 17%;
+  --chat-quote-line: 240 4% 24%;
+  --chat-accent: 0 0% 96%;
+  --chat-accent-fg: 240 6% 10%;
+  --chat-sheet: 240 4% 11%;
+
+  --jp-paper: #161618;
+  --jp-paper-2: #1d1d20;
+  --jp-ink: #f1f1f2;
+  --jp-ink-soft: #9c9ca3;
+  --jp-moss: #a8a8ae;
+  --jp-sumi: #f2f2f3;
+  --jp-shu: #888890;
+  --jp-washi-line: rgba(255, 255, 255, 0.026);
+  --glass-fill: linear-gradient(155deg, rgba(42, 42, 47, 0.64) 0%, rgba(26, 26, 30, 0.44) 100%);
+  --glass-fill-strong: linear-gradient(160deg, rgba(48, 48, 54, 0.84), rgba(28, 28, 32, 0.68));
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-highlight: rgba(255, 255, 255, 0.09);
+  --glass-shadow: 0 28px 72px -46px #000;
+  --glass-blur: 20px;
+
+  --cal-bg: #141416;
+  --cal-panel: rgba(32, 32, 36, 0.74);
+  --cal-ink: #f2f2f3;
+  --cal-muted: #9a9aa2;
+  --cal-line: rgba(255, 255, 255, 0.12);
+  --cal-accent: #f2f2f3;
+  --cal-accent-soft: rgba(255, 255, 255, 0.08);
+  --cal-btn: #f2f2f3;
+  --cal-btn-ink: #141416;
+}
+
+body {
+  background-color: hsl(var(--page-bg));
+  background-image:
+    radial-gradient(110% 70% at 50% -12%, rgba(255, 255, 255, 0.9), transparent 62%),
+    radial-gradient(80% 55% at 104% 100%, rgba(20, 20, 22, 0.035), transparent 66%);
+  background-attachment: fixed;
+}
+.dark body {
+  background-color: hsl(var(--page-bg));
+  background-image:
+    radial-gradient(110% 65% at 50% -10%, rgba(255, 255, 255, 0.055), transparent 62%),
+    radial-gradient(70% 50% at 100% 100%, rgba(255, 255, 255, 0.025), transparent 65%);
+}
+
+.page-wash {
+  height: 300px;
+  background:
+    radial-gradient(90% 65% at 76% -16%, rgba(255, 255, 255, 0.95), transparent 64%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.34), transparent 80%);
+}
+.dark .page-wash {
+  background:
+    radial-gradient(90% 65% at 76% -16%, rgba(255, 255, 255, 0.06), transparent 64%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.018), transparent 80%);
+}
+.page-wash::after {
+  display: none;
+}
+
+.paper-card,
+.glass {
+  border-radius: 22px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.02);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.02);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--glass-shadow);
+}
+.paper-card {
+  position: relative;
+}
+.paper-card::before,
+.glass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: var(--grain);
+  background-size: 160px 160px;
+  opacity: 0.018;
+  pointer-events: none;
+}
+.paper-card::after,
+.glass::after {
+  display: none;
+}
+.dark .paper-card::before,
+.dark .glass::before {
+  opacity: 0.014;
+}
+
+.page-topbar {
+  background: linear-gradient(180deg, rgba(252, 252, 253, 0.9), rgba(248, 248, 249, 0.62));
+  -webkit-backdrop-filter: blur(22px) saturate(1.04);
+  backdrop-filter: blur(22px) saturate(1.04);
+  border-bottom-color: rgba(20, 20, 22, 0.08);
+}
+.dark .page-topbar {
+  background: linear-gradient(180deg, rgba(18, 18, 21, 0.94), rgba(18, 18, 21, 0.66));
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.eyebrow {
+  font-family: var(--font-sans-stack);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--jp-ink-soft);
+  opacity: 0.72;
+}
+.display {
+  font-family: var(--font-sans-stack);
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+.section-title {
+  font-family: var(--font-sans-stack);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.section-title::before {
+  content: '';
+  width: 14px;
+  height: 1px;
+  flex: 0 0 14px;
+  border-radius: 0;
+  background: var(--jp-ink-soft);
+  opacity: 0.55;
+}
+.icon-btn {
+  border-radius: 9999px;
+  border-color: var(--glass-border);
+  background: var(--glass-fill-strong);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 10px 22px -22px rgba(20, 20, 24, 0.46);
+}
+.icon-btn:hover {
+  background: var(--glass-fill);
+}
+.chip {
+  border-radius: 999px;
+  border-color: var(--cal-line);
+  background: rgba(255, 255, 255, 0.34);
+  letter-spacing: 0.03em;
+}
+.dark .chip {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+[data-testid='bottom-nav'] > div {
+  border-radius: 26px !important;
+  border-color: var(--glass-border) !important;
+  background: var(--glass-fill-strong) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(1.04);
+  backdrop-filter: blur(28px) saturate(1.04);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 18px 48px -30px rgba(20, 20, 24, 0.4) !important;
+}
+
+.profile-cover {
+  background:
+    radial-gradient(120% 160% at 82% -30%, rgba(255, 255, 255, 0.96), transparent 58%),
+    linear-gradient(135deg, #f7f7f8 0%, #e9e9ec 54%, #dcdce1 100%);
+}
+.dark .profile-cover {
+  background:
+    radial-gradient(120% 160% at 82% -30%, rgba(255, 255, 255, 0.08), transparent 58%),
+    linear-gradient(135deg, #242427 0%, #1b1b1e 54%, #2c2c31 100%);
+}
+.profile-cover::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(20, 20, 22, 0.12), transparent);
+}
+.profile-cover span {
+  background: rgba(255, 255, 255, 0.38) !important;
+}
+.dark .profile-cover span {
+  background: rgba(255, 255, 255, 0.055) !important;
+}
+.profile-sheet {
+  background: linear-gradient(180deg, rgba(252, 252, 253, 0.96), rgba(247, 247, 248, 0.9)) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(1.02);
+  backdrop-filter: blur(24px) saturate(1.02);
+  border-top: 1px solid rgba(255, 255, 255, 0.8);
+}
+.dark .profile-sheet {
+  background: linear-gradient(180deg, rgba(24, 24, 27, 0.96), rgba(18, 18, 21, 0.92)) !important;
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+[data-testid='chat-topbar'] button {
+  border-color: var(--glass-border) !important;
+  background: var(--glass-fill-strong) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(1.02);
+  backdrop-filter: blur(20px) saturate(1.02);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 10px 24px -22px rgba(20, 20, 24, 0.4);
+}
+.bg-chat-pill {
+  border-color: var(--glass-border);
+  background: var(--glass-fill-strong);
+  -webkit-backdrop-filter: blur(18px) saturate(1.02);
+  backdrop-filter: blur(18px) saturate(1.02);
+}
+.bg-chat-ai {
+  border: 1px solid var(--glass-border);
+  background: color-mix(in hsl, var(--card) 90%, transparent);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+.dark .bg-chat-ai {
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.jp-icon {
+  border-radius: 12px !important;
+  background: var(--jp-paper-2) !important;
+  color: var(--jp-ink-soft) !important;
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+
+.goodnight-page {
+  background:
+    radial-gradient(90% 55% at 78% -10%, rgba(255, 255, 255, 0.94), transparent 62%),
+    linear-gradient(180deg, hsl(var(--page-bg)), hsl(var(--page-bg)));
+}
+.dark .goodnight-page {
+  background:
+    radial-gradient(80% 50% at 78% -10%, rgba(255, 255, 255, 0.05), transparent 62%),
+    linear-gradient(180deg, hsl(var(--page-bg)), hsl(var(--page-bg)));
+}
+

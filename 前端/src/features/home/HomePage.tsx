@@ -4,9 +4,9 @@ import { AvatarContent } from '@/components/AvatarContent';
 import { TodoCard } from './TodoCard';
 
 import { useProfileStore } from '@/stores/profileStore';
-import { ModuleCards } from '@/features/shell/DrawerSections';
 import { WidgetRow } from './WidgetRow';
 import { WindNoteWidget } from './WindNoteWidget';
+import { LifeGrid } from './LifeGrid';
 import { useNotesStore } from '@/features/notes/notesStore';
 import { loveDays, LOVE_START } from '@/features/shell/loveDays';
 import { MemorialRings } from './MemorialRings';
@@ -115,8 +115,8 @@ export function HomePage() {
         <MemorialRings />
 
         <div className="relative mt-4 space-y-4">
-          {/* 模块区：拾光默认展开，放在最前，进首页就能看到入口 */}
-          <ModuleCards />
+          {/* 生活入口：纪念日 / 相册 / 日记本 / 拾光 */}
+          <LifeGrid />
 
           {/* 待办卡：独立一张卡 */}
           <TodoCard />

@@ -80,7 +80,7 @@ export function ProjectsPage() {
             type="button"
             disabled={busy || !name.trim()}
             onClick={() => void create()}
-            className="flex items-center gap-1 rounded-xl bg-[#0e4b5b] px-3 py-2 text-[12px] font-medium text-[#e6f7f9] transition hover:bg-[#126175] disabled:opacity-50"
+            className="flex items-center gap-1 rounded-xl bg-primary px-3 py-2 text-[12px] font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
           >
             <FolderPlus className="h-4 w-4" /> 新建
           </button>

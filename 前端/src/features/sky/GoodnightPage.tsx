@@ -43,7 +43,7 @@ type LayerKind = 'rain' | 'fire' | 'wind';
 type BedKind = 'heart';
 type AmbientKind = LayerKind | BedKind;
 
-const GN_ACCENT = '#6d7f6d'; // 苔绿强调色，深/浅主题共用
+const GN_ACCENT = 'var(--cal-accent)'; // 跟随北欧中性主题：浅色墨黑 / 深色近白
 
 function formatTime(sec: number | null): string {
   if (sec == null || !Number.isFinite(sec)) return '--:--';
@@ -638,12 +638,12 @@ export function GoodnightPage() {
             aria-hidden
           />
           <div
-            className="relative grid aspect-square w-full place-items-center overflow-hidden rounded-[22px] bg-gradient-to-br from-[#e7dfd1] via-[#d8d3c5] to-[#b9c6ba] p-7 text-center shadow-[0_24px_70px_-32px_rgba(43,38,32,0.55)] dark:from-[#23302b] dark:via-[#303d34] dark:to-[#4a4a38]"
+            className="relative grid aspect-square w-full place-items-center overflow-hidden rounded-[26px] bg-gradient-to-br from-[#f4f4f5] via-[#e8e8eb] to-[#d2d2d7] p-7 text-center shadow-[0_26px_70px_-40px_rgba(20,20,24,0.35)] dark:from-[#26262a] dark:via-[#1c1c20] dark:to-[#303036]"
           >
-            <span className="absolute left-5 top-5 rounded-full bg-white/40 px-3 py-1 text-[11px] font-medium text-[#2b2620] backdrop-blur dark:bg-black/25 dark:text-[#eae3d6]">
+            <span className="absolute left-5 top-5 rounded-full bg-white/45 px-3 py-1 text-[11px] font-medium text-foreground backdrop-blur dark:bg-white/[0.06]">
               他的话
             </span>
-            <p className="display px-4 text-2xl font-medium leading-relaxed text-[#2b2620] dark:text-[#eae3d6]">
+            <p className="display px-4 text-2xl font-medium leading-relaxed text-foreground">
               {coverText}
             </p>
           </div>
@@ -883,7 +883,7 @@ export function GoodnightPage() {
                     )}
                     style={
                       replayId === it.id && playing
-                        ? { background: 'rgba(139,124,246,0.16)', borderColor: GN_ACCENT }
+                        ? { background: 'var(--cal-accent-soft)', borderColor: GN_ACCENT }
                         : undefined
                     }
                   >

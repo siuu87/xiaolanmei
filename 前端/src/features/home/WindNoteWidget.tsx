@@ -223,7 +223,7 @@ export function WindNoteWidget() {
                       e.stopPropagation();
                       toggleTodo(t.id);
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left transition hover:bg-cyan-300/10"
+                    className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left transition hover:bg-muted"
                   >
                     <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[var(--cal-accent)] text-transparent">
                       <Check className="h-2.5 w-2.5" />

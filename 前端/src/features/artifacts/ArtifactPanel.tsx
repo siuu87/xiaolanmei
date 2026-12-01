@@ -76,37 +76,37 @@ export function ArtifactPanel({ artifact, onClose }: { artifact: Artifact | null
   return createPortal(
     <div className="fixed inset-0 z-[120] flex justify-end" data-testid="artifact-panel">
       <button type="button" aria-label="关闭预览" onClick={onClose} className="absolute inset-0 bg-black/55" />
-      <section className="relative flex h-full w-full max-w-[620px] flex-col border-l border-cyan-200/15 bg-[#07151d] text-[#e7f3f5] shadow-2xl md:max-w-[680px]">
-        <header className="flex items-center gap-2 border-b border-cyan-200/10 px-4 py-3">
-          <Code2 className="h-4 w-4 text-cyan-300" />
+      <section className="relative flex h-full w-full max-w-[620px] flex-col border-l border-border bg-page-bg text-foreground shadow-2xl md:max-w-[680px]">
+        <header className="flex items-center gap-2 border-b border-border px-4 py-3">
+          <Code2 className="h-4 w-4 text-foreground/75" />
           <div className="min-w-0 flex-1">
             <h2 className="truncate font-serif text-[14px]">{artifact.title}</h2>
-            <p className="text-[10px] uppercase tracking-[0.2em] text-cyan-100/35">{artifact.lang}</p>
+            <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">{artifact.lang}</p>
           </div>
-          <button type="button" onClick={() => void copy()} className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-cyan-300/10" aria-label="复制">
-            {copied ? <Check className="h-4 w-4 text-emerald-300" /> : <Copy className="h-4 w-4" />}
+          <button type="button" onClick={() => void copy()} className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-muted" aria-label="复制">
+            {copied ? <Check className="h-4 w-4 text-foreground" /> : <Copy className="h-4 w-4" />}
           </button>
-          <button type="button" onClick={download} className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-cyan-300/10" aria-label="下载">
+          <button type="button" onClick={download} className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-muted" aria-label="下载">
             <Download className="h-4 w-4" />
           </button>
-          <button type="button" onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-cyan-300/10" aria-label="关闭">
+          <button type="button" onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-muted" aria-label="关闭">
             <X className="h-4 w-4" />
           </button>
         </header>
 
         {preview && (
-          <div className="flex gap-1 border-b border-cyan-200/10 px-3 py-1.5">
+          <div className="flex gap-1 border-b border-border px-3 py-1.5">
             <button
               type="button"
               onClick={() => setTab('preview')}
-              className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] ${tab === 'preview' ? 'bg-cyan-300/15 text-cyan-100' : 'text-cyan-100/45'}`}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] ${tab === 'preview' ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
             >
               <Eye className="h-3 w-3" /> 预览
             </button>
             <button
               type="button"
               onClick={() => setTab('code')}
-              className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] ${tab === 'code' ? 'bg-cyan-300/15 text-cyan-100' : 'text-cyan-100/45'}`}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] ${tab === 'code' ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
             >
               <Code2 className="h-3 w-3" /> 代码
             </button>
@@ -128,7 +128,7 @@ export function ArtifactPanel({ artifact, onClose }: { artifact: Artifact | null
               />
             )
           ) : (
-            <pre className="whitespace-pre-wrap break-words px-4 py-4 font-mono text-[12px] leading-6 text-cyan-50/85">
+            <pre className="whitespace-pre-wrap break-words px-4 py-4 font-mono text-[12px] leading-6 text-foreground/85">
               <code>{artifact.code}</code>
             </pre>
           )}

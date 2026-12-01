@@ -2584,18 +2584,18 @@ export function ChatPage() {
             {pendingDocs.map((d, i) => (
               <div
                 key={`${d.name}-${i}`}
-                className="flex max-w-full items-center gap-1.5 rounded-full border border-cyan-200/15 bg-[#0b2530]/90 px-2.5 py-1 text-[10.5px] text-cyan-100/75"
+                className="flex max-w-full items-center gap-1.5 rounded-full border border-[var(--cal-line)] bg-[var(--cal-panel)] px-2.5 py-1 text-[10.5px] text-foreground/75 backdrop-blur"
               >
-                <FileText className="h-3 w-3 shrink-0 text-cyan-200/60" />
+                <FileText className="h-3 w-3 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 max-w-[12rem] truncate">{d.name}</span>
-                <span className="shrink-0 text-cyan-100/35">
+                <span className="shrink-0 text-muted-foreground/65">
                   {d.pages ? `${d.pages}${d.kind === 'sheet' ? '表' : '页'}` : `${Math.round((d.chars ?? d.text.length) / 1000)}k`}
                 </span>
                 <button
                   type="button"
                   onClick={() => setPendingDocs((prev) => prev.filter((_, j) => j !== i))}
                   aria-label={`移除 ${d.name}`}
-                  className="ml-0.5 shrink-0 text-cyan-100/35 hover:text-cyan-100"
+                  className="ml-0.5 shrink-0 text-muted-foreground/65 hover:text-foreground"
                 >
                   ×
                 </button>
@@ -2604,26 +2604,26 @@ export function ChatPage() {
           </div>
         )}
         {researchMode && (
-          <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-full border border-violet-300/25 bg-[#1b1430]/90 px-3 py-1 text-[11px] text-violet-100/85">
+          <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-full border border-[var(--cal-line)] bg-[var(--cal-panel)] px-3 py-1 text-[11px] text-foreground/80 backdrop-blur">
             <Telescope className="h-3 w-3 shrink-0" />
             <span className="min-w-0 flex-1 truncate">深度研究：会多步搜索、读正文并给出引用</span>
             <button
               type="button"
               onClick={() => setResearchMode(false)}
               aria-label="退出深度研究"
-              className="shrink-0 text-violet-200/60 hover:text-violet-100"
+              className="shrink-0 text-muted-foreground/70 hover:text-foreground"
             >
               ×
             </button>
           </div>
         )}
         {activeProjectId && (
-          <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-full border border-cyan-300/20 bg-[#0b2530]/90 px-3 py-1 text-[11px] text-cyan-100/80">
+          <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-full border border-[var(--cal-line)] bg-[var(--cal-panel)] px-3 py-1 text-[11px] text-foreground/80 backdrop-blur">
             <span className="truncate">项目知识库 · {activeProjectName || '未命名项目'}</span>
             <button
               type="button"
               onClick={() => navigate(`/projects/${activeProjectId}`)}
-              className="shrink-0 text-cyan-200/70 underline-offset-2 hover:underline"
+              className="shrink-0 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
             >
               管理
             </button>
@@ -2631,7 +2631,7 @@ export function ChatPage() {
               type="button"
               onClick={clearProject}
               aria-label="退出项目"
-              className="shrink-0 text-cyan-200/50 hover:text-cyan-100"
+              className="shrink-0 text-muted-foreground/60 hover:text-foreground"
             >
               ×
             </button>

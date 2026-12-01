@@ -17,14 +17,14 @@ export function ArtifactChips({ content, onOpen }: { content: string; onOpen: (a
             onOpen(a);
           }}
           onPointerDown={(e) => e.stopPropagation()}
-          className="flex w-full items-center gap-2 rounded-xl border border-cyan-300/20 bg-[#0b2530]/80 px-3 py-2 text-left transition hover:border-cyan-300/40"
+          className="flex w-full items-center gap-2 rounded-xl border border-[var(--cal-line)] bg-[var(--cal-panel)] px-3 py-2 text-left transition hover:border-foreground/30"
         >
-          <Code2 className="h-4 w-4 shrink-0 text-cyan-300" />
+          <Code2 className="h-4 w-4 shrink-0 text-foreground/70" />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[12px] text-cyan-50/90">{a.title}</span>
-            <span className="block text-[9px] uppercase tracking-[0.18em] text-cyan-100/35">{a.lang}</span>
+            <span className="block truncate text-[12px] text-foreground/90">{a.title}</span>
+            <span className="block text-[9px] uppercase tracking-[0.18em] text-muted-foreground">{a.lang}</span>
           </span>
-          <span className="flex shrink-0 items-center gap-1 text-[10px] text-cyan-200/70">
+          <span className="flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground">
             打开 <ExternalLink className="h-3 w-3" />
           </span>
         </button>
