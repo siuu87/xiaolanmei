@@ -38,7 +38,7 @@ export function WatchTogetherPage() {
       {listOpen &&
         createPortal(
           <div className="fixed inset-0 z-[1250] overflow-y-auto bg-page-bg text-foreground" role="dialog" aria-modal="true" aria-label="放映厅片单">
-            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-chat-line bg-page-bg px-4 py-3">
+            <div className="page-topbar sticky top-0 z-10 flex items-center justify-between border-b px-4 py-3">
               <span className="text-[12px] tracking-[0.2em]">放映厅片单</span>
               <button
                 type="button"

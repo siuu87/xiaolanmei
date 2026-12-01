@@ -250,7 +250,7 @@ export function WishlistPage() {
         {/* 顶栏：圆形按钮 + 大字标题 + 筛选条，整块吸顶 */}
         <header
           ref={headerRef}
-          className="sticky top-0 z-30 bg-page-bg px-4 pb-2 pt-2"
+          className="page-topbar sticky top-0 z-30 px-4 pb-2 pt-2"
           data-testid="insp-header"
         >
           <div className="flex items-center gap-1.5">

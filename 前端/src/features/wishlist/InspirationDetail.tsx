@@ -94,7 +94,7 @@ export function InspirationDetail({
     >
       <div className="mx-auto w-full max-w-md">
         {/* 顶栏：返回 + 来源 + 更多 */}
-        <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-page-line bg-page-bg px-4 py-2.5">
+        <header className="page-topbar sticky top-0 z-10 flex items-center gap-2 border-b px-4 py-2.5">
           <button
             type="button"
             onClick={onClose}

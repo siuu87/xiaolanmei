@@ -267,7 +267,7 @@ export function ModuleCards() {
           data-testid="st-entry"
           className="paper-card flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:border-primary/30 active:scale-[0.99]"
         >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#3E4C5E] text-[11px] font-semibold tracking-[0.1em] text-white shadow-sm">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#3c4a42] text-[11px] font-semibold tracking-[0.1em] text-[#f3eee2] shadow-sm">
             ST
           </span>
           <span className="min-w-0 flex-1">

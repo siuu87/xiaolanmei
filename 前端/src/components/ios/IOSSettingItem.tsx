@@ -54,7 +54,7 @@ export function IOSSettingItem({
         {icon && (
           <span
             className={cn(
-              'flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] text-primary-foreground',
+              'jp-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] text-primary-foreground',
               iconBg ?? 'bg-gray-400',
             )}
           >

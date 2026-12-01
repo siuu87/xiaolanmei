@@ -10,19 +10,19 @@ export type Accent = 'blue' | 'violet' | 'rose' | 'teal' | 'amber';
 
 /** 强调色预设：key → HSL（同时写入 --primary 与 --ring；ins 风已调柔） */
 export const ACCENT_HSL: Record<Accent, string> = {
-  blue: '214 70% 55%',
-  violet: '260 60% 62%',
-  rose: '350 65% 68%',
-  teal: '170 45% 44%',
-  amber: '36 70% 54%',
+  blue: '158 14% 38%',
+  violet: '270 9% 42%',
+  rose: '350 20% 48%',
+  teal: '170 12% 36%',
+  amber: '36 30% 46%',
 };
 
 export const ACCENT_PRESETS: { key: Accent; name: string }[] = [
-  { key: 'blue', name: '蓝莓蓝' },
-  { key: 'violet', name: '紫罗兰' },
-  { key: 'rose', name: '玫瑰粉' },
-  { key: 'teal', name: '薄荷绿' },
-  { key: 'amber', name: '暖琥珀' },
+  { key: 'blue', name: '苔绿' },
+  { key: 'violet', name: '墨紫' },
+  { key: 'rose', name: '灰梅' },
+  { key: 'teal', name: '青瓷' },
+  { key: 'amber', name: '琥珀' },
 ];
 
 interface AppState {

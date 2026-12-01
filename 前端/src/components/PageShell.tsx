@@ -82,7 +82,7 @@ export function PageShell({
                 全屏或「添加到桌面」时才真让位，两种模式都不压内容。 */}
             <header
           data-testid="page-header"
-          className="sticky top-0 z-20 border-b border-page-line bg-page-bg px-4 pb-2.5"
+          className="page-topbar sticky top-0 z-20 border-b px-4 pb-2.5"
           style={{ paddingTop: 'calc(var(--safe-t, 0px) + 0.625rem)' }}
         >
           <div className="flex items-center gap-2.5">

@@ -43,7 +43,7 @@ export function StatsSheet({ entries, onClose }: { entries: Entry[]; onClose: ()
   return createPortal(
     <div className="insp-page fixed inset-0 z-[1320] overflow-y-auto bg-page-bg" data-testid="insp-stats">
       <div className="mx-auto w-full max-w-md">
-        <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-page-line bg-page-bg px-4 py-2.5">
+        <header className="page-topbar sticky top-0 z-10 flex items-center gap-2 border-b px-4 py-2.5">
           <button
             type="button"
             onClick={onClose}

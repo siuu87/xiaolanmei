@@ -6,20 +6,20 @@ import { UserProfileEditor } from './UserProfileEditor';
 export function UserProfilePage() {
   const goBack = useBack();
   return (
-    <div className="min-h-full bg-[#06141c] px-4 py-6 text-[#e7f3f5]">
+    <div className="min-h-full bg-page-bg px-4 py-6 text-foreground">
       <div className="mx-auto w-full max-w-2xl">
         <header className="mb-5 flex items-center gap-2">
           <button
             type="button"
             onClick={goBack}
             aria-label="返回"
-            className="flex h-8 w-8 items-center justify-center rounded-full text-cyan-100/60 hover:bg-cyan-300/10"
+            className="icon-btn h-8 w-8"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] tracking-[0.3em] text-cyan-200/40">USER PROFILE</p>
-            <h1 className="font-serif text-xl font-semibold">观察手记</h1>
+            <p className="eyebrow text-[10px]">USER PROFILE</p>
+            <h1 className="display text-xl font-medium">观察手记</h1>
           </div>
         </header>
         <UserProfileEditor />

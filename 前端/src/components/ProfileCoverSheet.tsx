@@ -12,8 +12,8 @@ import { cn } from '@/lib/utils';
  * 内容超一屏时自然「往上滑」。
  */
 
-/** 封面底色：浅蓝（两套主题都用这个语义色，dark 下压暗） */
-const COVER_BG = 'bg-[#dce9f6] dark:bg-[#1e2c3d]';
+/** 封面底色：和纸苔绿（两套主题都用这个语义色，dark 下压暗） */
+const COVER_BG = 'profile-cover';
 
 export function ProfileCoverSheet({
   avatar,
@@ -54,14 +54,14 @@ export function ProfileCoverSheet({
       </div>
 
       {/* 白卡：上移叠在封面下沿，圆角只在上侧 */}
-      <div className="relative -mt-9 rounded-t-[24px] bg-page-bg pb-2 shadow-[0_-6px_24px_-20px_hsl(var(--shadow-color)/0.4)]">
+      <div className="relative -mt-9 rounded-t-[20px] profile-sheet pb-2">
         {/* 头像骑线：中心正好压在白卡顶边上 */}
         <button
           type="button"
           onClick={onAvatarClick}
           aria-label={avatarLabel ?? '头像'}
           title={onAvatarClick ? '点击更换头像' : undefined}
-          className="absolute -top-12 left-1/2 z-10 flex h-24 w-24 -translate-x-1/2 items-center justify-center overflow-visible rounded-full bg-chat-pill ring-4 ring-white/70 dark:ring-white/10"
+          className="absolute -top-12 left-1/2 z-10 flex h-24 w-24 -translate-x-1/2 items-center justify-center overflow-visible rounded-full bg-chat-pill ring-4 ring-[var(--glass-highlight)]"
         >
           <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full">
             {avatar}
@@ -69,7 +69,7 @@ export function ProfileCoverSheet({
           {onAvatarClick && (
             <span
               aria-hidden
-              className="absolute bottom-0 right-0 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white shadow-md ring-2 ring-white/80 dark:ring-white/20"
+              className="absolute bottom-0 right-0 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white shadow-md ring-2 ring-[var(--glass-highlight)]"
             >
               <Camera className="h-3.5 w-3.5" />
             </span>
@@ -108,7 +108,7 @@ export function ProfileStats({
     { v: String(letters), l: '信件' },
   ];
   return (
-    <div className="mx-4 grid grid-cols-4 rounded-2xl bg-chat-ai py-4 shadow-[0_1px_2px_hsl(var(--shadow-color)/0.05)]">
+    <div className="paper-card mx-4 grid grid-cols-4 py-4">
       {cells.map((c, i) => {
         const inner = (
           <>

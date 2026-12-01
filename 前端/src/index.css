@@ -1395,3 +1395,398 @@
   --cal-btn: #0e4b5b;
   --cal-btn-ink: #e6f7f9;
 }
+
+/* =========================================================
+   和纸 × 墨 × 克制毛玻璃（2026-12-01）
+   全站视觉覆盖层：暖白和纸 / 墨色文字 / 苔绿与朱砂点缀。
+   毛玻璃只放在栏、卡、弹层上；正文仍在纸色底上，保对比。
+   ========================================================= */
+:root {
+  --background: 38 26% 94%;
+  --foreground: 30 12% 16%;
+  --card: 40 30% 97%;
+  --card-foreground: 30 12% 16%;
+  --popover: 40 30% 97%;
+  --popover-foreground: 30 12% 16%;
+  --primary: 158 10% 33%;
+  --primary-foreground: 40 30% 97%;
+  --secondary: 36 18% 89%;
+  --secondary-foreground: 30 12% 20%;
+  --muted: 36 18% 89%;
+  --muted-foreground: 30 7% 42%;
+  --accent: 36 16% 86%;
+  --accent-foreground: 30 12% 20%;
+  --destructive: 8 48% 45%;
+  --destructive-foreground: 40 30% 97%;
+  --border: 34 12% 80%;
+  --input: 34 12% 80%;
+  --ring: 158 10% 33%;
+  --bubble-ai: 40 24% 94%;
+  --bubble-me: 158 9% 82%;
+
+  --brand: 158 10% 33%;
+  --brand-soft: 38 20% 88%;
+  --brand-ink: 158 12% 24%;
+  --gold: 34 22% 58%;
+  --gold-soft: 38 24% 92%;
+  --on-gold: 30 12% 16%;
+  --glow: 38 20% 86%;
+  --shadow-color: 30 12% 22%;
+
+  --page-bg: 38 26% 94%;
+  --page-line: 34 12% 82%;
+  --surface: 40 30% 96%;
+  --surface-2: 36 20% 90%;
+  --surface-3: 34 16% 84%;
+
+  --chat-bg: 38 24% 92%;
+  --chat-bar: 40 28% 95%;
+  --chat-pill: 40 26% 94%;
+  --chat-pill-fg: 30 12% 18%;
+  --chat-line: 34 12% 82%;
+  --chat-me: 30 9% 18%;
+  --chat-me-fg: 40 30% 97%;
+  --chat-ai: 40 30% 97%;
+  --chat-ai-fg: 30 12% 17%;
+  --chat-meta: 30 6% 47%;
+  --chat-quote: 36 18% 90%;
+  --chat-quote-line: 34 12% 82%;
+  --chat-accent: 158 10% 33%;
+  --chat-accent-fg: 40 30% 97%;
+  --chat-sheet: 40 30% 97%;
+
+  --jp-paper: #f3eee5;
+  --jp-paper-2: #ebe4d8;
+  --jp-ink: #2b2620;
+  --jp-ink-soft: #6e6559;
+  --jp-moss: #6d7c6e;
+  --jp-sumi: #333b36;
+  --jp-shu: #b15a47;
+  --jp-washi-line: rgba(43, 38, 32, 0.075);
+  --glass-fill: linear-gradient(150deg, rgba(255, 252, 246, 0.78) 0%, rgba(255, 252, 246, 0.52) 100%);
+  --glass-fill-strong: linear-gradient(160deg, rgba(255, 252, 246, 0.9), rgba(255, 252, 246, 0.68));
+  --glass-border: rgba(255, 255, 255, 0.7);
+  --glass-highlight: rgba(255, 255, 255, 0.85);
+  --glass-shadow: 0 16px 40px -34px rgba(62, 52, 38, 0.55);
+  --glass-blur: 20px;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.32'/%3E%3C/svg%3E");
+
+  --cal-bg: #f2ede4;
+  --cal-panel: rgba(250, 246, 238, 0.78);
+  --cal-ink: #2c2721;
+  --cal-muted: #7c7264;
+  --cal-line: rgba(44, 39, 33, 0.13);
+  --cal-accent: #6b7a6a;
+  --cal-accent-soft: rgba(107, 122, 106, 0.14);
+  --cal-btn: #2f3a34;
+  --cal-btn-ink: #f6f1e7;
+}
+
+.dark {
+  --background: 195 13% 7%;
+  --foreground: 40 12% 89%;
+  --card: 195 11% 11%;
+  --card-foreground: 40 12% 89%;
+  --popover: 195 11% 12%;
+  --popover-foreground: 40 12% 89%;
+  --primary: 40 16% 78%;
+  --primary-foreground: 195 13% 9%;
+  --secondary: 195 9% 16%;
+  --secondary-foreground: 40 10% 86%;
+  --muted: 195 8% 16%;
+  --muted-foreground: 38 7% 62%;
+  --accent: 195 8% 19%;
+  --accent-foreground: 40 10% 88%;
+  --destructive: 8 42% 52%;
+  --destructive-foreground: 195 13% 9%;
+  --border: 195 7% 23%;
+  --input: 195 7% 23%;
+  --ring: 40 16% 78%;
+  --bubble-ai: 195 9% 15%;
+  --bubble-me: 195 10% 24%;
+
+  --brand: 40 16% 78%;
+  --brand-soft: 195 9% 18%;
+  --brand-ink: 40 12% 88%;
+  --gold: 38 18% 66%;
+  --gold-soft: 195 8% 16%;
+  --on-gold: 195 13% 9%;
+  --glow: 195 12% 24%;
+  --shadow-color: 0 0% 0%;
+
+  --page-bg: 195 13% 7%;
+  --page-line: 195 7% 21%;
+  --surface: 195 11% 11%;
+  --surface-2: 195 9% 15%;
+  --surface-3: 195 8% 20%;
+
+  --chat-bg: 195 13% 7%;
+  --chat-bar: 195 11% 11%;
+  --chat-pill: 195 9% 16%;
+  --chat-pill-fg: 40 10% 84%;
+  --chat-line: 195 7% 23%;
+  --chat-me: 195 10% 25%;
+  --chat-me-fg: 40 12% 90%;
+  --chat-ai: 195 9% 15%;
+  --chat-ai-fg: 40 11% 87%;
+  --chat-meta: 195 6% 58%;
+  --chat-quote: 195 8% 18%;
+  --chat-quote-line: 195 7% 25%;
+  --chat-accent: 40 16% 78%;
+  --chat-accent-fg: 195 13% 9%;
+  --chat-sheet: 195 10% 12%;
+
+  --jp-paper: #101719;
+  --jp-paper-2: #151d20;
+  --jp-ink: #eae3d6;
+  --jp-ink-soft: #9f978a;
+  --jp-moss: #9fae9e;
+  --jp-sumi: #d8d1c3;
+  --jp-shu: #c17a68;
+  --jp-washi-line: rgba(234, 227, 214, 0.055);
+  --glass-fill: linear-gradient(150deg, rgba(31, 41, 43, 0.72) 0%, rgba(22, 30, 32, 0.55) 100%);
+  --glass-fill-strong: linear-gradient(160deg, rgba(34, 45, 47, 0.86), rgba(22, 30, 32, 0.66));
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-highlight: rgba(255, 255, 255, 0.08);
+  --glass-shadow: 0 18px 44px -32px #000;
+  --glass-blur: 18px;
+
+  --cal-bg: #0f1517;
+  --cal-panel: rgba(24, 33, 35, 0.8);
+  --cal-ink: #e9e2d5;
+  --cal-muted: #9a9388;
+  --cal-line: rgba(233, 226, 213, 0.13);
+  --cal-accent: #a9b8a9;
+  --cal-accent-soft: rgba(169, 184, 169, 0.12);
+  --cal-btn: #dfd7c7;
+  --cal-btn-ink: #1b2220;
+}
+
+body {
+  background-color: hsl(var(--page-bg));
+  background-image:
+    radial-gradient(115% 70% at 50% -12%, rgba(255, 255, 255, 0.42), transparent 62%),
+    radial-gradient(80% 55% at 102% 100%, rgba(107, 122, 106, 0.08), transparent 65%),
+    repeating-linear-gradient(90deg, var(--jp-washi-line) 0 1px, transparent 1px 112px);
+  background-attachment: fixed;
+}
+.dark body {
+  background-image:
+    radial-gradient(110% 65% at 50% -10%, rgba(87, 112, 108, 0.16), transparent 62%),
+    radial-gradient(70% 50% at 100% 100%, rgba(193, 122, 104, 0.05), transparent 65%),
+    repeating-linear-gradient(90deg, var(--jp-washi-line) 0 1px, transparent 1px 112px);
+}
+
+.page-wash {
+  height: 310px;
+  background:
+    radial-gradient(110% 80% at 74% -14%, rgba(107, 122, 106, 0.2), transparent 62%),
+    radial-gradient(80% 60% at 12% 0%, rgba(255, 255, 255, 0.72), transparent 66%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.3), transparent 78%);
+}
+.dark .page-wash {
+  background:
+    radial-gradient(105% 78% at 74% -14%, rgba(111, 141, 132, 0.2), transparent 62%),
+    radial-gradient(80% 60% at 12% 0%, rgba(255, 255, 255, 0.05), transparent 66%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 78%);
+}
+.page-wash::after {
+  content: '';
+  position: absolute;
+  top: 42px;
+  right: 14%;
+  bottom: 0;
+  width: 1px;
+  background: linear-gradient(180deg, rgba(43, 38, 32, 0.16), transparent 78%);
+  opacity: 0.55;
+}
+.dark .page-wash::after {
+  background: linear-gradient(180deg, rgba(234, 227, 214, 0.11), transparent 78%);
+}
+
+.paper-card,
+.glass {
+  border-radius: 18px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.08);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.08);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--glass-shadow);
+}
+.paper-card {
+  position: relative;
+}
+.paper-card::before,
+.glass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: var(--grain);
+  background-size: 160px 160px;
+  opacity: 0.035;
+  pointer-events: none;
+}
+.paper-card::after,
+.glass::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 18px;
+  width: 34px;
+  height: 1px;
+  background: var(--jp-shu);
+  opacity: 0.45;
+  pointer-events: none;
+}
+.dark .paper-card::before,
+.dark .glass::before {
+  opacity: 0.025;
+}
+
+.page-topbar {
+  background: linear-gradient(180deg, rgba(246, 241, 232, 0.9), rgba(244, 239, 230, 0.58));
+  -webkit-backdrop-filter: blur(18px) saturate(1.06);
+  backdrop-filter: blur(18px) saturate(1.06);
+  border-bottom-color: rgba(43, 38, 32, 0.09);
+}
+.dark .page-topbar {
+  background: linear-gradient(180deg, rgba(15, 22, 24, 0.92), rgba(15, 22, 24, 0.64));
+  border-bottom-color: rgba(234, 227, 214, 0.08);
+}
+
+.eyebrow {
+  font-family: var(--font-serif-stack);
+  font-weight: 500;
+  letter-spacing: 0.32em;
+  color: var(--jp-ink-soft);
+  opacity: 0.8;
+}
+.display {
+  font-family: var(--font-serif-stack);
+  letter-spacing: 0.012em;
+}
+.section-title {
+  font-family: var(--font-serif-stack);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+.section-title::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+  border-radius: 1px;
+  background: var(--jp-shu);
+  opacity: 0.8;
+}
+.icon-btn {
+  border-radius: 9999px;
+  border-color: var(--glass-border);
+  background: var(--glass-fill-strong);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 8px 18px -18px rgba(43, 38, 32, 0.55);
+}
+.icon-btn:hover {
+  background: var(--glass-fill);
+}
+.chip {
+  border-radius: 6px;
+  border-color: var(--cal-line);
+  background: transparent;
+  letter-spacing: 0.05em;
+}
+
+[data-testid='bottom-nav'] > div {
+  border-radius: 18px !important;
+  border-color: var(--glass-border) !important;
+  background: var(--glass-fill-strong) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(1.12);
+  backdrop-filter: blur(24px) saturate(1.12);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 14px 36px -22px rgba(43, 38, 32, 0.45);
+}
+
+.profile-cover {
+  background:
+    radial-gradient(120% 160% at 82% -30%, rgba(255, 255, 255, 0.92), transparent 58%),
+    linear-gradient(135deg, #e8e1d3 0%, #d9dcd0 54%, #c6cfc3 100%);
+}
+.dark .profile-cover {
+  background:
+    radial-gradient(120% 160% at 82% -30%, rgba(141, 163, 154, 0.22), transparent 58%),
+    linear-gradient(135deg, #1b2524 0%, #202a27 54%, #2b3128 100%);
+}
+.profile-cover::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(43, 38, 32, 0.18), transparent);
+}
+.profile-cover span {
+  background: rgba(255, 255, 255, 0.34) !important;
+}
+.dark .profile-cover span {
+  background: rgba(255, 255, 255, 0.055) !important;
+}
+.profile-sheet {
+  background: linear-gradient(180deg, rgba(244, 239, 230, 0.95), rgba(240, 234, 222, 0.9)) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.05);
+  backdrop-filter: blur(22px) saturate(1.05);
+  border-top: 1px solid rgba(255, 255, 255, 0.55);
+}
+.dark .profile-sheet {
+  background: linear-gradient(180deg, rgba(18, 26, 28, 0.96), rgba(15, 22, 24, 0.9)) !important;
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+/* 聊天与控制件：玻璃感，但气泡文字仍落在实色底上 */
+[data-testid='chat-topbar'] button {
+  border-color: var(--glass-border) !important;
+  background: var(--glass-fill-strong) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  backdrop-filter: blur(18px) saturate(1.1);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 8px 20px -20px rgba(43, 38, 32, 0.55);
+}
+.bg-chat-pill {
+  border-color: var(--glass-border);
+  background: var(--glass-fill-strong);
+  -webkit-backdrop-filter: blur(16px) saturate(1.08);
+  backdrop-filter: blur(16px) saturate(1.08);
+}
+.bg-chat-ai {
+  border: 1px solid var(--glass-border);
+  background: color-mix(in hsl, var(--card) 88%, transparent);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+.dark .bg-chat-ai {
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.jp-icon {
+  border-radius: 9px !important;
+  background: var(--jp-paper-2) !important;
+  color: var(--jp-moss) !important;
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+
+.goodnight-page {
+  background:
+    radial-gradient(90% 55% at 78% -10%, rgba(107, 122, 106, 0.18), transparent 62%),
+    linear-gradient(180deg, hsl(var(--page-bg)), hsl(var(--page-bg)));
+}
+.dark .goodnight-page {
+  background:
+    radial-gradient(80% 50% at 78% -10%, rgba(111, 141, 132, 0.16), transparent 62%),
+    linear-gradient(180deg, hsl(var(--page-bg)), hsl(var(--page-bg)));
+}

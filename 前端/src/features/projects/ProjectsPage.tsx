@@ -101,7 +101,7 @@ export function ProjectsPage() {
                 onClick={() => navigate(`/projects/${p.id}`)}
                 className="flex min-w-0 flex-1 items-center gap-3 text-left"
               >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400/10 text-cyan-300">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                   <BookOpen className="h-5 w-5" />
                 </span>
                 <span className="min-w-0 flex-1">

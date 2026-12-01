@@ -103,7 +103,7 @@ export function EditableCard({
   };
 
   return (
-    <div className="mx-4 rounded-2xl bg-chat-ai p-4 shadow-[0_1px_2px_hsl(var(--shadow-color)/0.05)]">
+    <div className="paper-card mx-4 p-4">
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="text-[12px] text-chat-meta">{title}</span>
@@ -189,7 +189,7 @@ export function ExpandCard({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="mx-4 rounded-2xl bg-chat-ai p-4 shadow-[0_1px_2px_hsl(var(--shadow-color)/0.05)]">
+    <div className="paper-card mx-4 p-4">
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="text-[12px] text-chat-meta">{title}</span>

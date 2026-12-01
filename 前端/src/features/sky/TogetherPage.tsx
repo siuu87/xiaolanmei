@@ -138,8 +138,8 @@ export function TogetherPage() {
 
   return (
     <div className="relative flex min-h-full flex-col overflow-hidden bg-[var(--cal-bg)] text-[var(--cal-ink)]">
-      <div className="pointer-events-none absolute -left-24 top-10 h-72 w-72 rounded-full bg-cyan-400/10 blur-3xl" />
-      <div className="pointer-events-none absolute -right-20 bottom-0 h-64 w-64 rounded-full bg-sky-500/10 blur-3xl" />
+      <div className="pointer-events-none absolute -left-24 top-10 h-72 w-72 rounded-full bg-[var(--jp-moss)]/[0.08] blur-3xl" />
+      <div className="pointer-events-none absolute -right-20 bottom-0 h-64 w-64 rounded-full bg-[var(--jp-shu)]/[0.05] blur-3xl" />
 
       <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col px-5 pb-8 pt-7">
         <header className="relative mb-2 flex items-center">

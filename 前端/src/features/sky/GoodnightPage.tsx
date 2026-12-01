@@ -43,7 +43,7 @@ type LayerKind = 'rain' | 'fire' | 'wind';
 type BedKind = 'heart';
 type AmbientKind = LayerKind | BedKind;
 
-const GN_ACCENT = '#8b7cf6'; // 蓝紫强调色，深/浅主题共用
+const GN_ACCENT = '#6d7f6d'; // 苔绿强调色，深/浅主题共用
 
 function formatTime(sec: number | null): string {
   if (sec == null || !Number.isFinite(sec)) return '--:--';
@@ -599,7 +599,7 @@ export function GoodnightPage() {
   ];
 
   return (
-    <div className="relative min-h-full bg-white text-black/90 dark:bg-[#0E0F11] dark:text-white/90">
+    <div className="goodnight-page relative min-h-full text-foreground">
       <audio ref={audioRef} preload="metadata" />
 
       {/* ── 顶栏 ── */}
@@ -607,7 +607,7 @@ export function GoodnightPage() {
         <button
           onClick={goBack}
           aria-label="返回"
-          className="grid h-9 w-9 place-items-center rounded-full border border-black/10 bg-black/[0.04] transition active:scale-95 dark:border-white/15 dark:bg-white/[0.06]"
+          className="icon-btn h-9 w-9"
         >
           <ArrowLeft className="h-4 w-4" />
         </button>
@@ -620,8 +620,8 @@ export function GoodnightPage() {
           className={cn(
             'rounded-full px-3 py-1.5 text-[12px] font-medium transition active:scale-95',
             mode === 'replay'
-              ? 'text-white'
-              : 'border border-black/10 bg-black/[0.04] text-black/70 dark:border-white/15 dark:bg-white/[0.06] dark:text-white/70',
+              ? 'text-[var(--jp-paper)]'
+              : 'chip text-muted-foreground',
           )}
           style={mode === 'replay' ? { background: GN_ACCENT } : undefined}
         >
@@ -638,12 +638,12 @@ export function GoodnightPage() {
             aria-hidden
           />
           <div
-            className="relative grid aspect-square w-full place-items-center overflow-hidden rounded-[28px] bg-gradient-to-br from-[#cdc6f7] via-[#a994f2] to-[#7c5cff] p-7 text-center shadow-[0_24px_70px_-20px_rgba(124,92,255,0.55)] dark:from-[#241f47] dark:via-[#432f86] dark:to-[#6b4dff]"
+            className="relative grid aspect-square w-full place-items-center overflow-hidden rounded-[22px] bg-gradient-to-br from-[#e7dfd1] via-[#d8d3c5] to-[#b9c6ba] p-7 text-center shadow-[0_24px_70px_-32px_rgba(43,38,32,0.55)] dark:from-[#23302b] dark:via-[#303d34] dark:to-[#4a4a38]"
           >
-            <span className="absolute left-5 top-5 rounded-full bg-black/25 px-3 py-1 text-[11px] font-medium text-white/90 backdrop-blur">
+            <span className="absolute left-5 top-5 rounded-full bg-white/40 px-3 py-1 text-[11px] font-medium text-[#2b2620] backdrop-blur dark:bg-black/25 dark:text-[#eae3d6]">
               他的话
             </span>
-            <p className="display px-4 text-2xl font-semibold leading-relaxed text-white drop-shadow-sm">
+            <p className="display px-4 text-2xl font-medium leading-relaxed text-[#2b2620] dark:text-[#eae3d6]">
               {coverText}
             </p>
           </div>
@@ -654,13 +654,13 @@ export function GoodnightPage() {
           value={request}
           onChange={(e) => setRequest(e.target.value)}
           placeholder="今天想听点什么？告诉他就好"
-          className="w-full rounded-2xl border border-black/10 bg-black/[0.03] px-4 py-3 text-[14px] text-foreground outline-none transition placeholder:text-black/35 focus:border-black/20 dark:border-white/12 dark:bg-white/[0.05] dark:placeholder:text-white/35 dark:focus:border-white/25"
+          className="paper-inset w-full rounded-xl px-4 py-3 text-[14px] text-foreground outline-none transition placeholder:text-muted-foreground focus:ring-1 focus:ring-[var(--cal-accent)]"
         />
 
         {/* ── 标题区（台名在他播出时自动写好） ── */}
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
-            <h1 className="display truncate text-[22px] font-bold tracking-tight">{showName}</h1>
+            <h1 className="display truncate text-[22px] font-medium tracking-tight">{showName}</h1>
             {mode === 'replay' && (
               <span className="h-2 w-2 shrink-0 rounded-full bg-red-500" aria-label="回放中" />
             )}
@@ -763,7 +763,7 @@ export function GoodnightPage() {
         </div>
 
         {/* ── 音量 + 环境声·可叠加 ── */}
-        <div className="flex flex-col gap-4 rounded-3xl border border-black/10 bg-black/[0.03] p-5 dark:border-white/10 dark:bg-white/[0.04]">
+        <div className="paper-card flex flex-col gap-4 p-5">
           <div className="flex items-center gap-3">
             <Volume2 className="h-4 w-4 shrink-0 text-black/55 dark:text-white/55" />
             <span className="w-10 text-[13px] text-black/70 dark:text-white/70">音量</span>
@@ -815,7 +815,7 @@ export function GoodnightPage() {
 
         {/* ── 往期录音 ── */}
         {/* 睡眠定时：到点停直播/回放和环境声 */}
-        <div className="rounded-3xl border border-black/10 bg-black/[0.03] p-5 dark:border-white/10 dark:bg-white/[0.04]">
+        <div className="paper-card p-5">
           <div className="mb-3 flex items-center justify-between">
             <span className="text-[13px] font-medium" style={{ color: GN_ACCENT }}>睡眠定时</span>
             <span className="text-[12px] tabular-nums text-black/45 dark:text-white/45">

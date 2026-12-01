@@ -56,7 +56,7 @@ export function HomePage() {
             左=他的资料 / 右=我的资料（2026-11-04：左他右我），头像骑在封面下沿、居中对称。 */}
         <header className="rise-in relative mb-5">
           {/* 封面小条：浅蓝 + 装饰圈，沿用资料页封面 */}
-          <div className="relative h-20 overflow-hidden rounded-t-[20px] bg-[#dce9f6] dark:bg-[#1e2c3d]">
+          <div className="profile-cover relative h-20 overflow-hidden rounded-t-[18px]">
             <span className="absolute left-6 top-3 h-10 w-10 rounded-full bg-white/45 dark:bg-white/10" />
             <span className="absolute right-12 top-4 h-7 w-7 rounded-full bg-white/40 dark:bg-white/10" />
             <span className="absolute right-5 top-9 h-4 w-4 rounded-full bg-white/50 dark:bg-white/10" />
