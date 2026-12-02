@@ -15,6 +15,7 @@ import { useAppHeight } from '@/lib/useAppHeight';
 import { syncThemeColor } from '@/lib/themeColor';
 import { useProfileStore } from '@/stores/profileStore';
 import { getSettings } from '@/lib/api/settings';
+import { LayoutTuningStyle } from '@/features/studio/LayoutTuningStyle';
 
 /**
  * 全局布局（双层结构）
@@ -40,7 +41,7 @@ export function AppLayout() {
   // 纯聊天态：覆盖层为空，必须让点击穿透到底座
   const onChat = location.pathname === '/chat';
   // 整页沉浸替换（不挂聊天底座）
-  const fullReplace = location.pathname.startsWith('/tavern');
+  const fullReplace = location.pathname.startsWith('/tavern') || location.pathname.startsWith('/studio');
   // 一封来信的阅读页：路由上渲染空，实际由下面这层叠在侧边栏之上。
   // 两条来源：/letter/:id 直达链接，或点信封卡 / 首页收信匣（store 里记 id）。
   const routeLetterId = location.pathname.startsWith('/letter/')
@@ -96,6 +97,11 @@ export function AppLayout() {
   useEffect(() => {
     document.documentElement.setAttribute('data-num-font', numFont);
   }, [numFont]);
+
+  // 排版工作台的 CSS 按 html[data-path] 隔离到具体页面
+  useEffect(() => {
+    document.documentElement.dataset.path = location.pathname;
+  }, [location.pathname]);
 
   // 北欧中性：不再按彩色 accent 覆盖，浅色用墨黑、深色用近白，保证按钮对比
   useEffect(() => {
@@ -181,6 +187,7 @@ export function AppLayout() {
 
       {/* 呼叫中 / 来电弹窗：他会主动打过来，所以挂在布局层，任何页面都能弹 */}
       <CallRingingLayer />
+      <LayoutTuningStyle />
 
       {/* 版本更新说明已收进「我的资料 → 版本更新」，不再浮在聊天输入框上方 */}
 

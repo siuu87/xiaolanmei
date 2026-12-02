@@ -747,6 +747,19 @@ export function SettingsPage() {
 
       <div className="h-5" />
 
+      {/* ============ 3.2 排版 ============ */}
+      <IOSSettingGroup title="排版">
+        <IOSSettingItem
+          icon={<SlidersHorizontal className="h-4 w-4" />}
+          iconBg="bg-neutral-700"
+          title="排版工作台"
+          subtitle="点页面元素，直接调间距、字号、圆角"
+          onClick={() => navigate('/studio')}
+        />
+      </IOSSettingGroup>
+
+      <div className="h-5" />
+
       {/* ============ 3.5 手机通知 ============ */}
       <NotificationSection />
 
