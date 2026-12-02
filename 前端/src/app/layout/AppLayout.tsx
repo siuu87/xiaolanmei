@@ -41,7 +41,7 @@ export function AppLayout() {
   // 纯聊天态：覆盖层为空，必须让点击穿透到底座
   const onChat = location.pathname === '/chat';
   // 整页沉浸替换（不挂聊天底座）
-  const fullReplace = location.pathname.startsWith('/tavern') || location.pathname.startsWith('/studio');
+  const fullReplace = location.pathname.startsWith('/tavern');
   // 一封来信的阅读页：路由上渲染空，实际由下面这层叠在侧边栏之上。
   // 两条来源：/letter/:id 直达链接，或点信封卡 / 首页收信匣（store 里记 id）。
   const routeLetterId = location.pathname.startsWith('/letter/')

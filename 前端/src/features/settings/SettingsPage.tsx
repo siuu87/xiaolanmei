@@ -753,8 +753,8 @@ export function SettingsPage() {
           icon={<SlidersHorizontal className="h-4 w-4" />}
           iconBg="bg-neutral-700"
           title="排版工作台"
-          subtitle="点页面元素，直接调间距、字号、圆角"
-          onClick={() => navigate('/studio')}
+          subtitle="独立 HTML 版；点页面元素直接调间距、字号、圆角"
+          onClick={() => { window.location.href = '/layout-studio.html'; }}
         />
       </IOSSettingGroup>
 

@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>木星 · 排版工作台</title>
+<style>
+  :root{
+    --bg:#f2f2f3; --fg:#18181a; --muted:#77777d; --line:#dedee2; --card:#ffffff; --soft:#ebebee;
+    --primary:#18181a; --primary-fg:#ffffff; --radius:18px; --shadow:0 24px 60px -46px rgba(20,20,24,.35);
+  }
+  html[data-theme="dark"]{
+    --bg:#141416; --fg:#f0f0f2; --muted:#9a9aa1; --line:#313136; --card:#1d1d21; --soft:#25252a;
+    --primary:#f2f2f3; --primary-fg:#141416; --shadow:0 24px 60px -40px #000;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--fg);overflow:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  button,select,input{font:inherit;color:inherit}
+  button{cursor:pointer}
+  .app{display:flex;flex-direction:column;height:100dvh}
+  header{border-bottom:1px solid var(--line);padding:8px 12px;flex:none;background:var(--bg)}
+  .hrow{display:flex;align-items:center;gap:8px}
+  .hrow + .hrow{margin-top:8px}
+  .back{width:32px;height:32px;border:1px solid var(--line);border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:16px;flex:none}
+  .eyebrow{font-size:9px;letter-spacing:.2em;color:var(--muted)}
+  h1{margin:0;font-size:17px;line-height:1.2;font-weight:650;letter-spacing:-.02em}
+  .grow{flex:1;min-width:0}
+  .btn{height:32px;padding:0 11px;border:1px solid var(--line);border-radius:999px;background:var(--card);display:inline-flex;align-items:center;gap:5px;font-size:11px;white-space:nowrap}
+  .btn:hover{background:var(--soft)}
+  .btn.primary{background:var(--primary);color:var(--primary-fg);border-color:var(--primary)}
+  .btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+  .btn.active{border-color:var(--fg);color:var(--fg)}
+  select{height:32px;border:1px solid var(--line);border-radius:9px;background:var(--card);padding:0 8px;font-size:12px;min-width:0;width:100%}
+  .selectwrap{flex:0 1 360px;min-width:0}
+  .workspace{display:flex;min-height:0;flex:1;overflow:hidden;padding:10px;gap:10px}
+  .stage{display:flex;flex-direction:column;align-items:center;gap:8px;min-height:0;flex:1;min-width:0}
+  .tools{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;color:var(--muted);font-size:11px;flex:none}
+  .tool{height:28px;padding:0 10px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--muted);font-size:11px}
+  .tool.active{border-color:var(--fg);color:var(--fg);background:var(--card)}
+  .hint{font-size:10px;color:var(--muted);padding:3px 0;text-align:center}
+  .phone{width:100%;max-width:440px;border:1px solid var(--line);border-radius:24px;overflow:hidden;background:var(--card);box-shadow:var(--shadow);flex:none}
+  .phonehead{display:flex;justify-content:space-between;padding:6px 12px;border-bottom:1px solid var(--line);font-size:10px;color:var(--muted)}
+  iframe{display:block;width:100%;height:calc(100dvh - 255px);min-height:420px;border:0;background:var(--bg)}
+  aside{width:370px;flex:none;min-height:0;border:1px solid var(--line);border-radius:16px;background:color-mix(in srgb,var(--card) 70%,transparent);padding:12px;overflow:auto}
+  .sec{padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+  .sec:last-child{border-bottom:0;margin-bottom:0;padding-bottom:0}
+  .sectitle{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .sectitle h2{margin:0;font-size:12px;font-weight:650}
+  .sectitle span{font-size:10px;color:var(--muted)}
+  .row{margin:9px 0}
+  .row label{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:5px}
+  .row label b{font-weight:500;color:var(--fg);font-variant-numeric:tabular-nums}
+  input[type=range]{appearance:none;width:100%;height:5px;border-radius:999px;background:var(--soft);outline:0}
+  input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;border-radius:50%;background:var(--fg);border:2px solid var(--card);box-shadow:0 0 0 1px var(--line)}
+  .selectedbox{border:1px dashed var(--line);border-radius:10px;padding:14px 10px;text-align:center;font-size:11px;line-height:1.7;color:var(--muted)}
+  .selinfo{background:var(--soft);border-radius:9px;padding:8px 10px;font-size:10px;line-height:1.5;color:var(--muted);margin-bottom:8px;overflow-wrap:anywhere}
+  .selinfo b{display:block;color:var(--fg);font-size:11px;font-weight:550;margin-bottom:2px}
+  .alignrow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0}
+  .alignrow span{font-size:11px;color:var(--muted)}
+  .aligns{display:flex;gap:4px}
+  .aligns .tool{height:26px;padding:0 9px}
+  .actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .note{font-size:10px;line-height:1.65;color:var(--muted);margin:8px 0 0}
+  .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--primary);color:var(--primary-fg);border-radius:999px;padding:8px 15px;font-size:11px;z-index:99;box-shadow:0 12px 40px -16px #000;opacity:0;pointer-events:none;transition:.2s}
+  .toast.on{opacity:1}
+  .notice{display:none;padding:10px 12px;background:#fff3cd;color:#5b4500;font-size:11px;line-height:1.6}
+  html[data-theme="dark"] .notice{background:#3a2f12;color:#ffe7a3}
+  .notice a{color:inherit}
+  @media (max-width:760px){
+    header{padding:7px 10px}
+    .workspace{flex-direction:column;padding:8px;gap:8px;overflow:hidden}
+    .stage{gap:6px;flex:none}
+    .tools{font-size:10px;gap:4px}
+    .tool{height:26px;padding:0 8px;font-size:10px}
+    .hint{display:none}
+    .phone{max-width:100%;border-radius:18px}
+    iframe{height:38vh}
+    aside{width:100%;flex:1;min-height:0;padding:10px;border-radius:14px}
+    .selectwrap{flex:1}
+    .stage .tools{overflow:auto;justify-content:flex-start;width:100%;padding-bottom:1px}
+    .hrow .eyebrow{display:none}
+    h1{font-size:15px}
+    .hide-sm{display:none}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div id="fileNotice" class="notice">
+    直接双击打开时，浏览器不允许读取预览页。请把本文件放在木星站点下，用
+    <a href="http://39.107.61.179/layout-studio.html">http://39.107.61.179/layout-studio.html</a>
+    打开；本地开发则是 <a href="http://127.0.0.1:3001/layout-studio.html">http://127.0.0.1:3001/layout-studio.html</a>。
+  </div>
+  <header>
+    <div class="hrow">
+      <button class="back" onclick="history.length>1?history.back():location.href='/home'" title="返回">←</button>
+      <div class="grow">
+        <div class="eyebrow">LAYOUT STUDIO · HTML</div>
+        <h1>排版工作台</h1>
+      </div>
+      <button class="btn" id="themeBtn">浅色</button>
+      <button class="btn" id="saveBtn">保存</button>
+    </div>
+    <div class="hrow">
+      <div class="selectwrap"><select id="pageSelect"></select></div>
+      <button class="btn primary" id="applyBtn">应用到全站</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <section class="stage">
+      <div class="tools">
+        <button class="tool active" id="inspectBtn">点选元素中</button>
+        <button class="tool active" id="outlineBtn">描边</button>
+        <button class="tool" id="gridBtn">8px 网格</button>
+        <button class="tool" id="reloadBtn">刷新</button>
+      </div>
+      <div class="hint">在预览里点任意文字 / 卡片，右侧调参数</div>
+      <div class="phone">
+        <div class="phonehead"><span>393 × 873</span><span id="phoneLabel">首页</span></div>
+        <iframe id="frame" title="木星页面预览" src="/home?layoutStudio=1"></iframe>
+      </div>
+    </section>
+
+    <aside>
+      <div class="sec">
+        <div class="sectitle"><h2>全局</h2><span>只作用于当前页</span></div>
+        <div class="row"><label>字号基准 <b id="rootVal">16px</b></label><input type="range" id="rootSize" min="12" max="20" step="1" value="16"></div>
+        <div class="row"><label>内容宽度 <b id="widthVal">448px</b></label><input type="range" id="pageWidth" min="320" max="520" step="4" value="448"></div>
+      </div>
+
+      <div class="sec">
+        <div class="sectitle"><h2>选中元素</h2><button class="btn ghost" id="clearSel" style="display:none;height:24px;padding:0 6px">取消选择</button></div>
+        <div class="selectedbox" id="emptyBox">在左侧预览中点选任意元素<br>可以改内边距、字号、圆角、宽度</div>
+        <div id="selectedBox" style="display:none">
+          <div class="selinfo"><b id="selLabel"></b><span id="selPath"></span></div>
+          <div class="row"><label>内边距 <b id="v-padding">0px</b></label><input type="range" data-style="padding" min="0" max="48" step="1"></div>
+          <div class="row"><label>外边距 <b id="v-margin">0px</b></label><input type="range" data-style="margin" min="0" max="48" step="1"></div>
+          <div class="row"><label>间距 <b id="v-gap">0px</b></label><input type="range" data-style="gap" min="0" max="40" step="1"></div>
+          <div class="row"><label>圆角 <b id="v-borderRadius">0px</b></label><input type="range" data-style="borderRadius" min="0" max="40" step="1"></div>
+          <div class="row"><label>字号 <b id="v-fontSize">16px</b></label><input type="range" data-style="fontSize" min="10" max="34" step="1"></div>
+          <div class="row"><label>行高 <b id="v-lineHeight">24px</b></label><input type="range" data-style="lineHeight" min="12" max="56" step="1"></div>
+          <div class="row"><label>透明度 <b id="v-opacity">1</b></label><input type="range" data-style="opacity" min="0" max="1" step="0.05"></div>
+          <div class="row"><label>最大宽度 <b id="v-maxWidth">0px</b></label><input type="range" data-style="maxWidth" min="0" max="520" step="4"></div>
+          <div class="alignrow">
+            <span>对齐</span>
+            <div class="aligns">
+              <button class="tool" data-align="left">左</button>
+              <button class="tool" data-align="center">中</button>
+              <button class="tool" data-align="right">右</button>
+            </div>
+          </div>
+          <button class="btn" id="hideBtn" style="width:100%;justify-content:center">隐藏这个元素</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="actions">
+          <button class="btn" id="copyBtn">复制 CSS</button>
+          <button class="btn" id="resetBtn">重置本页</button>
+          <button class="btn" id="undoBtn">撤销全站</button>
+          <button class="btn" id="exportBtn">导出 JSON</button>
+        </div>
+        <p class="note">保存记在这台设备的浏览器；点「应用到全站」后，回到实际页面刷新即可看到。每个页面单独保存，不会串页。</p>
+      </div>
+    </aside>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const SAVE_KEY = 'bb.studio.pages.v1';
+  const GLOBAL_KEY = 'bb.studio.global.v1';
+  const PAGES = [
+    ['/home','首页'],['/chat','聊天'],['/together','拾光'],['/goodnight','晚安'],['/watch','一起看'],
+    ['/food','今天吃什么'],['/read','阅读'],['/library','书架'],['/xinchao','心潮'],['/tavern','酒馆'],
+    ['/settings','设置'],['/mcp','MCP'],['/diary','日记'],['/gallery','相册'],['/memorial','纪念日'],
+    ['/wishlist','灵感'],['/moments','心动'],['/notes','深夜来信'],['/schedule','课程表'],['/memo','便签'],
+    ['/gifts','礼物盒'],['/me','我的'],['/games','游戏屋'],['/projects','项目'],['/profile','观察手记'],
+    ['/partner','他的资料'],['/calls','通话'],['/token','Token 统计'],
+    ['/projects/-vuKd6WJjNEFUJDRsDD4P','项目详情'],['/read/M7LZEamNxO3eDSCwJxbNP','阅读器'],
+    ['/games/gomoku','五子棋'],['/games/tictactoe','井字棋'],['/games/memory','记忆翻牌']
+  ];
+  const KEYS = ['padding','margin','gap','borderRadius','fontSize','lineHeight','opacity','maxWidth'];
+  const CSSPROP = {padding:'padding',margin:'margin',gap:'gap',borderRadius:'border-radius',fontSize:'font-size',lineHeight:'line-height',opacity:'opacity',maxWidth:'max-width',textAlign:'text-align',display:'display'};
+  const state = { rules:{}, rootSizes:{}, widths:{} };
+  let page = '/home';
+  let theme = 'light';
+  let selected = null;
+  let selectedLabel = '';
+  let base = {};
+  let inspect = true;
+  let outline = true;
+  let grid = false;
+  let saveTimer = 0;
+
+  const $ = (id) => document.getElementById(id);
+  const frame = $('frame');
+
+  try {
+    const raw = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
+    state.rules = raw.rules || {};
+    state.rootSizes = raw.rootSizes || {};
+    state.widths = raw.widths || {};
+    const app = JSON.parse(localStorage.getItem('blueberry.app') || '{}');
+    theme = app?.state?.theme === 'dark' ? 'dark' : 'light';
+  } catch (_) {}
+  document.documentElement.dataset.theme = theme;
+  $('themeBtn').textContent = theme === 'dark' ? '深色' : '浅色';
+
+  if (location.protocol === 'file:') {
+    $('fileNotice').style.display = 'block';
+    frame.removeAttribute('src');
+    frame.srcdoc = '<div style="font:13px/1.7 -apple-system,sans-serif;padding:24px;color:#666">请通过站点域名打开本文件，浏览器不允许 file:// 页面读取木星内部页面。</div>';
+  }
+
+  for (const [path, label] of PAGES) {
+    const o = document.createElement('option');
+    o.value = path; o.textContent = label; $('pageSelect').appendChild(o);
+  }
+  $('pageSelect').value = page;
+
+  function saveNow() {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+  }
+  function saveSoon() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, 250);
+  }
+  function toast(text) {
+    const t = $('toast'); t.textContent = text; t.classList.add('on');
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on'), 1600);
+  }
+  function at(v) { return v.replace(/\\/g, '\\\\').replace(/"/g, '\\"'); }
+  function pageRules() { return state.rules[page] || (state.rules[page] = {}); }
+  function currentRule() { return selected ? (pageRules()[selected] || {}) : {}; }
+  function ruleCss(styles) {
+    return Object.entries(styles).filter(([,v]) => v != null && v !== '').map(([k,v]) => `${CSSPROP[k]}: ${v} !important;`).join(' ');
+  }
+  function cssForPage(path, rules, root, width) {
+    const out = [];
+    const scope = `html[data-path="${at(path)}"]`;
+    if (root !== 16) out.push(`${scope} { font-size: ${root}px !important; }`);
+    if (width !== 448) out.push(`${scope} main > div { max-width: ${width}px !important; margin-left:auto !important; margin-right:auto !important; }`);
+    for (const [sel, styles] of Object.entries(rules || {})) {
+      const body = ruleCss(styles || {});
+      if (body) out.push(`${scope} ${sel} { ${body} }`);
+    }
+    return out.join('\n');
+  }
+  function buildGlobalCss() {
+    return PAGES.map(([p]) => cssForPage(p, state.rules[p], state.rootSizes[p] ?? 16, state.widths[p] ?? 448)).filter(Boolean).join('\n\n');
+  }
+  function selectorFor(doc, el) {
+    if (!el || el === doc.body || el === doc.documentElement) return null;
+    if (el.getAttribute('data-testid')) return `[data-testid="${el.getAttribute('data-testid').replace(/"/g, '\\"')}"]`;
+    if (el.id) return `#${CSS.escape(el.id)}`;
+    const parts = [];
+    let node = el;
+    while (node && node !== doc.body && node.tagName !== 'MAIN') {
+      const siblings = node.parentElement ? [...node.parentElement.children].filter((x) => x.tagName === node.tagName) : [];
+      parts.unshift(`${node.tagName.toLowerCase()}:nth-of-type(${siblings.indexOf(node) + 1})`);
+      node = node.parentElement;
+    }
+    return parts.length ? `main > ${parts.join(' > ')}` : null;
+  }
+  function labelFor(el) {
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    return `${el.tagName.toLowerCase()}${text ? ' · ' + text.slice(0, 32) : ''}`;
+  }
+  function injectStyle(doc) {
+    let style = doc.getElementById('layout-studio-live');
+    if (!style) {
+      style = doc.createElement('style');
+      style.id = 'layout-studio-live';
+      doc.head.appendChild(style);
+    }
+    return style;
+  }
+  function applyFrameCss() {
+    let doc;
+    try { doc = frame.contentDocument; } catch (_) { return; }
+    if (!doc || !doc.body) return;
+    const style = injectStyle(doc);
+    style.textContent = [
+      cssForPage(page, pageRules(), state.rootSizes[page] ?? 16, state.widths[page] ?? 448),
+      'html[data-layout-outline] main *:hover{outline:1px dashed rgba(120,120,128,.65) !important;outline-offset:-1px !important}',
+      'html[data-layout-outline] [data-layout-selected]{outline:2px solid ' + (theme === 'dark' ? '#f2f2f3' : '#111114') + ' !important;outline-offset:-2px !important}',
+      'html[data-layout-grid] main::before{content:"";position:fixed;inset:0;z-index:9999;pointer-events:none;background-image:linear-gradient(rgba(120,120,128,.22) 1px,transparent 1px),linear-gradient(90deg,rgba(120,120,128,.22) 1px,transparent 1px);background-size:8px 8px}'
+    ].join('\n');
+    doc.documentElement.toggleAttribute('data-layout-outline', outline);
+    doc.documentElement.toggleAttribute('data-layout-grid', grid);
+  }
+  function rangeVal(key) {
+    const raw = currentRule()[key] ?? base[key] ?? '';
+    if (key === 'opacity') return Math.min(1, Math.max(0, parseFloat(raw) || 1));
+    if (key === 'fontSize') return parseFloat(raw) || 16;
+    if (key === 'lineHeight') return parseFloat(raw) || 24;
+    if (key === 'maxWidth') return parseFloat(raw) || 0;
+    return parseFloat(raw) || 0;
+  }
+  function renderGlobal() {
+    $('rootSize').value = state.rootSizes[page] ?? 16;
+    $('rootVal').textContent = (state.rootSizes[page] ?? 16) + 'px';
+    $('pageWidth').value = state.widths[page] ?? 448;
+    $('widthVal').textContent = (state.widths[page] ?? 448) + 'px';
+  }
+  function renderSelected() {
+    $('emptyBox').style.display = selected ? 'none' : 'block';
+    $('selectedBox').style.display = selected ? 'block' : 'none';
+    $('clearSel').style.display = selected ? 'inline-flex' : 'none';
+    if (!selected) return;
+    $('selLabel').textContent = selectedLabel || selected;
+    $('selPath').textContent = selected;
+    for (const key of KEYS) {
+      const el = document.querySelector(`input[data-style="${key}"]`);
+      if (!el) continue;
+      el.value = rangeVal(key);
+      const unit = key === 'opacity' ? '' : key === 'maxWidth' ? 'px' : 'px';
+      const out = $('v-' + key);
+      if (out) out.textContent = (key === 'opacity' ? Number(el.value).toFixed(2) : Math.round(el.value)) + unit;
+    }
+    const align = currentRule().textAlign || base.textAlign || 'left';
+    document.querySelectorAll('[data-align]').forEach((b) => b.classList.toggle('active', b.dataset.align === align));
+    $('hideBtn').textContent = currentRule().display === 'none' ? '恢复显示' : '隐藏这个元素';
+  }
+  function renderAll() { renderGlobal(); renderSelected(); }
+  function selectElement(el) {
+    let doc;
+    try { doc = frame.contentDocument; } catch (_) { return; }
+    if (!doc) return;
+    const sel = selectorFor(doc, el);
+    if (!sel) return;
+    doc.querySelectorAll('[data-layout-selected]').forEach((n) => n.removeAttribute('data-layout-selected'));
+    el.setAttribute('data-layout-selected', '');
+    const cs = doc.defaultView.getComputedStyle(el);
+    base = {
+      padding: cs.padding, margin: cs.margin, gap: cs.gap, borderRadius: cs.borderRadius,
+      fontSize: cs.fontSize, lineHeight: cs.lineHeight, opacity: cs.opacity,
+      maxWidth: cs.maxWidth === 'none' ? '0px' : cs.maxWidth, textAlign: cs.textAlign, display: cs.display
+    };
+    selected = sel;
+    selectedLabel = labelFor(el);
+    renderSelected();
+    applyFrameCss();
+  }
+  function bindFrame() {
+    let doc;
+    try { doc = frame.contentDocument; } catch (_) { return; }
+    if (!doc || !doc.body) return;
+    applyFrameCss();
+    doc.addEventListener('click', (e) => {
+      if (!inspect) return;
+      const target = e.target.closest && e.target.closest('main *');
+      if (!target) return;
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      selectElement(target);
+    }, true);
+  }
+  function loadPage() {
+    selected = null;
+    selectedLabel = '';
+    base = {};
+    renderAll();
+    if (location.protocol !== 'file:') {
+      frame.src = page + '?layoutStudio=1&t=' + Date.now();
+    }
+  }
+  function setTheme(next) {
+    theme = next;
+    document.documentElement.dataset.theme = theme;
+    $('themeBtn').textContent = theme === 'dark' ? '深色' : '浅色';
+    try {
+      const app = JSON.parse(localStorage.getItem('blueberry.app') || '{}');
+      app.state = app.state || {};
+      app.state.theme = theme;
+      app.version = app.version || 6;
+      localStorage.setItem('blueberry.app', JSON.stringify(app));
+    } catch (_) {}
+    if (location.protocol !== 'file:') frame.src = page + '?layoutStudio=1&t=' + Date.now();
+  }
+  function patch(key, value) {
+    if (!selected) return;
+    const rules = pageRules();
+    const rule = rules[selected] || (rules[selected] = {});
+    if (value === '' || value == null) delete rule[key]; else rule[key] = value;
+    if (!Object.keys(rule).length) delete rules[selected];
+    saveSoon();
+    applyFrameCss();
+  }
+  function setRangeValue(key, n) {
+    if (key === 'opacity') return patch(key, String(n));
+    if (key === 'maxWidth') return patch(key, n <= 0 ? 'none' : n + 'px');
+    return patch(key, n + 'px');
+  }
+
+  $('pageSelect').addEventListener('change', (e) => {
+    page = e.target.value;
+    $('phoneLabel').textContent = e.target.selectedOptions[0].textContent;
+    loadPage();
+  });
+  $('themeBtn').addEventListener('click', () => setTheme(theme === 'dark' ? 'light' : 'dark'));
+  $('saveBtn').addEventListener('click', () => { saveNow(); toast('已保存到本机'); });
+  $('applyBtn').addEventListener('click', () => {
+    const css = buildGlobalCss();
+    localStorage.setItem(GLOBAL_KEY, css);
+    toast('已写入全站 CSS');
+  });
+  $('inspectBtn').addEventListener('click', () => {
+    inspect = !inspect;
+    $('inspectBtn').classList.toggle('active', inspect);
+    $('inspectBtn').textContent = inspect ? '点选元素中' : '浏览模式';
+  });
+  $('outlineBtn').addEventListener('click', () => {
+    outline = !outline;
+    $('outlineBtn').classList.toggle('active', outline);
+    applyFrameCss();
+  });
+  $('gridBtn').addEventListener('click', () => {
+    grid = !grid;
+    $('gridBtn').classList.toggle('active', grid);
+    applyFrameCss();
+  });
+  $('reloadBtn').addEventListener('click', loadPage);
+  $('clearSel').addEventListener('click', () => { selected = null; selectedLabel = ''; renderSelected(); });
+  $('rootSize').addEventListener('input', (e) => {
+    state.rootSizes[page] = Number(e.target.value);
+    $('rootVal').textContent = e.target.value + 'px';
+    saveSoon(); applyFrameCss();
+  });
+  $('pageWidth').addEventListener('input', (e) => {
+    state.widths[page] = Number(e.target.value);
+    $('widthVal').textContent = e.target.value + 'px';
+    saveSoon(); applyFrameCss();
+  });
+  document.querySelectorAll('input[data-style]').forEach((input) => {
+    input.addEventListener('input', (e) => {
+      const key = e.target.dataset.style;
+      const n = Number(e.target.value);
+      setRangeValue(key, n);
+      const out = $('v-' + key);
+      if (out) out.textContent = (key === 'opacity' ? n.toFixed(2) : Math.round(n)) + (key === 'opacity' ? '' : 'px');
+    });
+  });
+  document.querySelectorAll('[data-align]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      patch('textAlign', btn.dataset.align);
+      renderSelected();
+    });
+  });
+  $('hideBtn').addEventListener('click', () => {
+    patch('display', currentRule().display === 'none' ? '' : 'none');
+    renderSelected();
+  });
+  $('resetBtn').addEventListener('click', () => {
+    delete state.rules[page];
+    state.rootSizes[page] = 16;
+    state.widths[page] = 448;
+    selected = null;
+    selectedLabel = '';
+    saveNow(); renderAll(); applyFrameCss(); toast('已重置本页');
+  });
+  $('undoBtn').addEventListener('click', () => {
+    localStorage.removeItem(GLOBAL_KEY);
+    toast('已撤销全站调整');
+  });
+  async function copyCss() {
+    const css = buildGlobalCss();
+    try { await navigator.clipboard.writeText(css); toast('CSS 已复制'); }
+    catch (_) { toast('复制失败，请用导出 JSON'); }
+  }
+  $('copyBtn').addEventListener('click', copyCss);
+  $('exportBtn').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify({...state, css: buildGlobalCss()}, null, 2)], {type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'layout-tuning.json'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  });
+  frame.addEventListener('load', bindFrame);
+  renderAll();
+  $('phoneLabel').textContent = '首页';
+  if (location.protocol !== 'file:') frame.src = page + '?layoutStudio=1&t=' + Date.now();
+})();
+</script>
+</body>
+</html>

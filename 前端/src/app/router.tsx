@@ -48,7 +48,6 @@ const McpPage = lazyPage(() => import('@/features/mcp/McpPage'), 'McpPage');
 const CharacterPage = lazyPage(() => import('@/features/chat/CharacterPage'), 'CharacterPage');
 const CallsPage = lazyPage(() => import('@/features/chat/CallsPage'), 'CallsPage');
 const CallDetailPage = lazyPage(() => import('@/features/chat/CallsPage'), 'CallDetailPage');
-const StudioPage = lazyPage(() => import('@/features/studio/StudioPage'), 'StudioPage');
 
 /**
  * 覆盖层懒加载的兜底：只在「切页那一瞬」出现，用和页面同色的不透明底，
@@ -110,7 +109,6 @@ export const router = createBrowserRouter([
       { path: 'tavern', element: withSuspense(<TavernPage />) },
       { path: 'read/:id', element: withSuspense(<BookReaderPage />) },
       { path: 'settings', element: withSuspense(<SettingsPage />) },
-      { path: 'studio', element: withSuspense(<StudioPage />) },
       { path: 'mcp', element: withSuspense(<McpPage />) },
       // 详情子页（非 Tab）。gallery 入口在 together；diary 归抽屉「生活小趣味」，路由本身不变。
       { path: 'diary', element: withSuspense(<DiaryPage />) },
