@@ -10,17 +10,17 @@ interface Tab {
 }
 
 const TABS: Tab[] = [
-  { to: '/chat', label: '聊天', en: 'CHAT', icon: MessageSquare },
-  { to: '/home', label: '首页', en: 'HOME', icon: Home },
+  { to: '/home', label: '小屋', en: 'HOME', icon: Home },
   { to: '/tavern', label: 'ST', en: 'TAVERN', icon: Wine },
+  { to: '/chat', label: '聊天', en: 'CHAT', icon: MessageSquare },
   { to: '/together', label: '拾光', en: 'MOMENTS', icon: Sparkles },
   { to: '/me', label: '我的', en: 'PROFILE', icon: UserRound },
 ];
 
 /**
- * 底部导航（2026-12-01）
- * 聊天 / 首页 / ST / 拾光 / 我的。
- * 晚安并入拾光（拾光滚轮里进入），所以空出的位置给 ST。
+ * 底部导航（2026-12-02）
+ * 小屋 / ST / 聊天 / 拾光 / 我的。
+ * 聊天在正中间并作为默认页；晚安并入拾光（滚轮最后一项）。
  */
 export function BottomNav() {
   const { pathname } = useLocation();
@@ -36,8 +36,9 @@ export function BottomNav() {
       style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 8px)' }}
     >
       <div className="flex w-full max-w-md items-center justify-around rounded-[26px] border border-[var(--cal-line)] bg-[var(--cal-panel)] px-1.5 py-1.5 shadow-[0_-16px_44px_-30px_rgba(0,0,0,0.32)] backdrop-blur-2xl">
-        {TABS.map((t) => {
+        {TABS.map((t, i) => {
           const active = isActive(t.to);
+          const isChat = t.to === '/chat';
           return (
             <NavLink
               key={t.to}
@@ -49,11 +50,31 @@ export function BottomNav() {
                 active ? 'text-foreground' : 'text-muted-foreground/55 hover:text-foreground/80',
               )}
             >
+              {active && (
+                <span
+                  aria-hidden
+                  className="nav-halo pointer-events-none absolute inset-x-3 top-1 h-7 rounded-full bg-foreground/[0.055] blur-md dark:bg-white/[0.07]"
+                />
+              )}
               <t.icon
-                className={cn('h-[17px] w-[17px]', active ? 'text-foreground' : 'text-current')}
+                className={cn(
+                  'nav-breathe relative z-10 h-[17px] w-[17px]',
+                  isChat && 'h-[18px] w-[18px] rounded-full p-[5px] ring-1 ring-foreground/10',
+                  isChat && !active && 'bg-foreground/[0.06] dark:bg-white/[0.08]',
+                  isChat && active && 'bg-foreground text-background ring-foreground dark:bg-white dark:text-black',
+                  active ? (!isChat && 'text-foreground') : 'text-current',
+                )}
+                style={{ animationDelay: `${i * 0.28}s` }}
                 strokeWidth={active ? 2 : 1.5}
               />
-              <span className={cn('text-[8.5px] tracking-[0.08em]', active && 'font-semibold')}>{t.label}</span>
+              <span
+                className={cn(
+                  'relative z-10 text-[8.5px] tracking-[0.08em]',
+                  active && 'font-semibold',
+                )}
+              >
+                {t.label}
+              </span>
             </NavLink>
           );
         })}

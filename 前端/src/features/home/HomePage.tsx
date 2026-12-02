@@ -1,5 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
-import { Settings2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { AvatarContent } from '@/components/AvatarContent';
 import { TodoCard } from './TodoCard';
 
@@ -7,6 +6,7 @@ import { useProfileStore } from '@/stores/profileStore';
 import { WidgetRow } from './WidgetRow';
 import { WindNoteWidget } from './WindNoteWidget';
 import { LifeGrid } from './LifeGrid';
+import { CalendarCard } from './CalendarCard';
 import { useNotesStore } from '@/features/notes/notesStore';
 import { loveDays, LOVE_START } from '@/features/shell/loveDays';
 import { MemorialRings } from './MemorialRings';
@@ -82,7 +82,7 @@ export function HomePage() {
               <AvatarContent value={avatar} className="h-full w-full text-[36px]" />
             </button>
           </div>
-          {/* 信息行：在一起 N 天 + 设置 */}
+          {/* 信息行：在一起 N 天（设置已收进「我的」） */}
           <div className="mt-3 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="eyebrow mb-1">
@@ -94,14 +94,6 @@ export function HomePage() {
                 <span className="text-[13px] font-normal text-muted-foreground">天</span>
               </p>
             </div>
-            <Link
-              to="/settings"
-              aria-label="设置"
-              title="设置"
-              className="icon-btn h-9 w-9 shrink-0"
-            >
-              <Settings2 className="h-4 w-4" />
-            </Link>
           </div>
           {/* 他写的话：最新一封信念的首行（实际导入 AI 后由他写）；没有信就不显示 */}
           {aiLine && (
@@ -115,23 +107,23 @@ export function HomePage() {
         <MemorialRings />
 
         <div className="relative mt-4 space-y-4">
+          {/* 天气 + 鱼缸（鱼缸占原 TODAY'S NOTE 的右格） */}
+          <WindNoteWidget />
+
+          {/* 日历：一张卡里同时有日期大字和月历 */}
+          <CalendarCard />
+
           {/* 生活入口：纪念日 / 相册 / 日记本 / 拾光 */}
           <LifeGrid />
 
           {/* 待办卡：独立一张卡 */}
           <TodoCard />
 
-          {/* 风场与牵挂：左天气 + 右便签，翻面是待办（2026-11-28） */}
-          <WindNoteWidget />
-
           {/* 小组件一排：深夜来信 + 礼物盒 + 宠物位 */}
           <WidgetRow />
 
           <footer className="flex items-center justify-between border-t border-border/70 pt-4 text-[11px] text-muted-foreground">
             <span className="tracking-wide">木星 · Callisto · v{appVersion?.version ?? '—'}</span>
-            <Link to="/settings" className="transition hover:text-foreground">
-              设置
-            </Link>
           </footer>
         </div>
       </div>

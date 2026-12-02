@@ -2169,3 +2169,40 @@ body {
     linear-gradient(180deg, hsl(var(--page-bg)), hsl(var(--page-bg)));
 }
 
+/* 底栏呼吸：图标极轻地浮一下；只动 transform/opacity，不触发重排 */
+@keyframes nav-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 0.82;
+  }
+  50% {
+    transform: translateY(-1.5px) scale(1.045);
+    opacity: 1;
+  }
+}
+@keyframes nav-halo {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scaleX(0.82);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+.nav-breathe {
+  animation: nav-breathe 3.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.nav-halo {
+  animation: nav-halo 3.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-breathe,
+  .nav-halo {
+    animation: none;
+  }
+}
+

@@ -1,17 +1,12 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { PageShell } from '@/components/PageShell';
-import { Settings2, Sun, Moon } from 'lucide-react';
+import { Sun, Moon } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { AvatarContent } from '@/components/AvatarContent';
-import { ProfileCoverSheet, ProfileStats } from '@/components/ProfileCoverSheet';
-import { DiaryCalendarCard } from './DiaryCalendarCard';
+import { ProfileCoverSheet } from '@/components/ProfileCoverSheet';
 import { ChatHeatmap } from './ChatHeatmap';
 import { useProfileStore } from '@/stores/profileStore';
 import { useChatStore } from '@/features/chat/chatStore';
-import { callStats } from '@/lib/api/calls';
-import { listMemories, type MemoryDTO } from '@/lib/api/memories';
-import { listNotes } from '@/lib/api/home';
 import {
   EditableCard,
   EditableSubline,
@@ -19,6 +14,7 @@ import {
   useAvatarUploader,
 } from '@/features/shell/ProfileInlineEdit';
 import { UserProfileEditor } from '@/features/profile/UserProfileEditor';
+import { SettingsPage } from '@/features/settings/SettingsPage';
 import { fetchAppVersion, type AppVersionInfo } from '@/lib/appVersion';
 
 /**
@@ -32,7 +28,6 @@ import { fetchAppVersion, type AppVersionInfo } from '@/lib/appVersion';
  * 数据全部来自现有 store / 接口，不新增后端。
  */
 export function MePage() {
-  const navigate = useNavigate();
   const name = useProfileStore((s) => s.name);
   const avatar = useProfileStore((s) => s.avatar);
   const description = useProfileStore((s) => s.description);
@@ -45,43 +40,19 @@ export function MePage() {
   const conversation = useChatStore((s) => s.conversation);
 
   const uploader = useAvatarUploader('me');
-  const [calls, setCalls] = useState<number | null>(null);
-  const [memories, setMemories] = useState<MemoryDTO[] | null>(null);
-  const [letters, setLetters] = useState<number | null>(null);
   const [version, setVersion] = useState<AppVersionInfo | null>(null);
 
   useEffect(() => {
     void fetchAppVersion().then(setVersion).catch(() => {});
   }, []);
 
-  useEffect(() => {
-    let alive = true;
-    void Promise.all([
-      callStats().catch(() => null),
-      listMemories({ sort: 'time' }).catch(() => [] as MemoryDTO[]),
-      listNotes().catch(() => []),
-    ]).then(([c, mems, notes]) => {
-      if (!alive) return;
-      setCalls(c?.total ?? 0);
-      setMemories(mems);
-      setLetters(Array.isArray(notes) ? notes.length : 0);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
   const messages = conversation?.messages ?? [];
-  const msgCount = messages.length;
-  const memCount = memories?.length ?? 0;
 
   // 在线状态：拿我最后一次说话的时间说事，不编造数值
   const lastMine = [...messages].reverse().find((m) => m.role === 'user' && m.content);
   const statusText = lastMine?.createdAt
     ? `在线 · ${relative(lastMine.createdAt)}`
     : '在线';
-
-  const goCalls = () => navigate('/calls');
 
   return (
     <PageShell
@@ -97,14 +68,6 @@ export function MePage() {
             className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-2"
           >
             {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/settings')}
-            aria-label="设置"
-            className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-2"
-          >
-            <Settings2 className="h-4 w-4" />
           </button>
         </>
       }
@@ -141,22 +104,8 @@ export function MePage() {
           </span>
         </div>
 
-        {/* 4 格统计（通话 → 通话记录列表） */}
+        {/* 我的页只留资料与设置；统计/日历已移出 */}
         <div className="mt-5">
-          <ProfileStats
-            msg={msgCount}
-            calls={calls ?? 0}
-            memories={memCount}
-            letters={letters ?? 0}
-            onCalls={goCalls}
-          />
-        </div>
-
-        <div className="mt-5">
-          <DiaryCalendarCard />
-        </div>
-
-        <div className="mt-3">
           <ChatHeatmap />
         </div>
 
@@ -218,6 +167,16 @@ export function MePage() {
           </ExpandCard>
         </div>
       </ProfileCoverSheet>
+
+      <div className="mt-4">
+        <ExpandCard
+          title="设置"
+          hint="模型、外观、通知、数据与同步都在这里"
+          defaultOpen={false}
+        >
+          <SettingsPage embedded />
+        </ExpandCard>
+      </div>
 
       {uploader.busy && (
         <p className="mx-4 mt-2 rounded-xl bg-surface-2 px-3 py-2 text-[12px] text-muted-foreground">

@@ -235,9 +235,9 @@ export function AsciiFishTank({ className = '' }: { className?: string }) {
       aria-label="全息 ASCII 鱼缸桌宠：点击投喂，长按冒泡"
       role="img"
       className={cn(
-        'relative h-full w-full overflow-hidden rounded-2xl bg-[#0a151c] text-[#67e8f9]',
+        'relative h-full w-full overflow-hidden rounded-2xl border border-[var(--glass-border)] bg-[#141416] text-[#e9e9eb]',
         'cursor-pointer select-none touch-manipulation active:scale-[0.97] transition',
-        'shadow-[0_0_24px_-8px_rgba(103,232,249,0.45)]',
+        'shadow-[0_16px_36px_-28px_rgba(0,0,0,0.55)]',
         className,
       )}
     >
@@ -246,12 +246,12 @@ export function AsciiFishTank({ className = '' }: { className?: string }) {
         aria-hidden
         className="pointer-events-none absolute inset-0 opacity-50"
         style={{
-          background: 'repeating-linear-gradient(to bottom, transparent 0 3px, rgba(0,0,0,0.28) 3px 4px)',
+          background: 'repeating-linear-gradient(to bottom, transparent 0 3px, rgba(255,255,255,0.035) 3px 4px)',
         }}
       />
       <pre
-        className="relative flex h-full w-full items-center justify-center overflow-hidden whitespace-pre p-1.5 font-mono text-[8px] leading-[0.92] tracking-tight"
-        style={{ textShadow: '0 0 6px rgba(103,232,249,0.55)' }}
+        className="relative flex h-full w-full items-center justify-center overflow-hidden whitespace-pre p-1.5 font-mono text-[9px] leading-[0.92] tracking-tight"
+        style={{ textShadow: '0 0 6px rgba(255,255,255,0.22)' }}
       >
         {lines.join('\n')}
       </pre>

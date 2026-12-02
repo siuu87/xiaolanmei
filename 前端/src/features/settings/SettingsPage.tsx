@@ -112,7 +112,7 @@ function InlineError({ text }: { text: string | null }) {
  * - 提醒与健康：整段移除（2026-11-18 晚起连首页「生活」卡也删了，睡前提醒彻底下线）。
  * - 数据与同步：保留 数据中枢 / 云同步。
  */
-export function SettingsPage() {
+export function SettingsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const goBack = useBack();
   const navigate = useNavigate();
   const theme = useAppStore((s) => s.theme);
@@ -350,29 +350,32 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="relative min-h-full bg-page-bg pb-12">
-      <div aria-hidden className="page-wash pointer-events-none absolute inset-x-0 top-0 h-52" />
-      {/* 标题栏 */}
-      <div className="page-topbar sticky top-0 z-10 border-b">
-        <div className="relative flex items-center gap-2.5 px-4 pb-2.5 pt-3">
-          <button
-            type="button"
-            onClick={goBack}
-            aria-label="返回"
-            className="icon-btn h-8 w-8 shrink-0"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </button>
-          <div className="flex min-w-0 flex-1 flex-col">
-            <span className="eyebrow mb-0.5 leading-none">Settings</span>
-            <h1 className="display truncate text-[22px] font-semibold leading-tight tracking-tight text-foreground">
-              设置
-            </h1>
+    <div className={embedded ? 'pb-2 [&_.mx-4]:mx-0' : 'relative min-h-full bg-page-bg pb-12'}>
+      {!embedded && (
+        <>
+          <div aria-hidden className="page-wash pointer-events-none absolute inset-x-0 top-0 h-52" />
+          {/* 标题栏 */}
+          <div className="page-topbar sticky top-0 z-10 border-b">
+            <div className="relative flex items-center gap-2.5 px-4 pb-2.5 pt-3">
+              <button
+                type="button"
+                onClick={goBack}
+                aria-label="返回"
+                className="icon-btn h-8 w-8 shrink-0"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="eyebrow mb-0.5 leading-none">Settings</span>
+                <h1 className="display truncate text-[22px] font-semibold leading-tight tracking-tight text-foreground">
+                  设置
+                </h1>
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
-
-      <div className="h-5" />
+          <div className="h-5" />
+        </>
+      )}
 
       {/* ============ 1. 个人 ============ */}
       <IOSSettingGroup title="个人">
@@ -744,19 +747,6 @@ export function SettingsPage() {
 
       {/* ============ 3. 外观 ============ */}
       <AppearanceSection />
-
-      <div className="h-5" />
-
-      {/* ============ 3.2 排版 ============ */}
-      <IOSSettingGroup title="排版">
-        <IOSSettingItem
-          icon={<SlidersHorizontal className="h-4 w-4" />}
-          iconBg="bg-neutral-700"
-          title="排版工作台"
-          subtitle="独立 HTML 版；点页面元素直接调间距、字号、圆角"
-          onClick={() => { window.location.href = '/layout-studio.html'; }}
-        />
-      </IOSSettingGroup>
 
       <div className="h-5" />
 

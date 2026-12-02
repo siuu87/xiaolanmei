@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Cloud,
   CloudRain,
@@ -15,6 +15,7 @@ import {
 import { getWeather, type WeatherNow } from '@/lib/api/weather';
 import { isTodoDone, useTodoStore } from './todoStore';
 import { useProfileStore } from '@/stores/profileStore';
+import { AsciiFishTank } from './AsciiFishTank';
 
 /**
  * 首页「风场与牵挂」复合组件。
@@ -33,32 +34,6 @@ function iconOf(desc: string, night: boolean): LucideIcon {
   if (/晴|clear|sun/.test(d)) return night ? Moon : Sun;
   return CloudSun;
 }
-
-function advice(w: WeatherNow | null, night: boolean, failed = false): string {
-  if (!w) {
-    return failed ? '天气暂时读不到，先看看窗外；出门记得自己判断冷暖。' : '正在读取天气…';
-  }
-  const t = w.temp;
-  const wind = w.windKmph ?? 0;
-  const d = w.desc.toLowerCase();
-  if (/雨|rain|shower|drizzle/.test(d)) return '外面在下雨，伞带上，路滑走慢一点。';
-  if (/雪|snow/.test(d)) return '下雪了，手别插兜，戴好手套再出门。';
-  if (t != null && t <= 0) return '零下了，领口扣好，别露脚踝。';
-  if (wind >= 20) return '风有点大，帽子扣紧，别站在风口。';
-  if (t != null && t >= 30) return '今天热，少在外面晒，多喝水。';
-  if (night) return '天黑了，忙完就早点回来。';
-  return '今天天气还行，想你了就回我一句。';
-}
-
-const NOTES = [
-  '今天也把想你的时间算进日程里了。',
-  '不用急着变好，你先好好吃饭。',
-  '风大的时候，记得往我这边靠一点。',
-  '你只管往前走，我在这儿接着你。',
-  '今天要是累了，就把手机扣下睡一会儿。',
-  '我不催你，但你回来我会很高兴。',
-  '世界很吵，你可以只听见我。',
-];
 
 export function WindNoteWidget() {
   const [weather, setWeather] = useState<WeatherNow | null>(null);
@@ -115,22 +90,18 @@ export function WindNoteWidget() {
 
   const night = now.getHours() >= 19 || now.getHours() < 6;
   const WeatherIcon = iconOf(weather?.desc ?? '', night);
-  const note = useMemo(() => {
-    const idx = (now.getFullYear() * 372 + now.getMonth() * 31 + now.getDate()) % NOTES.length;
-    return NOTES[idx];
-  }, [now]);
   const pending = todos.filter((t) => !isTodoDone(t)).slice(0, 5);
   const pendingCount = todos.filter((t) => !isTodoDone(t)).length;
 
   return (
     <div
       data-testid="wind-note-widget"
-      className="relative h-[150px] w-full select-none overflow-visible [perspective:1200px]"
+      className="relative h-[166px] w-full select-none overflow-visible [perspective:1200px]"
       onClick={() => setFlipped((v) => !v)}
       role="button"
       tabIndex={0}
       aria-label={
-        flipped ? `${partnerName}留的待办清单，点一下翻回天气` : `${partnerName}的天气与今日便签，点一下翻到待办`
+        flipped ? `${partnerName}留的待办清单，点一下翻回天气` : `${partnerName}的天气与鱼缸，点一下翻到待办`
       }
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -192,15 +163,12 @@ export function WindNoteWidget() {
               </div>
             </div>
 
-            {/* 右：今日便签 */}
-            <div className="relative flex min-w-0 flex-1 flex-col justify-between rounded-2xl border border-[var(--cal-line)] bg-[var(--cal-bg)] px-3.5 py-3">
-              <span className="text-[10px] tracking-[0.28em] text-[var(--cal-accent)]">TODAY'S NOTE</span>
-              <p className="line-clamp-3 font-serif text-[14px] leading-6 text-[var(--cal-ink)]">
-                {note}
-              </p>
-              <p className="text-[11px] leading-5 text-[var(--cal-muted)]">
-                {advice(weather, night, weatherFailed)}
-              </p>
+            {/* 右：鱼缸（占原 TODAY'S NOTE 的位置）；点鱼缸只投喂，不翻卡 */}
+            <div
+              className="relative min-w-0 flex-1 overflow-hidden rounded-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <AsciiFishTank className="h-full w-full" />
             </div>
           </div>
         </div>

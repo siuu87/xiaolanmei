@@ -198,7 +198,7 @@ export function CalendarCard() {
               {selectedMemorial && (
                 <div className="flex items-center justify-between py-2.5">
                   <span className={PANEL_TITLE}>纪念日</span>
-                  <span className="truncate pl-3 text-[13px] font-medium text-rose-400">
+                  <span className="truncate pl-3 text-[13px] font-medium text-foreground/60">
                     {selectedMemorial.title}
                   </span>
                 </div>
@@ -206,7 +206,7 @@ export function CalendarCard() {
               {selectedSpecial && (
                 <div className="flex items-center justify-between py-2.5">
                   <span className={PANEL_TITLE}>节日</span>
-                  <span className="truncate pl-3 text-[13px] font-medium text-sky-400/90">
+                  <span className="truncate pl-3 text-[13px] font-medium text-foreground/55">
                     {selectedSpecial.label}
                   </span>
                 </div>
@@ -365,7 +365,7 @@ export function CalendarCard() {
                         {deco?.workFlag === '休' && !isSelected && (
                           <span
                             aria-label="休"
-                            className="absolute -right-1.5 -top-1 text-[9px] leading-none text-emerald-500"
+                            className="absolute -right-1.5 -top-1 text-[9px] leading-none text-foreground/55"
                           >
                             ✳
                           </span>
@@ -374,7 +374,7 @@ export function CalendarCard() {
                     </span>
                     {/* 节日标签：绝对定位在数字下方，不影响行高；不截断，尽量写全（2026-11-04 用户定） */}
                     {deco?.label && (
-                      <span className="absolute inset-x-0 bottom-[1px] whitespace-nowrap px-0.5 text-center text-[8px] leading-[10px] text-sky-400/80">
+                      <span className="absolute inset-x-0 bottom-[1px] whitespace-nowrap px-0.5 text-center text-[8px] leading-[10px] text-foreground/45">
                         {deco.label}
                       </span>
                     )}
