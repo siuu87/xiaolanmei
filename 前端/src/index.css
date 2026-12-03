@@ -2206,3 +2206,95 @@ body {
   }
 }
 
+
+/* react-day-picker — 2026-12-03
+   只保留月网格；头部月份/左右箭头由 CollapsibleCalendar 自己画。 */
+.jp-daypicker {
+  width: 100%;
+  --rdp-cell-size: 44px;
+}
+.jp-daypicker .jp-months,
+.jp-daypicker .jp-month,
+.jp-daypicker .jp-grid {
+  width: 100%;
+}
+.jp-daypicker .jp-grid {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0 2px;
+}
+.jp-daypicker .jp-weekdays {
+  border-bottom: 1px solid var(--cal-line);
+}
+.jp-daypicker .jp-weekday {
+  padding: 0 0 5px;
+  font-family: var(--font-serif, ui-serif, Georgia, serif);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  color: var(--cal-muted);
+  text-transform: uppercase;
+}
+.jp-daypicker .jp-week {
+  height: 58px;
+}
+.jp-daypicker .jp-day {
+  padding: 0;
+  text-align: center;
+  vertical-align: top;
+}
+.jp-daypicker .jp-day-button {
+  display: flex;
+  width: 100%;
+  min-height: 58px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 4px 0 2px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--cal-ink);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.jp-daypicker .jp-day-button:focus-visible {
+  outline: 2px solid var(--cal-accent);
+  outline-offset: -2px;
+}
+.jp-daypicker .jp-day-label {
+  display: block;
+  width: 100%;
+  max-width: 44px;
+  height: 10px;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 8px;
+  line-height: 10px;
+}
+.jp-daypicker .jp-day-dots {
+  display: flex;
+  height: 5px;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+.jp-daypicker .jp-diary-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.55;
+}
+.jp-daypicker .jp-hidden {
+  display: none;
+}
+.jp-daypicker .jp-outside {
+  visibility: hidden;
+}
+.jp-daypicker .jp-disabled {
+  opacity: 0.35;
+}

@@ -34,6 +34,7 @@ const PANEL_TITLE = 'text-[12px] font-medium text-muted-foreground';
 export function CalendarCard() {
   const navigate = useNavigate();
   const entries = useDiaryStore((s) => s.entries);
+  const loadDiary = useDiaryStore((s) => s.load);
   const records = usePeriodStore((s) => s.records);
   const settings = usePeriodStore((s) => s.settings);
   const setSetting = usePeriodStore((s) => s.setSetting);
@@ -43,7 +44,8 @@ export function CalendarCard() {
 
   useEffect(() => {
     loadMemorials();
-  }, [loadMemorials]);
+    loadDiary();
+  }, [loadMemorials, loadDiary]);
 
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [periodModalOpen, setPeriodModalOpen] = useState(false);
@@ -72,16 +74,18 @@ export function CalendarCard() {
     const sp = daySpecial(y, m, d);
     const workFlag = dayWorkFlag(y, m, d) ?? undefined;
     const periodIdx = periodDayIndexOf(iso, records);
+    const diary = entries.some((d) => diaryDayKey(d) === iso);
     const period =
       periodIdx !== null
         ? ('solid' as const)
         : isPredictedDay(iso, next, settings.periodDays)
           ? ('predicted' as const)
           : undefined;
-    if (!period && !memorial && !workFlag && !sp?.label) return undefined;
+    if (!period && !memorial && !diary && !workFlag && !sp?.label) return undefined;
     return {
       period,
       memorial,
+      diary,
       workFlag,
       label: sp?.label,
       labelKind: sp?.kind,
