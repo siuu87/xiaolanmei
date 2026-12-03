@@ -21,7 +21,25 @@ const TABS: Tab[] = [
  * 底部导航（2026-12-02）
  * 小屋 / ST / 聊天 / 拾光 / 我的。
  * 聊天在正中间并作为默认页；晚安并入拾光（滚轮最后一项）。
+ *
+ * 手指按下 / 鼠标移入 / 键盘聚焦时预取目标页，点开时不再等懒加载 chunk。
  */
+const PREFETCH: Record<string, () => Promise<unknown>> = {
+  '/home': () => import('@/features/home/HomePage'),
+  '/tavern': () => import('@/features/tavern/TavernPage'),
+  '/together': () => import('@/features/sky/TogetherPage'),
+  '/me': () => import('@/features/me/MePage'),
+};
+const prefetched = new Set<string>();
+
+function prefetch(to: string) {
+  if (prefetched.has(to) || !PREFETCH[to]) return;
+  prefetched.add(to);
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  if (connection?.saveData) return;
+  void PREFETCH[to]();
+}
+
 export function BottomNav() {
   const { pathname } = useLocation();
   const isActive = (to: string) =>
@@ -45,6 +63,9 @@ export function BottomNav() {
               to={t.to}
               end={t.to === '/chat'}
               aria-label={t.label}
+              onPointerEnter={() => prefetch(t.to)}
+              onTouchStart={() => prefetch(t.to)}
+              onFocus={() => prefetch(t.to)}
               className={cn(
                 'relative flex h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl transition duration-200 active:scale-95',
                 active ? 'text-foreground' : 'text-muted-foreground/55 hover:text-foreground/80',

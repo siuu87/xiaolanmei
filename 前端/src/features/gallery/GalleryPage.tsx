@@ -367,6 +367,7 @@ function PhotoWall() {
                       src={g.url}
                       alt={g.name ?? ''}
                       loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-cover transition group-active:scale-[1.03]"
                     />
                     {g.category ? (
@@ -411,6 +412,7 @@ function PhotoWall() {
               <img
                 src={viewing.url}
                 alt={viewing.name ?? ''}
+                decoding="async"
                 onClick={(e) => e.stopPropagation()}
                 className="max-h-full max-w-full rounded-lg object-contain"
               />

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import {
@@ -66,29 +66,23 @@ import {
 } from './chatStore';
 import { Markdown } from '@/components/Markdown';
 import { ArtifactChips } from '@/features/artifacts/ArtifactChips';
-import { ArtifactPanel } from '@/features/artifacts/ArtifactPanel';
 import type { Artifact } from '@/features/artifacts/artifactParse';
 import { AvatarContent } from '@/components/AvatarContent';
 import { CaptionView } from '@/components/VoiceCaption';
 import { useVoiceCaption } from '@/lib/caption/useVoiceCaption';
 import { useMomentsStore } from '@/features/moments/momentsStore';
 import { useSpeechRecognition } from '@/lib/useSpeechRecognition';
-import { SearchOverlay } from './SearchOverlay';
 import { HEALTH_TEXT, useModelHealth } from './modelHealth';
 import { ModelPicker } from './ModelPicker';
-import { StickerPanel } from './StickerPanel';
 import { MoodPopover } from './MoodPopover';
 import { ChatSheet } from './ChatSheet';
-import { CallOverlay, type CallResult } from './CallOverlay';
-import { CallDetailSheet } from './CallDetailSheet';
-import { PaiVoiceOverlay } from './PaiVoiceOverlay';
+import type { CallResult } from './CallOverlay';
 import { useCallSession, triggerIncomingCall } from './callSession';
 import { callStatusWord, type CallKind } from '@/lib/api/calls';
-import { InAppBrowser } from './InAppBrowser';
 import { resolveSticker } from './stickers';
 import { BottomSheet } from '@/components/BottomSheet';
 import { useGiftStore, type NewGift } from '@/features/gifts/giftStore';
-import { BOUQUET_PRESETS } from '@/features/gifts/bouquetModel';
+import { BOUQUET_PRESETS } from '@/features/gifts/bouquetPresets';
 import { CHARM_PRESETS, CharmView } from '@/features/gifts/CharmView';
 import { composeKeepsakeCode, KEEPSAKE_PRESETS, type KeepsakeRecipe } from '@/features/gifts/keepsakeCode';
 import { ClassicBoxArt, TINT } from '@/features/gifts/GiftBoxArt';
@@ -103,6 +97,19 @@ import { useTasksStore } from './tasksStore';
 import { matchDietHits } from '@/features/diet/dietHits';
 import { DietHitBar } from '@/features/diet/DietBadge';
 import { usePlayerStore } from '@/stores/playerStore';
+
+/**
+ * 聊天里的「低频大组件」全部按需加载：礼物面板、通话、搜索、应用内浏览器、
+ * Artifacts 预览和表情面板都不该压进首屏。聊天本体仍常驻，但 initial JS 只付
+ * 对话 + Markdown 的钱。
+ */
+const ArtifactPanel = lazy(() => import('@/features/artifacts/ArtifactPanel').then((m) => ({ default: m.ArtifactPanel })));
+const SearchOverlay = lazy(() => import('./SearchOverlay').then((m) => ({ default: m.SearchOverlay })));
+const StickerPanel = lazy(() => import('./StickerPanel').then((m) => ({ default: m.StickerPanel })));
+const CallOverlay = lazy(() => import('./CallOverlay').then((m) => ({ default: m.CallOverlay })));
+const CallDetailSheet = lazy(() => import('./CallDetailSheet').then((m) => ({ default: m.CallDetailSheet })));
+const PaiVoiceOverlay = lazy(() => import('./PaiVoiceOverlay').then((m) => ({ default: m.PaiVoiceOverlay })));
+const InAppBrowser = lazy(() => import('./InAppBrowser').then((m) => ({ default: m.InAppBrowser })));
 
 /**
  * 顶栏右侧连接指示器：只给一个 6px 小灯，不占宽度。
@@ -2914,7 +2921,9 @@ export function ChatPage() {
                 <p className="mt-3 text-center text-[11px] text-chat-meta">表情包可继续导入 · 长按可管理</p>
               </div>
             ) : (
-              <StickerPanel onPick={(emoji) => void sendSticker(emoji)} />
+              <Suspense fallback={null}>
+                <StickerPanel onPick={(emoji) => void sendSticker(emoji)} />
+              </Suspense>
             )}
           </div>
         </div>
@@ -3038,48 +3047,61 @@ export function ChatPage() {
       </BottomSheet>
 
       {/* 微信式全屏搜索（搜索页里能看通话记录；「再打一通」由这里发起） */}
-      <SearchOverlay
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-        onCallAgain={() => startCall('voice')}
-      />
+      {searchOpen && (
+        <Suspense fallback={null}>
+          <SearchOverlay
+            open
+            onClose={() => setSearchOpen(false)}
+            onCallAgain={() => startCall('voice')}
+          />
+        </Suspense>
+      )}
 
       {/* 通话记录详情（设计稿 9 页）：点聊天里那张通话卡打开 */}
       {callDetail && (
-        <CallDetailSheet
-          call={callDetail.call}
-          ts={callDetail.ts}
-          name={displayName || (conversation?.title === '小蓝莓' ? '木星' : conversation?.title) || '木星'}
-          avatar={partnerAvatar}
-          onClose={() => setCallDetail(null)}
-          onCallAgain={() => {
-            setCallDetail(null);
-            startCall('voice');
-          }}
-        />
+        <Suspense fallback={null}>
+          <CallDetailSheet
+            call={callDetail.call}
+            ts={callDetail.ts}
+            name={displayName || (conversation?.title === '小蓝莓' ? '木星' : conversation?.title) || '木星'}
+            avatar={partnerAvatar}
+            onClose={() => setCallDetail(null)}
+            onCallAgain={() => {
+              setCallDetail(null);
+              startCall('voice');
+            }}
+          />
+        </Suspense>
       )}
 
       {/* 通话浮层：只有「接通」后才挂出来。语音优先走 PaiVoice 实时语音层；没起 / 视频回退旧浮层 */}
-      {callPhase === 'connected' &&
-        (paiVoice?.up && sessionKind === 'voice' ? (
-          <PaiVoiceOverlay
-            wsUrl={paiVoice.wsUrl}
-            name={displayName || '木星'}
-            onEnd={(seconds) => endCall({ state: 'answered', seconds })}
-          />
-        ) : (
-          <CallOverlay
-            kind={sessionKind}
-            name={displayName || '木星'}
-            avatar={partnerAvatar}
-            subtitle={lastAssistantLine}
-            startConnected
-            onEnd={(r) => endCall(r)}
-          />
-        ))}
+      {callPhase === 'connected' && (
+        <Suspense fallback={null}>
+          {paiVoice?.up && sessionKind === 'voice' ? (
+            <PaiVoiceOverlay
+              wsUrl={paiVoice.wsUrl}
+              name={displayName || '木星'}
+              onEnd={(seconds) => endCall({ state: 'answered', seconds })}
+            />
+          ) : (
+            <CallOverlay
+              kind={sessionKind}
+              name={displayName || '木星'}
+              avatar={partnerAvatar}
+              subtitle={lastAssistantLine}
+              startConnected
+              onEnd={(r) => endCall(r)}
+            />
+          )}
+        </Suspense>
+      )}
 
       {/* 应用内浏览器：点消息里的链接就走这里，不跳出 App */}
-      {browserUrl && <InAppBrowser url={browserUrl} onClose={() => setBrowserUrl(null)} />}
+      {browserUrl && (
+        <Suspense fallback={null}>
+          <InAppBrowser url={browserUrl} onClose={() => setBrowserUrl(null)} />
+        </Suspense>
+      )}
 
       {/* 思考链：下弹窗（气泡上方那颗「XX 的小心思」点开） */}
       {thoughtReasoning !== null && (
@@ -3148,7 +3170,11 @@ export function ChatPage() {
         </div>
       )}
 
-      <ArtifactPanel artifact={artifactOpen} onClose={() => setArtifactOpen(null)} />
+      {artifactOpen && (
+        <Suspense fallback={null}>
+          <ArtifactPanel artifact={artifactOpen} onClose={() => setArtifactOpen(null)} />
+        </Suspense>
+      )}
 
     </div>
   );

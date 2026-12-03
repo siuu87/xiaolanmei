@@ -1,13 +1,11 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { AnimatePresence } from 'framer-motion';
 import { useAppStore, type Accent, type NumFont, type Theme } from '@/stores/appStore';
 import { useBubbleTheme, type BubbleTheme } from '@/features/chat/bubbleTheme';
 import { useImmersiveStore } from '@/stores/immersiveStore';
 import { cn } from '@/lib/utils';
 import { ChatPage } from '@/features/chat/ChatPage';
 import { BottomNav } from '@/features/shell/BottomNav';
-import { LetterSheetModal } from '@/features/notes/LetterSheetModal';
 import { useNotesStore } from '@/features/notes/notesStore';
 import { CallRingingLayer } from '@/features/chat/CallRingingLayer';
 import { triggerIncomingCall } from '@/features/chat/callSession';
@@ -16,6 +14,11 @@ import { syncThemeColor } from '@/lib/themeColor';
 import { useProfileStore } from '@/stores/profileStore';
 import { getSettings } from '@/lib/api/settings';
 import { LayoutTuningStyle } from '@/features/studio/LayoutTuningStyle';
+
+/** 信件弹窗只在点开一封信时下载；它带着 framer-motion，不该压进首屏。 */
+const LetterSheetModal = lazy(() =>
+  import('@/features/notes/LetterSheetModal').then((m) => ({ default: m.LetterSheetModal })),
+);
 
 /**
  * 全局布局（双层结构）
@@ -67,6 +70,14 @@ export function AppLayout() {
   }, [location.pathname]);
 
   useAppHeight();
+
+  // 覆盖层页面切页时回到顶部；聊天底座保持自己的滚动位置，不能被重置。
+  const mainRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (location.pathname !== '/chat') {
+      mainRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [location.pathname]);
 
   // ?incoming=1：立刻弹一通来电（预览 / 验收用）。用完把参数抹掉，刷新不会重复弹。
   useEffect(() => {
@@ -169,6 +180,7 @@ export function AppLayout() {
 
         {/* 第二层：路由页面。聊天态下它是空的且不接事件；其他页面独立占满主区 */}
         <main
+          ref={mainRef}
           className={cn(
             'h-full overflow-y-auto',
             !fullReplace && 'pb-[calc(var(--bottom-nav-h,58px)+env(safe-area-inset-bottom,0px))]',
@@ -191,11 +203,12 @@ export function AppLayout() {
 
       {/* 版本更新说明已收进「我的资料 → 版本更新」，不再浮在聊天输入框上方 */}
 
-      {/* 一封信的弹窗：整屏纯色不透明、固定尺寸信纸，叠在抽屉之上，点空白收起。
-          挂在这里而不是 Outlet，是为了让 AnimatePresence 有机会播收起动画。 */}
-      <AnimatePresence>
-        {letterId && <LetterSheetModal key={letterId} id={letterId} onClose={closeLetter} />}
-      </AnimatePresence>
+      {/* 一封信的弹窗：只在打开时懒加载，避免 framer-motion 进入首屏。 */}
+      {letterId && (
+        <Suspense fallback={null}>
+          <LetterSheetModal key={letterId} id={letterId} onClose={closeLetter} />
+        </Suspense>
+      )}
     </div>
   );
 }

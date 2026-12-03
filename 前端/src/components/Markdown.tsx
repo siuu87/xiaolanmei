@@ -1,13 +1,38 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Copy } from 'lucide-react';
 import 'highlight.js/styles/github-dark.css';
-import { rehypeLeanHighlight } from '@/lib/rehypeLeanHighlight';
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 /** 代码块（语言标签 + 复制按钮） */
 function CodeBlock({ language, code }: { language?: string; code: string }) {
   const [copied, setCopied] = useState(false);
+  const [html, setHtml] = useState(() => escapeHtml(code));
+
+  // 高亮器是独立的懒加载 chunk：首屏只渲染纯文本，真出现代码块才下载并上色。
+  useEffect(() => {
+    let alive = true;
+    setHtml(escapeHtml(code));
+    import('@/lib/highlightCode')
+      .then(({ highlightToHtml }) => {
+        if (alive) setHtml(highlightToHtml(code, language));
+      })
+      .catch(() => {
+        /* 高亮失败就保持转义后的纯文本 */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [code, language]);
 
   const copy = async () => {
     try {
@@ -33,7 +58,10 @@ function CodeBlock({ language, code }: { language?: string; code: string }) {
         </button>
       </div>
       <pre className="overflow-x-auto px-3 py-2.5 text-xs leading-5">
-        <code className={language ? `hljs language-${language}` : 'hljs'}>{code}</code>
+        <code
+          className={language ? `hljs language-${language}` : 'hljs'}
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
       </pre>
     </div>
   );
@@ -78,7 +106,6 @@ export const Markdown = memo(function Markdown({ children, inline = false }: { c
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
-      rehypePlugins={[rehypeLeanHighlight]}
       components={inline ? inlineComponents : components}
     >
       {children}
