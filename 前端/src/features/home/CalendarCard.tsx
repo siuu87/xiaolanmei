@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Check, ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react';
+import { Check, Minus, Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { periodSummary } from '@/lib/cycle';
 import { diaryDayKey, AUTHOR_LABEL } from '@/features/diary/diaryData';
 import { useDiaryStore } from '@/features/diary/diaryStore';
-import type { CalendarDayDecoration } from '@/features/calendar/CollapsibleCalendar';
+import {
+  CollapsibleCalendar,
+  type CalendarDayDecoration,
+} from '@/features/calendar/CollapsibleCalendar';
 import { daySpecial, dayWorkFlag } from '@/features/calendar/chineseCalendar';
 import { lunarTextOf } from '@/features/calendar/almanac';
 import { AlmanacPage } from '@/features/calendar/AlmanacPage';
@@ -16,36 +19,17 @@ import {
   predictNextStart,
   isPredictedDay,
   careMessage,
-  todayISODate,
 } from './periodStore';
 import { useMemorialStore, memorialOnDate } from './memorialStore';
 
-const WEEK_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-
-/** 某月的周日历矩阵（周日开头，null = 空位），对齐设计稿月历小组件 */
-function monthMatrix(y: number, m: number): (number | null)[][] {
-  const lead = new Date(y, m - 1, 1).getDay(); // 0 = 周日
-  const daysInMonth = new Date(y, m, 0).getDate();
-  const cells: (number | null)[] = [
-    ...Array<null>(lead).fill(null),
-    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
-  ];
-  while (cells.length % 7 !== 0) cells.push(null);
-  const rows: (number | null)[][] = [];
-  for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
-  return rows;
-}
-
-/** 详情面板统一行标题样式（对齐设计稿：深色 medium 小字） */
-const PANEL_TITLE = 'text-[13px] font-medium text-foreground';
+const WEEK_LABELS = ['日', '一', '二', '三', '四', '五', '六'];
+const PANEL_TITLE = 'text-[12px] font-medium text-muted-foreground';
 
 /**
- * 版式完全对齐设计稿（首页可编辑稿 PDF）：
- * - 默认态 = 左「月份/星期/大字日期」+ 右月历小组件；
- * - 选中态 = 左栏切换成**日期详情面板**（农历/纪念日/节日/日记/经期），月历保持右侧。
- *
- * 2026-11-18 晚：**心情整块从日历里删掉**（详情面板那一行 + 日期格上的心情色点），
- * 睡前提醒那一行随之一起走（开关在「生活」卡里，那张卡也已删）。
+ * 首页日历（2026-12-03）：
+ * - 恢复最早那版「可收起」的整月日历：展开是完整月视图，收起是一条横向日期胶囊。
+ * - 点击日期在卡片下方展开当天详情（农历 / 纪念日 / 节日 / 日记 / 经期）。
+ * - 颜色走当前北欧 token，不再使用旧版深蓝。
  */
 export function CalendarCard() {
   const navigate = useNavigate();
@@ -56,66 +40,32 @@ export function CalendarCard() {
   const toggleDay = usePeriodStore((s) => s.toggleDay);
   const memorialDays = useMemorialStore((s) => s.days);
   const loadMemorials = useMemorialStore((s) => s.load);
+
   useEffect(() => {
     loadMemorials();
   }, [loadMemorials]);
 
-  // 选中的日期（yyyy-mm-dd），null = 未选中
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  // 月历视图月（对齐设计稿 38:279 月历小组件；2026-11-04 用户定：加 ‹ › 换月）
-  const [view, setView] = useState(() => {
-    const t = new Date();
-    return { y: t.getFullYear(), m: t.getMonth() + 1 };
-  });
-  const shiftViewMonth = (delta: number) =>
-    setView((v) => {
-      const d = new Date(v.y, v.m - 1 + delta, 1);
-      return { y: d.getFullYear(), m: d.getMonth() + 1 };
-    });
-  // 经期设置弹窗（点详情面板里的「设置」）
   const [periodModalOpen, setPeriodModalOpen] = useState(false);
-  // 点农历那行 → 小米日历风格的黄历详情页
   const [almanacOpen, setAlmanacOpen] = useState(false);
 
-  // 选中日期解析
   const [sy, sm, sd] = selectedDate ? selectedDate.split('-').map(Number) : [0, 0, 0];
-  // 非补零 key（与心情/日记查找、?date= 深链的 YYYY-M-D 一致）
   const selectedKey = selectedDate ? `${sy}-${sm}-${sd}` : null;
-  const selectedISO = selectedDate; // 补零 ISO（经期用）
-  // 选中日期的农历月日（拓展页那一行）
+  const selectedISO = selectedDate;
+  const selectedWeek = selectedDate
+    ? `星期${WEEK_LABELS[new Date(sy, sm - 1, sd).getDay()]}`
+    : '';
   const lunarText = selectedDate ? lunarTextOf(sy, sm, sd) : null;
-  // 选中日期的纪念日 / 特殊节日（拓展页里展示，2026-11-04 用户定）
   const selectedMemorial = selectedDate ? memorialOnDate(memorialDays, sy, sm, sd) : null;
   const selectedSpecial = selectedDate ? daySpecial(sy, sm, sd) : null;
-  // 选中日期当天的日记（无则显示空态，行本身即记日记入口）
   const diaryOfDay = selectedKey
     ? (entries.find((d) => diaryDayKey(d) === selectedKey) ?? null)
     : null;
-
-  // 经期：选中日是否经期日
   const selectedPeriodIdx = selectedISO ? periodDayIndexOf(selectedISO, records) : null;
 
-  // 逐日调整经期：取消 / 延长 / 记入（由 store 按相邻关系决定）
-  const toggleMark = () => {
-    if (selectedISO) toggleDay(selectedISO);
-  };
-
-  // 选中日期：再点一次同一天 = 收回详情
-  const handleSelectDate = (date: string | null) => {
-    setSelectedDate((prev) => (prev === date ? null : date));
-  };
-
-  // 左栏日期信息（默认态）：今天
-  const infoDate = (() => {
-    if (selectedDate) return { y: sy, m: sm, d: sd };
-    const t = new Date();
-    return { y: t.getFullYear(), m: t.getMonth() + 1, d: t.getDate() };
-  })();
-  const infoWeekLabel = `星期${'日一二三四五六'[new Date(infoDate.y, infoDate.m - 1, infoDate.d).getDay()]}`;
-
-  // 日历每天的标注：纪念日 + 放假日角标 + 节日/节气名称（2026-11-18 晚：心情已删）
   const next = predictNextStart(records, settings);
   const periodSummaryText = periodSummary(records, settings);
+
   const dayDecoration = (iso: string): CalendarDayDecoration | undefined => {
     const [y, m, d] = iso.split('-').map(Number);
     const memorial = !!memorialOnDate(memorialDays, y, m, d);
@@ -138,7 +88,10 @@ export function CalendarCard() {
     };
   };
 
-  // 最近一次经期的开始日（设置弹窗只读展示）
+  const handleSelectDate = (date: string | null) => {
+    setSelectedDate((prev) => (prev === date ? null : date));
+  };
+
   const lastRecord = records.length > 0 ? records[records.length - 1] : null;
   const lastStart = lastRecord?.days[0] ?? null;
   const lastStartLabel = lastStart
@@ -146,247 +99,128 @@ export function CalendarCard() {
     : '暂无记录';
 
   return (
-    <div className="paper-card overflow-hidden rounded-3xl relative">
-      {/* 黄历详情页浮层（点农历行打开），覆盖整卡 */}
+    <div data-testid="calendar-card" className="paper-card relative overflow-hidden rounded-[22px]">
       {almanacOpen && selectedDate && (
         <div className="absolute inset-0 z-10">
           <AlmanacPage y={sy} m={sm} d={sd} onBack={() => setAlmanacOpen(false)} />
         </div>
       )}
 
-      {/* 卡片主体：左栏（默认=日期大字；选中=详情面板，超高自动滚动）｜右 月历小组件。
-          不再固定高度：卡片取默认态自然高度，点日期左栏内容多了就自己滚（2026-11-04 用户定），
-          内边距收紧（周围别太宽）。 */}
-      <div className="flex items-stretch gap-3.5 px-3.5 py-3">
-        {selectedDate == null ? (
-          /* 左：日期信息 —— 紧凑对角构图（2026-11-04 用户定：左边占比 2/5，角标跟着数字走）：
-              星期在数字左上角 · 大字日期居中 · 年月在数字右下角，整簇收紧居中。 */
-          <div className="flex w-[40%] shrink-0 flex-col">
-            <div className="flex min-h-0 flex-1 items-center justify-center">
-              <div className="flex flex-col">
-                {/* 2026-11-18 晚再放大一档（23 / 88 / 14）—— 用户要求「左边的日期再大点」 */}
-                <span className="text-[23px] font-bold leading-none text-foreground">{infoWeekLabel}</span>
-                <span className="mt-2 self-center text-[88px] font-bold leading-none tracking-tight text-foreground">
-                  {infoDate.d}
-                </span>
-                <span className="mt-2 self-end text-[14px] leading-none text-muted-foreground">
-                  {view.y}年{view.m}月
-                </span>
-              </div>
+      <CollapsibleCalendar
+        value={selectedDate}
+        onChange={handleSelectDate}
+        dayDecoration={dayDecoration}
+        onCollapsedChange={(collapsed) => {
+          if (collapsed) setSelectedDate(null);
+        }}
+      />
+
+      {selectedDate && (
+        <div className="border-t border-border/60 px-4 pb-4 pt-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <div>
+              <span className="text-[14px] font-medium text-foreground">
+                {sm} 月 {sd} 日
+              </span>
+              <span className="ml-2 text-[11px] text-muted-foreground">{selectedWeek}</span>
             </div>
+            <button
+              type="button"
+              onClick={() =>
+                selectedKey && navigate(`/diary?date=${selectedKey}${diaryOfDay ? '' : '&new=1'}`)
+              }
+              className="text-[11px] font-medium text-muted-foreground transition hover:text-foreground"
+            >
+              {diaryOfDay ? '查看日记' : '记日记'} →
+            </button>
           </div>
-        ) : (
-          /* 左：日期详情面板（心情/农历/纪念日/节日/日记/经期/提醒）。
-              绝对定位覆盖层——不参与卡片高度计算，卡片高度恒等于月历自然高度，
-              面板内容超出就在内部滚动（2026-11-04 用户定：上下滑动，卡片别变大）。 */
-          <div className="absolute inset-y-0 left-0 flex w-[40%] min-w-0 flex-col overflow-y-auto overscroll-contain px-3.5 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <div className="divide-y divide-border/60">
-              {/* 农历：点开是小米日历风格的黄历详情页 */}
-              {lunarText && (
-                <button
-                  type="button"
-                  onClick={() => setAlmanacOpen(true)}
-                  aria-label={`查看${lunarText}黄历详情`}
-                  className="flex w-full items-center justify-between py-2.5 text-left transition hover:opacity-80"
-                >
-                  <span className={PANEL_TITLE}>农历</span>
-                  <span className="text-[13px] font-medium text-foreground">{lunarText}</span>
-                </button>
-              )}
 
-              {/* 纪念日 / 特殊节日：选中日期当天命中的才显示（玫瑰/浅蓝同 PDF 小字语言） */}
-              {selectedMemorial && (
-                <div className="flex items-center justify-between py-2.5">
-                  <span className={PANEL_TITLE}>纪念日</span>
-                  <span className="truncate pl-3 text-[13px] font-medium text-foreground/60">
-                    {selectedMemorial.title}
-                  </span>
-                </div>
-              )}
-              {selectedSpecial && (
-                <div className="flex items-center justify-between py-2.5">
-                  <span className={PANEL_TITLE}>节日</span>
-                  <span className="truncate pl-3 text-[13px] font-medium text-foreground/55">
-                    {selectedSpecial.label}
-                  </span>
-                </div>
-              )}
-
-              {/* 日记：行本身即入口，无则空态，有则预览 */}
+          <div className="mt-3 space-y-2.5">
+            {lunarText && (
               <button
                 type="button"
-                onClick={() => selectedKey && navigate(`/diary?date=${selectedKey}${diaryOfDay ? '' : '&new=1'}`)}
-                className="block w-full py-2.5 text-left transition hover:opacity-80"
+                onClick={() => setAlmanacOpen(true)}
+                className="flex w-full items-center justify-between text-left"
               >
-                <span className={PANEL_TITLE}>日记</span>
-                {diaryOfDay ? (
-                  <>
-                    <div className="mt-0.5 text-[12px] text-muted-foreground">
-                      {diaryOfDay.date} · {AUTHOR_LABEL[diaryOfDay.author]}
-                    </div>
-                    <p className="mt-0.5 line-clamp-2 text-[12px] leading-5 text-foreground/80">
-                      {diaryOfDay.content}
-                    </p>
-                  </>
-                ) : (
-                  <div className="mt-0.5 text-[12px] text-muted-foreground">今天还没有记日记</div>
-                )}
+                <span className={PANEL_TITLE}>农历</span>
+                <span className="text-[12px] text-foreground/80">{lunarText}</span>
               </button>
+            )}
 
-              {/* 经期：关怀语玫瑰红 + 「设置」玫瑰字开弹窗 + 记入经期 */}
-              <div className="py-2.5">
-                <div className="flex items-center justify-between">
-                  <span className={PANEL_TITLE}>经期</span>
-                  <button
-                    type="button"
-                    onClick={() => setPeriodModalOpen(true)}
-                    className="text-[13px] font-medium text-pink-400 transition hover:opacity-80"
-                  >
-                    设置
-                  </button>
-                </div>
-                {periodSummaryText && (
-                  <div className="mt-0.5 text-[11px] text-muted-foreground/80">{periodSummaryText}</div>
-                )}
-                <div className="mt-1 text-[13px] font-medium leading-5 text-pink-400">
-                  {selectedISO ? careMessage({ records, settings }, selectedISO) : ''}
-                </div>
-                <button type="button" onClick={toggleMark} className="mt-2 flex items-center gap-2">
-                  <span
-                    className={cn(
-                      'flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border-[1.5px] transition',
-                      selectedPeriodIdx !== null ? 'border-pink-400 bg-pink-400' : 'border-pink-300 bg-transparent',
-                    )}
-                  >
-                    {selectedPeriodIdx !== null && <Check className="h-3 w-3 text-white" />}
-                  </span>
-                  <span className="text-[12px] text-muted-foreground">
-                    {selectedPeriodIdx !== null ? '已记入经期' : '记入经期'}
-                  </span>
+            {selectedMemorial && (
+              <div className="flex items-center justify-between">
+                <span className={PANEL_TITLE}>纪念日</span>
+                <span className="max-w-[70%] truncate text-[12px] text-foreground/75">
+                  {selectedMemorial.title}
+                </span>
+              </div>
+            )}
+
+            {selectedSpecial && (
+              <div className="flex items-center justify-between">
+                <span className={PANEL_TITLE}>节日</span>
+                <span className="max-w-[70%] truncate text-[12px] text-foreground/65">
+                  {selectedSpecial.label}
+                </span>
+              </div>
+            )}
+
+            <div className="border-t border-border/50 pt-2.5">
+              <div className="flex items-center justify-between">
+                <span className={PANEL_TITLE}>经期</span>
+                <button
+                  type="button"
+                  onClick={() => setPeriodModalOpen(true)}
+                  className="text-[11px] font-medium text-muted-foreground transition hover:text-foreground"
+                >
+                  设置
                 </button>
               </div>
-            </div>
-          </div>
-        )}
-
-        {/* 选中态：详情面板已绝对定位浮在左栏，这里占住左栏宽度让月历保持在右侧 */}
-        {selectedDate != null && <div className="w-[40%] shrink-0" aria-hidden />}
-
-        {/* 右：月历小组件 —— 顶部月份切换器（‹ 11月 ›）+ S M T W T F S 表头（周末蓝）+
-            38 高周行 + 选中蓝圆 + 节日标签；中央 ghost 月份水印 */}
-        <div className="relative min-w-0 flex-1">
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 select-none items-start justify-center text-[110px] font-bold leading-none text-foreground/[0.05]"
-          >
-            {String(view.m).padStart(2, '0')}
-          </span>
-          {/* 月份切换器：年份月份的切换入口（视图月，点左右箭头换月）。
-              下方留一大段空再接星期表头（2026-11-04 用户定：空隙再大一点） */}
-          <div className="relative mb-5 flex items-center justify-center gap-1">
-            <button
-              type="button"
-              onClick={() => shiftViewMonth(-1)}
-              aria-label="上个月"
-              className="icon-btn tap-32 h-6 w-6"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-            </button>
-            <span className="min-w-[44px] text-center text-[13px] font-medium leading-none text-foreground">
-              {view.y}年{view.m}月
-            </span>
-            <button
-              type="button"
-              onClick={() => shiftViewMonth(1)}
-              aria-label="下个月"
-              className="icon-btn tap-32 h-6 w-6"
-            >
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-          <div className="relative grid grid-cols-7 border-b border-border/50">
-            {WEEK_LETTERS.map((l, i) => (
-              <span
-                key={i}
-                className={cn(
-                  'flex h-6 items-center justify-center text-[10px] font-medium tracking-widest',
-                  i === 0 || i === 6 ? 'text-primary/60' : 'text-muted-foreground/60',
-                )}
+              {periodSummaryText && (
+                <p className="mt-0.5 text-[10.5px] text-muted-foreground/70">{periodSummaryText}</p>
+              )}
+              {selectedISO && (
+                <p className="mt-1 text-[11.5px] leading-5 text-foreground/70">
+                  {careMessage({ records, settings }, selectedISO)}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => selectedISO && toggleDay(selectedISO)}
+                className="mt-2 flex items-center gap-2"
               >
-                {l}
-              </span>
-            ))}
-          </div>
-          {monthMatrix(view.y, view.m).map((row, ri) => (
-            <div key={ri} className="relative grid grid-cols-7">
-              {row.map((d, ci) => {
-                if (d === null) return <span key={ci} className="h-[38px]" />;
-                const iso = `${view.y}-${String(view.m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-                const isSelected = selectedDate === iso;
-                const isToday = iso === todayISODate();
-                const deco = dayDecoration(iso);
-                const periodMark = deco?.period; // 'solid' 实期 | 'predicted' 预测
-                const isWeekend = ci === 0 || ci === 6;
-                return (
-                  <button
-                    key={ci}
-                    type="button"
-                    onClick={() => handleSelectDate(iso)}
-                    aria-pressed={isSelected}
-                    aria-label={`${view.y}年${view.m}月${d}日`}
-                    className="relative h-[38px]"
-                  >
-                    {/* 数字槽：所有日期（含选中/今天/带圈）同一位置同一尺寸，圈只衬在数字后面 */}
-                    <span className="absolute inset-x-0 top-[5px] flex justify-center">
-                      <span
-                        className={cn(
-                          'relative flex h-6 w-6 items-center justify-center rounded-full text-[13px] leading-none transition',
-                          isSelected
-                            ? 'bg-primary font-medium text-primary-foreground'
-                            : isToday
-                              ? cn(
-                                  'ring-1 ring-primary',
-                                  periodMark === 'solid'
-                                    ? 'font-medium text-pink-400'
-                                    : isWeekend
-                                      ? 'text-muted-foreground'
-                                      : 'text-foreground',
-                                )
-                              : periodMark === 'solid'
-                                ? 'font-medium text-pink-400'
-                                : periodMark === 'predicted'
-                                  ? 'text-pink-300/70'
-                                  : isWeekend
-                                    ? 'text-muted-foreground'
-                                    : 'text-foreground',
-                        )}
-                      >
-                        {d}
-                        {deco?.workFlag === '休' && !isSelected && (
-                          <span
-                            aria-label="休"
-                            className="absolute -right-1.5 -top-1 text-[9px] leading-none text-foreground/55"
-                          >
-                            ✳
-                          </span>
-                        )}
-                      </span>
-                    </span>
-                    {/* 节日标签：绝对定位在数字下方，不影响行高；不截断，尽量写全（2026-11-04 用户定） */}
-                    {deco?.label && (
-                      <span className="absolute inset-x-0 bottom-[1px] whitespace-nowrap px-0.5 text-center text-[8px] leading-[10px] text-foreground/45">
-                        {deco.label}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+                <span
+                  className={cn(
+                    'flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border transition',
+                    selectedPeriodIdx !== null
+                      ? 'border-foreground bg-foreground text-background'
+                      : 'border-border bg-transparent',
+                  )}
+                >
+                  {selectedPeriodIdx !== null && <Check className="h-2.5 w-2.5" />}
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  {selectedPeriodIdx !== null ? '已记入经期' : '记入经期'}
+                </span>
+              </button>
             </div>
-          ))}
-        </div>
-      </div>
 
-      {/* 经期设置弹窗（对齐设计稿：遮罩 + 居中白卡 + 玫瑰步进器） */}
+            {diaryOfDay && (
+              <button
+                type="button"
+                onClick={() => selectedKey && navigate(`/diary?date=${selectedKey}`)}
+                className="block w-full border-t border-border/50 pt-2.5 text-left"
+              >
+                <span className={PANEL_TITLE}>日记 · {AUTHOR_LABEL[diaryOfDay.author]}</span>
+                <p className="mt-1 line-clamp-2 text-[11.5px] leading-5 text-foreground/70">
+                  {diaryOfDay.content}
+                </p>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {periodModalOpen && (
         <PeriodSettingsModal
           settings={settings}
@@ -401,7 +235,6 @@ export function CalendarCard() {
 
 /* ---------------------------- 经期设置弹窗 ---------------------------- */
 
-/** 玫瑰步进行：－ 28天 ＋ */
 function StepperRow({
   label,
   value,
@@ -425,7 +258,7 @@ function StepperRow({
           type="button"
           aria-label={`减少${label}`}
           onClick={() => onChange(Math.max(min, value - 1))}
-          className="flex h-6 w-6 items-center justify-center rounded-full text-pink-300 transition hover:bg-pink-50"
+          className="flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted"
         >
           <Minus className="h-4 w-4" />
         </button>
@@ -436,7 +269,7 @@ function StepperRow({
           type="button"
           aria-label={`增加${label}`}
           onClick={() => onChange(Math.min(max, value + 1))}
-          className="flex h-6 w-6 items-center justify-center rounded-full text-pink-300 transition hover:bg-pink-50"
+          className="flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted"
         >
           <Plus className="h-4 w-4" />
         </button>
@@ -456,7 +289,6 @@ function PeriodSettingsModal({
   lastStartLabel: string;
   onClose: () => void;
 }) {
-  // Esc 在 capture 阶段拦下：避免把底下的抽屉/浮层一起关掉
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -509,12 +341,12 @@ function PeriodSettingsModal({
             onClick={() => setSetting({ regular: !settings.regular })}
             className={cn(
               'relative h-6 w-11 rounded-full transition',
-              settings.regular ? 'bg-emerald-400' : 'bg-muted-foreground/30',
+              settings.regular ? 'bg-foreground' : 'bg-muted-foreground/30',
             )}
           >
             <span
               className={cn(
-                'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all',
+                'absolute top-0.5 h-5 w-5 rounded-full bg-background shadow transition-all',
                 settings.regular ? 'left-[22px]' : 'left-0.5',
               )}
             />
@@ -529,7 +361,7 @@ function PeriodSettingsModal({
         <button
           type="button"
           onClick={onClose}
-          className="mt-4 h-10 w-full rounded-[22px] bg-pink-400 text-sm font-medium text-white transition hover:opacity-90"
+          className="mt-4 h-10 w-full rounded-[22px] bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90"
         >
           保存
         </button>
