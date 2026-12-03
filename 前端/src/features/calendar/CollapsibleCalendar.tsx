@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from 'lucide-react';
 import { DayPicker, type DayButtonProps } from 'react-day-picker';
+import { zhCN } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
 import { daySpecial } from './chineseCalendar';
 
@@ -40,8 +41,10 @@ function WorkBadge({ flag }: { flag: '休' | '班' }) {
     <span
       aria-label={flag === '休' ? '休息' : '调休补班'}
       className={cn(
-        'absolute right-0 top-0 text-[9px] font-semibold leading-none',
-        flag === '休' ? 'text-emerald-400' : 'text-orange-400',
+        'absolute right-0 top-0 text-[9px] font-medium leading-none',
+        flag === '休'
+          ? 'text-emerald-600/80 dark:text-emerald-300/65'
+          : 'text-orange-500/80 dark:text-orange-300/65',
       )}
     >
       {flag}
@@ -60,16 +63,16 @@ function CalendarDayButton({ day, modifiers, className, ...props }: DayButtonPro
   const special = daySpecial(y, m, d);
   const labelClass =
     special?.kind === 'holiday'
-      ? 'text-rose-500/70 dark:text-rose-300/70'
+      ? 'text-rose-500/85 dark:text-rose-300/85'
       : special?.kind === 'term'
-        ? 'text-amber-600/70 dark:text-amber-300/70'
-        : 'text-muted-foreground/65';
+        ? 'text-amber-600/85 dark:text-amber-300/80'
+        : 'text-muted-foreground';
 
   return (
     <button
       type="button"
       {...props}
-      className={cn('jp-day-button', className)}
+      className={className}
     >
       <span
         className={cn(
@@ -82,7 +85,7 @@ function CalendarDayButton({ day, modifiers, className, ...props }: DayButtonPro
                 ? 'text-amber-600 dark:text-amber-300'
                 : 'text-foreground hover:bg-foreground/[0.07]',
           modifiers.today && !modifiers.selected && 'ring-2 ring-foreground/55',
-          modifiers.predicted && !modifiers.selected && 'ring-2 ring-rose-300/80 dark:ring-rose-400/60',
+          modifiers.predicted && !modifiers.selected && 'ring-[1.5px] ring-rose-300/60 dark:ring-rose-300/40',
         )}
       >
         {modifiers.workOff && <WorkBadge flag="休" />}
@@ -107,6 +110,12 @@ function CompactDots({ dec }: { dec?: CalendarDayDecoration }) {
     </span>
   );
 }
+
+const DAY_COMPONENTS = { DayButton: CalendarDayButton };
+const CALENDAR_FORMATTERS = {
+  formatWeekdayName: (date: Date) =>
+    ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'][(date.getDay() + 6) % 7],
+};
 
 /**
  * 折叠日历（无外壳卡片，由外层提供底色/圆角/阴影，便于与下方详情「相接」）：
@@ -144,6 +153,26 @@ export function CollapsibleCalendar({
     }
   });
 
+  /**
+   * 一次算好当前视图前后两个月的标注，供月格和收起胶囊共用。
+   * 之前每个 modifier 都对同一天重复算 6 次，日记/经期数据一多就会白跑。
+   */
+  const decorationCache = useMemo(() => {
+    const map = new Map<string, CalendarDayDecoration | undefined>();
+    if (!dayDecoration) return map;
+    const cursor = new Date(view.year, view.month - 2, 1);
+    const end = new Date(view.year, view.month + 1, 0);
+    while (cursor <= end) {
+      const key = toKey(cursor.getFullYear(), cursor.getMonth() + 1, cursor.getDate());
+      map.set(key, dayDecoration(key));
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    return map;
+  }, [dayDecoration, view.year, view.month]);
+
+  const decOf = (date: Date) =>
+    decorationCache.get(toKey(date.getFullYear(), date.getMonth() + 1, date.getDate()));
+
   const toggleCollapsed = () => {
     const next = !collapsed;
     setCollapsed(next);
@@ -180,14 +209,15 @@ export function CollapsibleCalendar({
 
   const monthLabel = `${MONTHS[view.month - 1]} ${view.year}`;
 
-  // 收起态：连续跨月日期串（上月1号 ~ 下月最后一天）
-  const strip: { y: number; m: number; d: number; isMonthStart: boolean }[] = [];
-  {
+  // 收起态：连续跨月日期串（上月1号 ~ 下月最后一天）。展开时不生成，省掉 90 个对象。
+  const strip = useMemo(() => {
+    if (!collapsed) return [] as { y: number; m: number; d: number; isMonthStart: boolean }[];
+    const rows: { y: number; m: number; d: number; isMonthStart: boolean }[] = [];
     const start = new Date(view.year, view.month - 2, 1);
     const end = new Date(view.year, view.month + 1, 0);
     const cursor = new Date(start);
     while (cursor <= end) {
-      strip.push({
+      rows.push({
         y: cursor.getFullYear(),
         m: cursor.getMonth() + 1,
         d: cursor.getDate(),
@@ -195,7 +225,8 @@ export function CollapsibleCalendar({
       });
       cursor.setDate(cursor.getDate() + 1);
     }
-  }
+    return rows;
+  }, [collapsed, view.year, view.month]);
 
   return (
     <div
@@ -254,13 +285,13 @@ export function CollapsibleCalendar({
       {/* 内容 */}
       <div className="cal-body px-4 pt-3">
         {collapsed ? (
-          <div className="flex items-center gap-2 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="flex items-center gap-2 overflow-x-auto px-3 py-1 [scrollbar-width:none] [scroll-padding-inline:12px] [&::-webkit-scrollbar]:hidden">
             {strip.map(({ y, m, d, isMonthStart }) => {
               const ds = toKey(y, m, d);
               const selected = value === ds;
               const isCurrent = m === view.month;
               const isToday = ds === todayKey;
-              const dec = dayDecoration?.(ds);
+              const dec = decorationCache.get(ds);
               return (
                 <Fragment key={ds}>
                   {isMonthStart && (
@@ -299,7 +330,7 @@ export function CollapsibleCalendar({
                         // 纪念日：数字着琥珀色（不在下面标点）；选中/经期实心优先
                         dec?.memorial && dec?.period !== 'solid' && !selected && 'text-amber-400',
                         dec?.period === 'predicted' &&
-                          'flex h-6 w-6 items-center justify-center rounded-full ring-2 ring-rose-400',
+                          'flex h-6 w-6 items-center justify-center rounded-full ring-[1.5px] ring-rose-400/55',
                       )}
                     >
                       {d}
@@ -321,11 +352,9 @@ export function CollapsibleCalendar({
             weekStartsOn={1}
             showOutsideDays={false}
             hideNavigation
-            formatters={{
-              formatWeekdayName: (date) =>
-                ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'][(date.getDay() + 6) % 7],
-            }}
-            components={{ DayButton: CalendarDayButton }}
+            locale={zhCN}
+            formatters={CALENDAR_FORMATTERS}
+            components={DAY_COMPONENTS}
             classNames={{
               root: 'jp-daypicker',
               months: 'jp-months',
@@ -344,18 +373,12 @@ export function CollapsibleCalendar({
               month_caption: 'jp-hidden',
             }}
             modifiers={{
-              period: (date) =>
-                dayDecoration?.(toKey(date.getFullYear(), date.getMonth() + 1, date.getDate()))?.period === 'solid',
-              predicted: (date) =>
-                dayDecoration?.(toKey(date.getFullYear(), date.getMonth() + 1, date.getDate()))?.period === 'predicted',
-              memorial: (date) =>
-                !!dayDecoration?.(toKey(date.getFullYear(), date.getMonth() + 1, date.getDate()))?.memorial,
-              diary: (date) =>
-                !!dayDecoration?.(toKey(date.getFullYear(), date.getMonth() + 1, date.getDate()))?.diary,
-              workOff: (date) =>
-                dayDecoration?.(toKey(date.getFullYear(), date.getMonth() + 1, date.getDate()))?.workFlag === '休',
-              workMakeup: (date) =>
-                dayDecoration?.(toKey(date.getFullYear(), date.getMonth() + 1, date.getDate()))?.workFlag === '班',
+              period: (date) => decOf(date)?.period === 'solid',
+              predicted: (date) => decOf(date)?.period === 'predicted',
+              memorial: (date) => !!decOf(date)?.memorial,
+              diary: (date) => !!decOf(date)?.diary,
+              workOff: (date) => decOf(date)?.workFlag === '休',
+              workMakeup: (date) => decOf(date)?.workFlag === '班',
             }}
           />
         )}

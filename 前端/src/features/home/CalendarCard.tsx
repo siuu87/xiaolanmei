@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Check, Minus, Plus } from 'lucide-react';
@@ -68,29 +68,35 @@ export function CalendarCard() {
   const next = predictNextStart(records, settings);
   const periodSummaryText = periodSummary(records, settings);
 
-  const dayDecoration = (iso: string): CalendarDayDecoration | undefined => {
-    const [y, m, d] = iso.split('-').map(Number);
-    const memorial = !!memorialOnDate(memorialDays, y, m, d);
-    const sp = daySpecial(y, m, d);
-    const workFlag = dayWorkFlag(y, m, d) ?? undefined;
-    const periodIdx = periodDayIndexOf(iso, records);
-    const diary = entries.some((d) => diaryDayKey(d) === iso);
-    const period =
-      periodIdx !== null
-        ? ('solid' as const)
-        : isPredictedDay(iso, next, settings.periodDays)
-          ? ('predicted' as const)
-          : undefined;
-    if (!period && !memorial && !diary && !workFlag && !sp?.label) return undefined;
-    return {
-      period,
-      memorial,
-      diary,
-      workFlag,
-      label: sp?.label,
-      labelKind: sp?.kind,
-    };
-  };
+  // 日记日期先做成 Set：避免 42 个日期格 × 每条日记反复扫一遍。
+  const diaryDays = useMemo(() => new Set(entries.map(diaryDayKey)), [entries]);
+
+  const dayDecoration = useCallback(
+    (iso: string): CalendarDayDecoration | undefined => {
+      const [y, m, d] = iso.split('-').map(Number);
+      const memorial = !!memorialOnDate(memorialDays, y, m, d);
+      const sp = daySpecial(y, m, d);
+      const workFlag = dayWorkFlag(y, m, d) ?? undefined;
+      const periodIdx = periodDayIndexOf(iso, records);
+      const diary = diaryDays.has(iso);
+      const period =
+        periodIdx !== null
+          ? ('solid' as const)
+          : isPredictedDay(iso, next, settings.periodDays)
+            ? ('predicted' as const)
+            : undefined;
+      if (!period && !memorial && !diary && !workFlag && !sp?.label) return undefined;
+      return {
+        period,
+        memorial,
+        diary,
+        workFlag,
+        label: sp?.label,
+        labelKind: sp?.kind,
+      };
+    },
+    [diaryDays, memorialDays, next, records, settings.periodDays],
+  );
 
   const handleSelectDate = (date: string | null) => {
     setSelectedDate((prev) => (prev === date ? null : date));
