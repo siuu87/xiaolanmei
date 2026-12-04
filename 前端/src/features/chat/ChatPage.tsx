@@ -97,6 +97,7 @@ import { useTasksStore } from './tasksStore';
 import { matchDietHits } from '@/features/diet/dietHits';
 import { DietHitBar } from '@/features/diet/DietBadge';
 import { usePlayerStore } from '@/stores/playerStore';
+import { CodeBubble } from './CodeBubble';
 
 /**
  * 聊天里的「低频大组件」全部按需加载：礼物面板、通话、搜索、应用内浏览器、
@@ -377,6 +378,7 @@ function MsgRow({
   stamp,
   above,
   below,
+  wide,
   children,
 }: {
   mine: boolean;
@@ -386,12 +388,14 @@ function MsgRow({
   above?: React.ReactNode;
   /** 气泡**下方**的内容（内心独白） */
   below?: React.ReactNode;
+  /** 代码卡等需要更多横向空间时放宽 */
+  wide?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <div className={cn('flex flex-col', mine ? 'items-end' : 'items-start')}>
       {label}
-      <div className={cn('flex min-w-0 max-w-[78%] flex-col', mine ? 'items-end' : 'items-start')}>
+      <div className={cn('flex min-w-0 flex-col', wide ? 'max-w-[92%]' : 'max-w-[78%]', mine ? 'items-end' : 'items-start')}>
         {above}
         <div className="flex min-w-0 items-end gap-2">
           {mine ? stamp : null}
@@ -402,6 +406,24 @@ function MsgRow({
       </div>
     </div>
   );
+}
+
+/**
+ * 只把「整条消息基本就是一段代码」识别成代码气泡。
+ * 代码前后允许几十字说明，说明会变成卡片顶部的 caption；正文很长时继续走 Markdown。
+ */
+function parseCodeMessage(content: string): { language: string; code: string; caption?: string } | null {
+  const text = content.trim();
+  const match = text.match(/(?:^|\n)```([^\n`]*)\n([\s\S]*?)\n```(?:\s*$)/);
+  if (!match) return null;
+  const before = text.slice(0, match.index ?? 0).trim();
+  const after = text.slice((match.index ?? 0) + match[0].length).trim();
+  const outside = [before, after].filter(Boolean).join('\n\n');
+  if (outside.length > 80) return null;
+  const language = (match[1].trim().split(/\s+/)[0] || 'text').toLowerCase();
+  const code = match[2].replace(/\n$/, '');
+  if (!code.trim()) return null;
+  return { language, code, caption: outside || undefined };
 }
 
 /** 居中日期分隔（极简：两侧细线 + 灰色小字） */
@@ -2151,6 +2173,10 @@ export function ChatPage() {
                     .filter(Boolean)
                 : [];
             const multiBubble = bubbleSegs.length > 1;
+            const codeMessage =
+              !isEditing && !m.gift && !m.task && !m.call && !m.sticker && !m.voiceMs && !(m.images?.length)
+                ? parseCodeMessage(m.content ?? '')
+                : null;
             /** 刚发出、正文还没到的 AI 消息：只留上方「{称呼}在想…」，不再给一个空气泡 */
             const waitingFirstToken =
               m.role === 'assistant' && m.status === 'streaming' && !m.content && !!m.reasoning;
@@ -2201,6 +2227,7 @@ export function ChatPage() {
                     stamp={needStamp && !waitingFirstToken ? <InlineStamp ts={m.createdAt} /> : null}
                     above={m.quote ? <QuoteCard label={m.quote.label} /> : null}
                     below={m.inner ? <InnerNote text={m.inner} /> : null}
+                    wide={!!codeMessage}
                   >
                     {/* 礼物卡（2026-11-18 晚二版，抖音私信收礼物样式）：不是气泡，是一张按礼物配色上色的收到礼物卡，点开去 /gifts 拆 */}
                     {m.gift ? (
@@ -2219,7 +2246,15 @@ export function ChatPage() {
                         ts={m.createdAt}
                         onClick={() => setCallDetail({ call: m.call!, ts: m.createdAt })}
                       />
-                    ) : waitingFirstToken ? null : multiBubble ? (
+                    ) : waitingFirstToken ? null : codeMessage ? (
+                      /* 纯代码/短说明+代码：单独一张终端风代码卡，不套普通气泡 */
+                      <CodeBubble
+                        code={codeMessage.code}
+                        language={codeMessage.language}
+                        caption={codeMessage.caption}
+                        streaming={m.status === 'streaming'}
+                      />
+                    ) : multiBubble ? (
                       /* 即兴聊天：一条 AI 消息按行拆成多条气泡，一条条往外蹦。
                          间距用 gap-1、内边距 py-2，比整段气泡更紧 —— 碎片流本来就是这种密度 */
                       <div className="flex min-w-0 flex-col items-start gap-1" data-testid="bubble-group" data-bubble>

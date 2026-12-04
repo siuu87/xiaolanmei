@@ -2298,3 +2298,26 @@ body {
 .jp-daypicker .jp-disabled {
   opacity: 0.35;
 }
+
+/* 代码气泡：语法色保持低饱和，关键词偏沙、字符串偏灰绿，避免跳出北欧中性色 */
+.code-bubble .hljs-comment,
+.code-bubble .hljs-quote { color: #6e6e76; font-style: italic; }
+.code-bubble .hljs-keyword,
+.code-bubble .hljs-selector-tag,
+.code-bubble .hljs-literal { color: #d8b98a; }
+.code-bubble .hljs-string,
+.code-bubble .hljs-attr,
+.code-bubble .hljs-template-variable { color: #a9c2a4; }
+.code-bubble .hljs-number,
+.code-bubble .hljs-symbol,
+.code-bubble .hljs-bullet { color: #c9a6a0; }
+.code-bubble .hljs-title,
+.code-bubble .hljs-section,
+.code-bubble .hljs-name { color: #e7e7ea; }
+.code-bubble .hljs-built_in,
+.code-bubble .hljs-type,
+.code-bubble .hljs-class .hljs-title { color: #cbbba3; }
+.code-bubble .hljs-variable,
+.code-bubble .hljs-params { color: #d6d6da; }
+.code-bubble .hljs-meta { color: #8b8b94; }
+.code-bubble ::selection { background: rgba(255,255,255,0.16); }
