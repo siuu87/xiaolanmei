@@ -16,6 +16,9 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useBack } from '@/lib/navigateBack';
+import { LetterInboxCard } from '@/features/notes/LetterInboxCard';
+import { GiftBoxCard } from '@/features/home/GiftBoxCard';
+import { AsciiFishTank } from '@/features/home/AsciiFishTank';
 
 interface TogetherBlock {
   key: string;
@@ -230,6 +233,27 @@ export function TogetherPage() {
           进入 {Current.label}
           <ChevronRight className="h-4 w-4" />
         </button>
+
+        {/* 从首页搬来的小物件：深夜来信 / 礼物盒 / 鱼缸 */}
+        <section className="mt-8 pb-2" data-testid="together-objects">
+          <div className="mb-3 flex items-center gap-2 px-0.5">
+            <span className="eyebrow">角落 · CORNER</span>
+            <span className="h-px flex-1 bg-border/60" aria-hidden />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <LetterInboxCard className="aspect-[8/5] w-full" />
+            <GiftBoxCard />
+          </div>
+          <div className="paper-card mt-3 p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-[10px] tracking-[0.22em] text-muted-foreground">鱼缸 · AQUARIUM</span>
+              <span className="text-[9px] text-muted-foreground/60">点一下投喂</span>
+            </div>
+            <div className="h-[148px] overflow-hidden rounded-2xl">
+              <AsciiFishTank className="h-full w-full" />
+            </div>
+          </div>
+        </section>
       </div>
     </div>
   );

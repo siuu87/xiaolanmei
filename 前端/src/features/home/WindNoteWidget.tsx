@@ -15,7 +15,6 @@ import {
 import { getWeather, type WeatherNow } from '@/lib/api/weather';
 import { isTodoDone, useTodoStore } from './todoStore';
 import { useProfileStore } from '@/stores/profileStore';
-import { AsciiFishTank } from './AsciiFishTank';
 
 /**
  * 首页「风场与牵挂」复合组件。
@@ -122,8 +121,8 @@ export function WindNoteWidget() {
             {pendingCount > 0 ? `${pendingCount} 件待办` : '翻面'}
           </span>
           <div className="relative flex h-full gap-3 pt-1">
-            {/* 左：天气胶囊 */}
-            <div className="flex w-[44%] min-w-0 flex-col justify-between rounded-2xl border border-[var(--cal-line)] bg-[var(--cal-bg)] p-3">
+            {/* 天气：改为整宽，鱼缸/来信/礼物已移到拾光 */}
+            <div className="flex w-full min-w-0 flex-col justify-between rounded-2xl border border-[var(--cal-line)] bg-[var(--cal-bg)] p-3">
               <div className="flex items-center gap-2">
                 <WeatherIcon className="h-5 w-5 text-[var(--cal-accent)]" />
                 <span className="truncate text-[11px] tracking-[0.14em] text-[var(--cal-muted)]">
@@ -161,14 +160,6 @@ export function WindNoteWidget() {
                   </span>
                 )}
               </div>
-            </div>
-
-            {/* 右：鱼缸（占原 TODAY'S NOTE 的位置）；点鱼缸只投喂，不翻卡 */}
-            <div
-              className="relative min-w-0 flex-1 overflow-hidden rounded-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <AsciiFishTank className="h-full w-full" />
             </div>
           </div>
         </div>

@@ -3,7 +3,6 @@ import { AvatarContent } from '@/components/AvatarContent';
 import { TodoCard } from './TodoCard';
 
 import { useProfileStore } from '@/stores/profileStore';
-import { WidgetRow } from './WidgetRow';
 import { WindNoteWidget } from './WindNoteWidget';
 import { LifeGrid } from './LifeGrid';
 import { CalendarCard } from './CalendarCard';
@@ -118,9 +117,6 @@ export function HomePage() {
 
           {/* 待办卡：独立一张卡 */}
           <TodoCard />
-
-          {/* 小组件一排：深夜来信 + 礼物盒 + 宠物位 */}
-          <WidgetRow />
 
           <footer className="flex items-center justify-between border-t border-border/70 pt-4 text-[11px] text-muted-foreground">
             <span className="tracking-wide">木星 · Callisto · v{appVersion?.version ?? '—'}</span>
