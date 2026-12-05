@@ -1703,14 +1703,7 @@ body {
 }
 
 [data-testid='bottom-nav'] > div {
-  border-radius: 18px !important;
-  border-color: var(--glass-border) !important;
-  background: var(--glass-fill-strong) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(1.12);
-  backdrop-filter: blur(24px) saturate(1.12);
-  box-shadow:
-    inset 0 1px 0 var(--glass-highlight),
-    0 14px 36px -22px rgba(43, 38, 32, 0.45);
+  border-radius: 26px !important;
 }
 
 .profile-cover {
@@ -2083,13 +2076,6 @@ body {
 
 [data-testid='bottom-nav'] > div {
   border-radius: 26px !important;
-  border-color: var(--glass-border) !important;
-  background: var(--glass-fill-strong) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(1.04);
-  backdrop-filter: blur(28px) saturate(1.04);
-  box-shadow:
-    inset 0 1px 0 var(--glass-highlight),
-    0 18px 48px -30px rgba(20, 20, 24, 0.4) !important;
 }
 
 .profile-cover {
@@ -2321,3 +2307,37 @@ body {
 .code-bubble .hljs-params { color: #d6d6da; }
 .code-bubble .hljs-meta { color: #8b8b94; }
 .code-bubble ::selection { background: rgba(255,255,255,0.16); }
+
+/* 底部导航：真正的半透明玻璃，而不是一块半白底 */
+.nav-glass {
+  border: 1px solid rgba(20, 20, 24, 0.08);
+  background:
+    linear-gradient(150deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0.44) 100%);
+  -webkit-backdrop-filter: blur(32px) saturate(1.55);
+  backdrop-filter: blur(32px) saturate(1.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.86),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.28),
+    0 2px 8px -6px rgba(20, 20, 24, 0.18),
+    0 -18px 48px -30px rgba(20, 20, 24, 0.4);
+  transform: translateZ(0);
+}
+
+.dark .nav-glass {
+  border-color: rgba(255, 255, 255, 0.11);
+  background:
+    linear-gradient(150deg, rgba(44, 44, 49, 0.74) 0%, rgba(20, 20, 24, 0.54) 100%);
+  -webkit-backdrop-filter: blur(30px) saturate(1.35);
+  backdrop-filter: blur(30px) saturate(1.35);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.03),
+    0 -20px 54px -28px rgba(0, 0, 0, 0.82);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .nav-glass {
+    background: var(--cal-panel);
+  }
+}
+

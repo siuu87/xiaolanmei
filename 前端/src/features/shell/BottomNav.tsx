@@ -55,7 +55,7 @@ export function BottomNav() {
       className="fixed inset-x-0 bottom-0 z-[1100] flex justify-center px-3"
       style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 8px)' }}
     >
-      <div className="relative flex w-full max-w-md items-center justify-between gap-0.5 overflow-hidden rounded-[26px] border border-[var(--cal-line)] bg-[var(--cal-panel)]/95 p-1.5 shadow-[0_-18px_42px_-28px_rgba(0,0,0,0.38),inset_0_1px_0_rgba(255,255,255,0.55)] backdrop-blur-2xl dark:shadow-[0_-18px_42px_-24px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.06)]">
+      <div className="nav-glass relative flex w-full max-w-md items-center justify-between gap-0.5 overflow-hidden rounded-[26px] p-1.5">
         <span
           aria-hidden
           className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/80 to-transparent dark:via-white/15"
