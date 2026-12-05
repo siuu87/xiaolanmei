@@ -21,6 +21,7 @@ export function ProfileCoverSheet({
   avatarLabel,
   coverPill = '更换封面',
   onCoverPillClick,
+  cover,
   className,
   children,
 }: {
@@ -31,17 +32,34 @@ export function ProfileCoverSheet({
   /** 封面右上的小药丸，默认「更换封面」；传空串则不渲染 */
   coverPill?: string;
   onCoverPillClick?: () => void;
+  /** 自定义封面图 URL；有图时隐藏装饰白圈 */
+  cover?: string;
   className?: string;
   children: ReactNode;
 }) {
   return (
     <div className={cn('relative', className)}>
       {/* 封面：小面积浅蓝 + 装饰圈（封面可见高度 = h-36 - 白卡上叠的 mt-9 ≈ 110px） */}
-      <div className={cn('relative h-36 overflow-hidden', COVER_BG)} aria-hidden>
-        <span className="absolute left-9 top-4 h-[90px] w-[90px] rounded-full bg-white/45 dark:bg-white/10" />
-        <span className="absolute right-[74px] top-6 h-[60px] w-[60px] rounded-full bg-white/40 dark:bg-white/10" />
-        <span className="absolute left-14 top-28 h-[46px] w-[46px] rounded-full bg-white/50 dark:bg-white/10" />
-        <span className="absolute right-[46px] top-[104px] h-[30px] w-[30px] rounded-full bg-white/55 dark:bg-white/10" />
+      <div
+        className={cn('relative h-36 overflow-hidden', COVER_BG)}
+        style={
+          cover
+            ? {
+                backgroundImage: `linear-gradient(180deg, rgba(0,0,0,0.02), rgba(0,0,0,0.25)), url(${cover})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              }
+            : undefined
+        }
+      >
+        {!cover && (
+          <>
+            <span className="absolute left-9 top-4 h-[90px] w-[90px] rounded-full bg-white/45 dark:bg-white/10" />
+            <span className="absolute right-[74px] top-6 h-[60px] w-[60px] rounded-full bg-white/40 dark:bg-white/10" />
+            <span className="absolute left-14 top-28 h-[46px] w-[46px] rounded-full bg-white/50 dark:bg-white/10" />
+            <span className="absolute right-[46px] top-[104px] h-[30px] w-[30px] rounded-full bg-white/55 dark:bg-white/10" />
+          </>
+        )}
         {coverPill && (
           <button
             type="button"

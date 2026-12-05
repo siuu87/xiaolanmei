@@ -1024,6 +1024,7 @@ export function ChatPage() {
   const partnerAvatar = useProfileStore((s) => s.partnerAvatar);
   const partnerName = useProfileStore((s) => s.partnerName);
   const partnerRemark = useProfileStore((s) => s.partnerRemark);
+  const chatBackground = useProfileStore((s) => s.chatBackground);
   /**
    * 聊天里显示的名字：**备注优先**（2026-10-19 需求：「资料里填的备注就是聊天名字」）。
    * 备注存在后端 settings（`profile.partnerRemark`），AI 也能改；本名兜底，再兜会话标题。
@@ -1951,7 +1952,24 @@ export function ChatPage() {
   };
 
   return (
-    <div className="relative flex h-full flex-col bg-chat-bg text-foreground">
+    <div
+      className="relative flex h-full flex-col bg-chat-bg text-foreground"
+      style={
+        chatBackground
+          ? {
+              backgroundImage: `url(${chatBackground})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }
+          : undefined
+      }
+    >
+      {chatBackground && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 z-0 bg-background/55 backdrop-blur-[1.5px]"
+        />
+      )}
       {/* 「已记进灵感库」的轻提示：portal 到 body、z 高于抽屉，免得被消息层盖住 */}
       {flash &&
         createPortal(
@@ -2124,7 +2142,7 @@ export function ChatPage() {
           data-testid="chat-scroller"
           onScroll={onListScroll}
           onClick={onListClick}
-          className="scrollbar-thin h-full overflow-y-auto overscroll-contain bg-chat-bg px-4"
+          className="scrollbar-thin relative z-[1] h-full overflow-y-auto overscroll-contain bg-transparent px-4"
           // 顶部留 104px 给悬浮顶栏，再叠一层安全区，消息不会被刘海/状态栏切掉；
           // 底部留 96px 给输入条，同样叠一层手势条安全区，最后一条消息不会被盖住
           style={{

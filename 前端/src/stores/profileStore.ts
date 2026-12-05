@@ -10,6 +10,8 @@ interface ProfileState {
   /* ---- 我 ---- */
   name: string; // 名称
   avatar: string; // 头像
+  cover: string; // 我的资料页小封面
+  chatBackground: string; // 聊天背景图
   description: string; // 我的描述（介绍自己）
   signature: string; // 签名
 
@@ -22,6 +24,7 @@ interface ProfileState {
    */
   partnerRemark: string;
   partnerAvatar: string; // 头像
+  partnerCover: string; // 他的资料页小封面
   persona: string; // 人设 / 人物设定
   voiceId: string; // MiniMax 音色 ID（voice_id）
   voiceSpeed: number; // 语音语速 0.5~2.0，默认 1
@@ -29,11 +32,14 @@ interface ProfileState {
 
   setName: (v: string) => void;
   setAvatar: (v: string) => void;
+  setCover: (v: string) => void;
+  setChatBackground: (v: string) => void;
   setDescription: (v: string) => void;
   setSignature: (v: string) => void;
   setPartnerName: (v: string) => void;
   setPartnerRemark: (v: string) => void;
   setPartnerAvatar: (v: string) => void;
+  setPartnerCover: (v: string) => void;
   setPersona: (v: string) => void;
   setVoiceId: (v: string) => void;
   setVoiceSpeed: (v: number) => void;
@@ -46,12 +52,15 @@ export const useProfileStore = create<ProfileState>()(
     (set) => ({
       name: '',
       avatar: '',
+      cover: '',
+      chatBackground: '',
       description: '',
       signature: '',
 
       partnerName: '',
       partnerRemark: '',
       partnerAvatar: '',
+      partnerCover: '',
       persona: '',
       voiceId: '',
       voiceSpeed: 1,
@@ -59,11 +68,14 @@ export const useProfileStore = create<ProfileState>()(
 
       setName: (name) => set({ name }),
       setAvatar: (avatar) => set({ avatar }),
+      setCover: (cover) => set({ cover }),
+      setChatBackground: (chatBackground) => set({ chatBackground }),
       setDescription: (description) => set({ description }),
       setSignature: (signature) => set({ signature }),
       setPartnerName: (partnerName) => set({ partnerName }),
       setPartnerRemark: (partnerRemark) => set({ partnerRemark }),
       setPartnerAvatar: (partnerAvatar) => set({ partnerAvatar }),
+      setPartnerCover: (partnerCover) => set({ partnerCover }),
       setPersona: (persona) => set({ persona }),
       setVoiceId: (voiceId) => set({ voiceId }),
       setVoiceSpeed: (voiceSpeed) => set({ voiceSpeed }),

@@ -1352,11 +1352,11 @@
 
 /* 底部导航高度：默认 58，小屏/横屏收一点，聊天输入条跟着它抬 */
 :root {
-  --bottom-nav-h: 58px;
+  --bottom-nav-h: 64px;
 }
 @media (max-height: 720px) {
   :root {
-    --bottom-nav-h: 54px;
+    --bottom-nav-h: 60px;
   }
 }
 
@@ -2333,6 +2333,28 @@ body {
     inset 0 1px 0 rgba(255, 255, 255, 0.09),
     inset 0 -1px 0 rgba(255, 255, 255, 0.03),
     0 -20px 54px -28px rgba(0, 0, 0, 0.82);
+}
+
+/* 导航上沿的小气泡尖：跟着当前页面向上的“尾巴” */
+.nav-glass-tail {
+  position: absolute;
+  top: -6px;
+  z-index: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border-top: 1px solid rgba(20, 20, 24, 0.08);
+  border-left: 1px solid rgba(20, 20, 24, 0.08);
+  background: rgba(255, 255, 255, 0.62);
+  transform: rotate(45deg);
+  box-shadow: -1px -1px 0 rgba(255, 255, 255, 0.55);
+  transition: left 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark .nav-glass-tail {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(38, 38, 43, 0.78);
+  box-shadow: -1px -1px 0 rgba(255, 255, 255, 0.04);
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {

@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { PageShell } from '@/components/PageShell';
 import { AvatarContent } from '@/components/AvatarContent';
 import { ProfileCoverSheet, ProfileStats } from '@/components/ProfileCoverSheet';
+import { useCroppedUploader } from '@/components/ImageCrop';
 import { useProfileStore } from '@/stores/profileStore';
 import { useChatStore } from '@/features/chat/chatStore';
 import { callStats } from '@/lib/api/calls';
@@ -13,7 +14,6 @@ import {
   EditableCard,
   EditableSubline,
   ExpandCard,
-  useAvatarUploader,
   savePartnerRemark,
 } from '@/features/shell/ProfileInlineEdit';
 import { StyleRulesPanel } from '@/features/prompts/StyleRulesPanel';
@@ -38,13 +38,29 @@ export function CharacterPage() {
   const partnerName = useProfileStore((s) => s.partnerName);
   const partnerRemark = useProfileStore((s) => s.partnerRemark);
   const partnerAvatar = useProfileStore((s) => s.partnerAvatar);
+  const partnerCover = useProfileStore((s) => s.partnerCover);
+  const setPartnerAvatar = useProfileStore((s) => s.setPartnerAvatar);
+  const setPartnerCover = useProfileStore((s) => s.setPartnerCover);
   const persona = useProfileStore((s) => s.persona);
   const setPersona = useProfileStore((s) => s.setPersona);
   const conversation = useChatStore((s) => s.conversation);
   const [personaId, setPersonaId] = useState<string | null>(null);
   const [personaSaving, setPersonaSaving] = useState(false);
 
-  const uploader = useAvatarUploader('partner');
+  const avatarUploader = useCroppedUploader({
+    aspect: 1,
+    outputWidth: 512,
+    outputHeight: 512,
+    title: '裁剪头像',
+    onUploaded: setPartnerAvatar,
+  });
+  const coverUploader = useCroppedUploader({
+    aspect: 3,
+    outputWidth: 1200,
+    outputHeight: 400,
+    title: '裁剪封面',
+    onUploaded: setPartnerCover,
+  });
   const [calls, setCalls] = useState<number | null>(null);
   const [memories, setMemories] = useState<MemoryDTO[] | null>(null);
   const [letters, setLetters] = useState<number | null>(null);
@@ -151,9 +167,11 @@ export function CharacterPage() {
     >
       <ProfileCoverSheet
         avatar={<AvatarContent value={partnerAvatar} className="h-full w-full text-[44px]" />}
-        onAvatarClick={uploader.trigger}
+        onAvatarClick={avatarUploader.trigger}
         avatarLabel="换头像"
-        coverPill=""
+        cover={partnerCover}
+        coverPill="更换封面"
+        onCoverPillClick={coverUploader.trigger}
       >
         {/* 头部居中：本名大字 / 备注小字（可编辑）/ 认识天数 / 在线药丸。
             2026-11-18 用户定（参考 Nid douillet）：名字和备注都在头像下面，
@@ -251,17 +269,20 @@ export function CharacterPage() {
         </div>
       </ProfileCoverSheet>
 
-      {uploader.busy && (
+      {(avatarUploader.busy || coverUploader.busy) && (
         <p className="mx-4 mt-2 rounded-xl bg-surface-2 px-3 py-2 text-[12px] text-muted-foreground">
-          正在上传头像…
+          正在上传图片…
         </p>
       )}
-      {uploader.err && (
+      {(avatarUploader.err || coverUploader.err) && (
         <p className="mx-4 mt-2 rounded-xl bg-destructive/10 px-3 py-2 text-[12px] text-destructive">
-          换头像失败：{uploader.err}
+          图片上传失败：{avatarUploader.err || coverUploader.err}
         </p>
       )}
-      {uploader.input}
+      {avatarUploader.input}
+      {coverUploader.input}
+      {avatarUploader.dialog}
+      {coverUploader.dialog}
     </PageShell>
   );
 }

@@ -4,6 +4,7 @@ import { Sun, Moon } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { AvatarContent } from '@/components/AvatarContent';
 import { ProfileCoverSheet } from '@/components/ProfileCoverSheet';
+import { useCroppedUploader } from '@/components/ImageCrop';
 import { ChatHeatmap } from './ChatHeatmap';
 import { useProfileStore } from '@/stores/profileStore';
 import { useChatStore } from '@/features/chat/chatStore';
@@ -11,7 +12,6 @@ import {
   EditableCard,
   EditableSubline,
   ExpandCard,
-  useAvatarUploader,
 } from '@/features/shell/ProfileInlineEdit';
 import { UserProfileEditor } from '@/features/profile/UserProfileEditor';
 import { SettingsPage } from '@/features/settings/SettingsPage';
@@ -30,6 +30,9 @@ import { fetchAppVersion, type AppVersionInfo } from '@/lib/appVersion';
 export function MePage() {
   const name = useProfileStore((s) => s.name);
   const avatar = useProfileStore((s) => s.avatar);
+  const cover = useProfileStore((s) => s.cover);
+  const setAvatar = useProfileStore((s) => s.setAvatar);
+  const setCover = useProfileStore((s) => s.setCover);
   const description = useProfileStore((s) => s.description);
   const signature = useProfileStore((s) => s.signature);
   const setDescription = useProfileStore((s) => s.setDescription);
@@ -39,7 +42,20 @@ export function MePage() {
 
   const conversation = useChatStore((s) => s.conversation);
 
-  const uploader = useAvatarUploader('me');
+  const avatarUploader = useCroppedUploader({
+    aspect: 1,
+    outputWidth: 512,
+    outputHeight: 512,
+    title: '裁剪头像',
+    onUploaded: setAvatar,
+  });
+  const coverUploader = useCroppedUploader({
+    aspect: 3,
+    outputWidth: 1200,
+    outputHeight: 400,
+    title: '裁剪封面',
+    onUploaded: setCover,
+  });
   const [version, setVersion] = useState<AppVersionInfo | null>(null);
 
   useEffect(() => {
@@ -75,9 +91,11 @@ export function MePage() {
     >
       <ProfileCoverSheet
         avatar={<AvatarContent value={avatar} className="h-full w-full text-[44px]" />}
-        onAvatarClick={uploader.trigger}
+        onAvatarClick={avatarUploader.trigger}
         avatarLabel="换头像"
-        coverPill=""
+        cover={cover}
+        coverPill="更换封面"
+        onCoverPillClick={coverUploader.trigger}
       >
         {/* 头部居中：名字大字 / 签名小字（头像下唯一可编辑的一行）/ 在线药丸。
             2026-11-18 用户定（与「他的资料」同口径）：名字和签名都在头像下面；
@@ -104,14 +122,16 @@ export function MePage() {
           </span>
         </div>
 
-        {/* 我的页只留资料与设置；统计/日历已移出 */}
-        <div className="mt-5">
-          <ChatHeatmap />
-        </div>
-
-        {/* 区块就地编辑：名字/签名已收进头像下那行小字（只签名能就地改），
-            剩下「我是谁」——每块标题下写一句「这块是干什么的」（2026-11-18 晚） */}
+        {/* 区块就地编辑：设置常开，其余按功能折叠，避免一进页面就是一整屏设置 */}
         <div className="mt-5 space-y-3">
+          <ExpandCard
+            title="设置"
+            hint="模型、外观、通知、数据与同步都在这里"
+            defaultOpen
+          >
+            <SettingsPage embedded />
+          </ExpandCard>
+
           <ExpandCard title="我是谁" hint="你的身份、喜好、近况——告诉 AI 你是谁" defaultOpen={false}>
             <EditableCard
               title="我是谁"
@@ -165,30 +185,31 @@ export function MePage() {
               <p className="text-[11.5px] text-muted-foreground">版本信息读取中…</p>
             )}
           </ExpandCard>
+
+          <ExpandCard
+            title="聊天热力图"
+            hint="最近 26 周的消息记录"
+            defaultOpen={false}
+          >
+            <ChatHeatmap />
+          </ExpandCard>
         </div>
       </ProfileCoverSheet>
 
-      <div className="mt-4">
-        <ExpandCard
-          title="设置"
-          hint="模型、外观、通知、数据与同步都在这里"
-          defaultOpen={false}
-        >
-          <SettingsPage embedded />
-        </ExpandCard>
-      </div>
-
-      {uploader.busy && (
+      {(avatarUploader.busy || coverUploader.busy) && (
         <p className="mx-4 mt-2 rounded-xl bg-surface-2 px-3 py-2 text-[12px] text-muted-foreground">
-          正在上传头像…
+          正在上传图片…
         </p>
       )}
-      {uploader.err && (
+      {(avatarUploader.err || coverUploader.err) && (
         <p className="mx-4 mt-2 rounded-xl bg-destructive/10 px-3 py-2 text-[12px] text-destructive">
-          换头像失败：{uploader.err}
+          图片上传失败：{avatarUploader.err || coverUploader.err}
         </p>
       )}
-      {uploader.input}
+      {avatarUploader.input}
+      {coverUploader.input}
+      {avatarUploader.dialog}
+      {coverUploader.dialog}
     </PageShell>
   );
 }

@@ -35,6 +35,7 @@ import {
 import { IOSSettingGroup } from '@/components/ios/IOSSettingGroup';
 import { IOSSettingItem } from '@/components/ios/IOSSettingItem';
 import { BUBBLE_THEMES, useBubbleTheme } from '@/features/chat/bubbleTheme';
+import { ChatBackgroundSetting } from './ChatBackgroundSetting';
 
 type SheetKey = 'accent' | 'font' | 'bubble';
 
@@ -254,6 +255,8 @@ export function AppearanceSection() {
           showChevron
           onClick={() => setSheet('font')}
         />
+
+        <ChatBackgroundSetting />
       </IOSSettingGroup>
 
       {/* 强调色 */}

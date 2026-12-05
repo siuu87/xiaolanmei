@@ -48,6 +48,7 @@ export function BottomNav() {
     pathname === to ||
     (to !== '/chat' && pathname.startsWith(`${to}/`)) ||
     (to === '/together' && pathname === '/goodnight');
+  const activeIndex = Math.max(0, TABS.findIndex((t) => isActive(t.to)));
 
   return (
     <nav
@@ -55,10 +56,15 @@ export function BottomNav() {
       className="fixed inset-x-0 bottom-0 z-[1100] flex justify-center px-3"
       style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 8px)' }}
     >
-      <div className="nav-glass relative flex w-full max-w-md items-center justify-between gap-0.5 overflow-hidden rounded-[26px] p-1.5">
+      <div className="nav-glass relative flex w-full max-w-md items-center justify-between gap-0.5 overflow-visible rounded-[30px] p-2">
         <span
           aria-hidden
           className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/80 to-transparent dark:via-white/15"
+        />
+        <span
+          aria-hidden
+          className="nav-glass-tail"
+          style={{ left: `calc(${((activeIndex + 0.5) / TABS.length) * 100}% - 8px)` }}
         />
 
         {TABS.map((t) => {
