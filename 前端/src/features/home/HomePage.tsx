@@ -5,6 +5,8 @@ import { TodoCard } from './TodoCard';
 import { useProfileStore } from '@/stores/profileStore';
 import { WindNoteWidget } from './WindNoteWidget';
 import { LifeGrid } from './LifeGrid';
+import { GiftBoxCard } from './GiftBoxCard';
+import { LetterInboxCard } from '@/features/notes/LetterInboxCard';
 import { CalendarCard } from './CalendarCard';
 import { useNotesStore } from '@/features/notes/notesStore';
 import { loveDays, LOVE_START } from '@/features/shell/loveDays';
@@ -112,8 +114,12 @@ export function HomePage() {
           {/* 日历：一张卡里同时有日期大字和月历 */}
           <CalendarCard />
 
-          {/* 生活入口：纪念日 / 相册 / 日记本 / 拾光 */}
+          {/* 生活入口：纪念日 / 相册 / 日记本；原来的拾光格由礼物盒 + 来信接替 */}
           <LifeGrid />
+          <div className="grid grid-cols-2 gap-3" data-testid="home-objects">
+            <GiftBoxCard />
+            <LetterInboxCard className="aspect-square w-full" />
+          </div>
 
           {/* 待办卡：独立一张卡 */}
           <TodoCard />
