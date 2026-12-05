@@ -2335,26 +2335,22 @@ body {
     0 -20px 54px -28px rgba(0, 0, 0, 0.82);
 }
 
-/* 导航上沿的小气泡尖：跟着当前页面向上的“尾巴” */
+/* 导航上沿的小气泡尖：平顶在上、尖端朝下，指向当前选中的图标 */
 .nav-glass-tail {
   position: absolute;
-  top: -6px;
+  top: -9px;
   z-index: 0;
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  border-top: 1px solid rgba(20, 20, 24, 0.08);
-  border-left: 1px solid rgba(20, 20, 24, 0.08);
+  width: 18px;
+  height: 9px;
+  border: 0;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.62);
-  transform: rotate(45deg);
-  box-shadow: -1px -1px 0 rgba(255, 255, 255, 0.55);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
   transition: left 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark .nav-glass-tail {
-  border-color: rgba(255, 255, 255, 0.12);
-  background: rgba(38, 38, 43, 0.78);
-  box-shadow: -1px -1px 0 rgba(255, 255, 255, 0.04);
+  background: rgba(38, 38, 43, 0.82);
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
