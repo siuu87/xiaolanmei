@@ -18,11 +18,13 @@ const TABS: Tab[] = [
 ];
 
 /**
- * 底部导航（2026-12-02）
- * 小屋 / ST / 聊天 / 拾光 / 我的。
- * 聊天在正中间并作为默认页；晚安并入拾光（滚轮最后一项）。
+ * 底部导航（2026-12-05 二次精修）
+ * 小屋 / ST / 聊天 / 拾光 / 我的，聊天居中并作为默认页。
  *
- * 手指按下 / 鼠标移入 / 键盘聚焦时预取目标页，点开时不再等懒加载 chunk。
+ * 这一版把「每个图标都在呼吸」收成了：
+ * - 一层很薄的玻璃胶囊 + 顶部高光细线
+ * - 选中项一块柔和的凹槽底，聊天单独做成居中的圆形主按钮
+ * - 只有选中图标做呼吸，未选中保持安静，底部不再显得一直在抖
  */
 const PREFETCH: Record<string, () => Promise<unknown>> = {
   '/home': () => import('@/features/home/HomePage'),
@@ -53,8 +55,13 @@ export function BottomNav() {
       className="fixed inset-x-0 bottom-0 z-[1100] flex justify-center px-3"
       style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 8px)' }}
     >
-      <div className="flex w-full max-w-md items-center justify-around rounded-[26px] border border-[var(--cal-line)] bg-[var(--cal-panel)] px-1.5 py-1.5 shadow-[0_-16px_44px_-30px_rgba(0,0,0,0.32)] backdrop-blur-2xl">
-        {TABS.map((t, i) => {
+      <div className="relative flex w-full max-w-md items-center justify-between gap-0.5 overflow-hidden rounded-[26px] border border-[var(--cal-line)] bg-[var(--cal-panel)]/95 p-1.5 shadow-[0_-18px_42px_-28px_rgba(0,0,0,0.38),inset_0_1px_0_rgba(255,255,255,0.55)] backdrop-blur-2xl dark:shadow-[0_-18px_42px_-24px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.06)]">
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/80 to-transparent dark:via-white/15"
+        />
+
+        {TABS.map((t) => {
           const active = isActive(t.to);
           const isChat = t.to === '/chat';
           return (
@@ -67,31 +74,46 @@ export function BottomNav() {
               onTouchStart={() => prefetch(t.to)}
               onFocus={() => prefetch(t.to)}
               className={cn(
-                'relative flex h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl transition duration-200 active:scale-95',
+                'group relative flex h-[46px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-[19px] transition-colors duration-200 active:scale-95',
                 active ? 'text-foreground' : 'text-muted-foreground/55 hover:text-foreground/80',
               )}
             >
+              {/* 选中项的凹槽底：比原来的独立光晕更干净 */}
               {active && (
                 <span
                   aria-hidden
-                  className="nav-halo pointer-events-none absolute inset-x-3 top-1 h-7 rounded-full bg-foreground/[0.055] blur-md dark:bg-white/[0.07]"
+                  className="pointer-events-none absolute inset-0.5 rounded-[17px] bg-foreground/[0.045] shadow-[inset_0_1px_0_rgba(255,255,255,0.55)] dark:bg-white/[0.065] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
                 />
               )}
-              <t.icon
-                className={cn(
-                  'nav-breathe relative z-10 h-[17px] w-[17px]',
-                  isChat && 'h-[18px] w-[18px] rounded-full p-[5px] ring-1 ring-foreground/10',
-                  isChat && !active && 'bg-foreground/[0.06] dark:bg-white/[0.08]',
-                  isChat && active && 'bg-foreground text-background ring-foreground dark:bg-white dark:text-black',
-                  active ? (!isChat && 'text-foreground') : 'text-current',
-                )}
-                style={{ animationDelay: `${i * 0.28}s` }}
-                strokeWidth={active ? 2 : 1.5}
-              />
+
+              {isChat ? (
+                <span
+                  className={cn(
+                    'relative z-10 flex h-[30px] w-[30px] items-center justify-center rounded-full border transition-all duration-300',
+                    active
+                      ? 'border-transparent bg-foreground text-background shadow-[0_7px_18px_-9px_rgba(0,0,0,0.7)] dark:bg-white dark:text-black'
+                      : 'border-[var(--cal-line)] bg-foreground/[0.035] text-current group-hover:bg-foreground/[0.07]',
+                  )}
+                >
+                  <MessageSquare
+                    className={cn('h-[15px] w-[15px]', active && 'nav-breathe')}
+                    strokeWidth={active ? 2 : 1.6}
+                  />
+                </span>
+              ) : (
+                <t.icon
+                  className={cn(
+                    'relative z-10 h-[18px] w-[18px] transition-transform duration-300 group-hover:-translate-y-px',
+                    active && 'nav-breathe text-foreground',
+                  )}
+                  strokeWidth={active ? 2 : 1.5}
+                />
+              )}
+
               <span
                 className={cn(
-                  'relative z-10 text-[8.5px] tracking-[0.08em]',
-                  active && 'font-semibold',
+                  'relative z-10 text-[8.5px] tracking-[0.1em]',
+                  active ? 'font-semibold text-foreground' : 'text-muted-foreground/55',
                 )}
               >
                 {t.label}

@@ -37,44 +37,56 @@ const BLOCKS: TogetherBlock[] = [
 ];
 
 const ITEM_H = 82;
+const LOOP = [...BLOCKS, ...BLOCKS, ...BLOCKS];
+const N = BLOCKS.length;
+const START = N;
 
 /**
- * 拾光 · 滚轮选择
+ * 拾光 · 无限滚轮
  *
- * 2026-12-01 根据反馈恢复滚轮，移除钟面；日记 / 相册 / 纪念日回到首页，
- * 晚安并入拾光（底部导航不再单独占一格）。
+ * 2026-12-05：把原来的有限列表改成三份首尾相接的滚轮。
+ * 滚到第一份/第三份边缘时，悄悄跳回中间那一份的同一项；
+ * 指针、滚轮、触摸都能一直转，不会在 watch / goodnight 卡住。
  */
 export function TogetherPage() {
   const navigate = useNavigate();
   const goBack = useBack();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState(0);
+  const [activeLoop, setActiveLoop] = useState(START);
+  const active = ((activeLoop % N) + N) % N;
   const raf = useRef<number | null>(null);
+  const recenteringUntil = useRef(0);
 
-  const scrollTo = (idx: number, smooth = true) => {
+  const itemTop = (loopIndex: number) => {
+    const el = scrollRef.current;
+    const child = el?.children[loopIndex + 1] as HTMLElement | undefined;
+    return child ? child.offsetTop : 0;
+  };
+
+  const scrollToLoop = (loopIndex: number, smooth = true) => {
     const el = scrollRef.current;
     if (!el) return;
-    const child = el.children[idx + 1] as HTMLElement | undefined;
-    if (!child) return;
-    el.scrollTo({ top: child.offsetTop - (el.clientHeight - ITEM_H) / 2, behavior: smooth ? 'smooth' : 'auto' });
+    const top = itemTop(loopIndex) - (el.clientHeight - ITEM_H) / 2;
+    el.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
   };
 
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    requestAnimationFrame(() => scrollTo(0, false));
+    requestAnimationFrame(() => scrollToLoop(START, false));
   }, []);
 
   const onScroll = () => {
-    if (raf.current) return;
+    if (raf.current || performance.now() < recenteringUntil.current) return;
     raf.current = requestAnimationFrame(() => {
       raf.current = null;
       const el = scrollRef.current;
       if (!el) return;
+
       const center = el.scrollTop + el.clientHeight / 2;
-      let best = 0;
+      let best = START;
       let dist = Infinity;
-      for (let i = 0; i < BLOCKS.length; i++) {
+      for (let i = 0; i < LOOP.length; i++) {
         const child = el.children[i + 1] as HTMLElement | undefined;
         if (!child) continue;
         const c = child.offsetTop + child.offsetHeight / 2;
@@ -84,16 +96,34 @@ export function TogetherPage() {
           best = i;
         }
       }
-      setActive(best);
+
+      // 快到首/尾时，跳到中间副本的同一项，用户感觉不到边界。
+      if (best < N / 2 || best >= LOOP.length - N / 2) {
+        const target = START + (best % N);
+        const child = el.children[target + 1] as HTMLElement | undefined;
+        if (child) {
+          recenteringUntil.current = performance.now() + 180;
+          el.scrollTop = child.offsetTop - (el.clientHeight - ITEM_H) / 2;
+          setActiveLoop(target);
+          return;
+        }
+      }
+
+      setActiveLoop(best);
     });
   };
 
-  const choose = (idx: number) => {
-    if (idx === active) {
-      navigate(BLOCKS[idx].to);
+  const choose = (loopIndex: number) => {
+    const logical = loopIndex % N;
+    if (logical === active) {
+      navigate(BLOCKS[logical].to);
       return;
     }
-    scrollTo(idx);
+    // 选离当前项最近的方向，不要从第一份横跨到第三份
+    let delta = logical - active;
+    if (delta > N / 2) delta -= N;
+    if (delta < -N / 2) delta += N;
+    scrollToLoop(activeLoop + delta);
   };
 
   const Current = BLOCKS[active];
@@ -139,15 +169,16 @@ export function TogetherPage() {
             style={{ scrollPaddingTop: (410 - ITEM_H) / 2, scrollPaddingBottom: (410 - ITEM_H) / 2 }}
           >
             <div style={{ height: (410 - ITEM_H) / 2 }} aria-hidden />
-            {BLOCKS.map((b, i) => {
-              const selected = i === active;
+            {LOOP.map((b, i) => {
+              const selected = i === activeLoop;
               const Icon = b.icon;
               return (
                 <button
-                  key={b.key}
+                  key={`${b.key}-${i}`}
                   type="button"
                   onClick={() => choose(i)}
                   data-testid={`together-wheel-item-${b.key}`}
+                  data-loop-index={i}
                   data-active={selected ? '1' : '0'}
                   className="flex snap-center items-center justify-between gap-3 px-6 transition-[transform,opacity] duration-200"
                   style={{
