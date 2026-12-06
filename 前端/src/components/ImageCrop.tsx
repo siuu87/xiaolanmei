@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ImagePlus, Loader2, X } from 'lucide-react';
+import { ImagePlus, Loader2, RotateCcw, X } from 'lucide-react';
 import { uploadImage } from '@/lib/api/attachments';
 
 type CropOptions = {
@@ -96,6 +96,15 @@ function ImageCropDialog({
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{
+    distance: number;
+    zoom: number;
+    cx: number;
+    cy: number;
+    ox: number;
+    oy: number;
+  } | null>(null);
   const [url, setUrl] = useState('');
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -150,10 +159,48 @@ function ImageCropDialog({
   const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!image) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
+    const pointers = pointersRef.current;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointers.size === 2) {
+      const [a, b] = Array.from(pointers.values());
+      dragRef.current = null;
+      pinchRef.current = {
+        distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+        zoom,
+        cx: (a.x + b.x) / 2,
+        cy: (a.y + b.y) / 2,
+        ox: offset.x,
+        oy: offset.y,
+      };
+      return;
+    }
+
+    if (pointers.size === 1) {
+      dragRef.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
+    }
   };
 
   const moveDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pointers = pointersRef.current;
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    const pinch = pinchRef.current;
+    if (pinch && pointers.size >= 2) {
+      const [a, b] = Array.from(pointers.values());
+      const distance = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
+      const cx = (a.x + b.x) / 2;
+      const cy = (a.y + b.y) / 2;
+      const nextZoom = Math.max(1, Math.min(3, pinch.zoom * (distance / pinch.distance)));
+      setZoom(nextZoom);
+      setOffset(clamp({
+        x: pinch.ox + cx - pinch.cx,
+        y: pinch.oy + cy - pinch.cy,
+      }, nextZoom));
+      return;
+    }
+
     const start = dragRef.current;
     if (!start) return;
     setOffset(clamp({
@@ -162,14 +209,42 @@ function ImageCropDialog({
     }));
   };
 
-  const endDrag = () => {
+  const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pointers = pointersRef.current;
+    pointers.delete(e.pointerId);
+    pinchRef.current = null;
     dragRef.current = null;
+
+    if (pointers.size === 1) {
+      const remaining = Array.from(pointers.values())[0];
+      dragRef.current = {
+        x: remaining.x,
+        y: remaining.y,
+        ox: offset.x,
+        oy: offset.y,
+      };
+    }
   };
 
   const changeZoom = (value: number) => {
-    setZoom(value);
-    setOffset((prev) => clamp(prev, value));
+    const next = Math.max(1, Math.min(3, value));
+    setZoom(next);
+    setOffset((prev) => clamp(prev, next));
   };
+
+  useEffect(() => {
+    const node = frameRef.current;
+    if (!node) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!image) return;
+      e.preventDefault();
+      changeZoom(zoom - e.deltaY * 0.0015);
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => node.removeEventListener('wheel', onWheel);
+    // changeZoom closes over the latest layout metrics; re-bind when they change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [image, zoom, base, box.w, box.h]);
 
   const save = async () => {
     if (!image || !box.w || !box.h) return;
@@ -209,7 +284,7 @@ function ImageCropDialog({
         <div className="mb-3 flex items-center justify-between">
           <div>
             <p className="text-[15px] font-semibold">{title}</p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">拖动图片调整位置，滑动缩放</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">拖动调整位置，双指或滑杆缩放</p>
           </div>
           <button
             type="button"
@@ -231,7 +306,7 @@ function ImageCropDialog({
             onPointerMove={moveDrag}
             onPointerUp={endDrag}
             onPointerCancel={endDrag}
-            className="relative w-full touch-none overflow-hidden rounded-[18px] bg-black"
+            className="relative w-full cursor-grab touch-none overflow-hidden rounded-[18px] bg-black active:cursor-grabbing"
             style={{ aspectRatio: String(aspect) }}
           >
           {url && (
@@ -271,6 +346,18 @@ function ImageCropDialog({
           <span className="w-9 text-right text-[11px] tabular-nums text-muted-foreground">
             {zoom.toFixed(1)}x
           </span>
+          <button
+            type="button"
+            onClick={() => {
+              setZoom(1);
+              setOffset({ x: 0, y: 0 });
+            }}
+            aria-label="重置位置和缩放"
+            title="重置位置和缩放"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition active:scale-95"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
         </div>
 
         {error && <p className="mt-2 text-[11px] text-destructive">{error}</p>}
