@@ -183,7 +183,7 @@ export function AppLayout() {
           ref={mainRef}
           className={cn(
             'h-full overflow-y-auto',
-            !fullReplace && 'pb-[calc(var(--bottom-nav-h,58px)+env(safe-area-inset-bottom,0px))]',
+            !fullReplace && 'pb-[calc(var(--bottom-nav-h,64px)+24px+env(safe-area-inset-bottom,0px))]',
             !fullReplace && onChat && 'absolute inset-0',
             (onChat || !!letterId) && !fullReplace && 'pointer-events-none',
           )}

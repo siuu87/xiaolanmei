@@ -21,10 +21,6 @@ const ENTRIES: LifeEntry[] = [
 export function LifeGrid() {
   return (
     <section className="px-4" data-testid="home-life-grid">
-      <div className="mb-2.5 flex items-center gap-2 px-0.5">
-        <span className="eyebrow">生活 · LIFE</span>
-        <span className="h-px flex-1 bg-border/60" aria-hidden />
-      </div>
       <div className="grid grid-cols-3 gap-2.5">
         {ENTRIES.map((e) => {
           const Icon = e.icon;

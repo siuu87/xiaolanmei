@@ -112,7 +112,13 @@ function InlineError({ text }: { text: string | null }) {
  * - 提醒与健康：整段移除（2026-11-18 晚起连首页「生活」卡也删了，睡前提醒彻底下线）。
  * - 数据与同步：保留 数据中枢 / 云同步。
  */
-export function SettingsPage({ embedded = false }: { embedded?: boolean } = {}) {
+export function SettingsPage({
+  embedded = false,
+  hideAbout = false,
+}: {
+  embedded?: boolean;
+  hideAbout?: boolean;
+} = {}) {
   const goBack = useBack();
   const navigate = useNavigate();
   const theme = useAppStore((s) => s.theme);
@@ -791,8 +797,12 @@ export function SettingsPage({ embedded = false }: { embedded?: boolean } = {}) 
       </IOSSettingGroup>
 
       {/* ============ 5. 关于 / 版本与更新 ============ */}
-      <div className="h-5" />
-      <AboutSection />
+      {!hideAbout && (
+        <>
+          <div className="h-5" />
+          <AboutSection />
+        </>
+      )}
 
       {/* 删除站子确认：站子里存着 API Key，一步就删太容易误触 */}
       <Dialog open={!!confirmDel} onOpenChange={(v) => !v && setConfirmDel(null)}>

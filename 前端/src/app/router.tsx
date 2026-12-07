@@ -39,6 +39,7 @@ const MemoHomePage = lazyPage(() => import('@/features/memo/MemoHomePage'), 'Mem
 const GiftBoxPage = lazyPage(() => import('@/features/gifts/GiftBoxPage'), 'GiftBoxPage');
 const MomentsPage = lazyPage(() => import('@/features/moments/MomentsPage'), 'MomentsPage');
 const MePage = lazyPage(() => import('@/features/me/MePage'), 'MePage');
+const MeEditPage = lazyPage(() => import('@/features/me/MeEditPage'), 'MeEditPage');
 const GamesPage = lazyPage(() => import('@/features/games/GamesPage'), 'GamesPage');
 const GameEntry = lazyPage(() => import('@/features/games/GameEntry'), 'GameEntry');
 const ProjectsPage = lazyPage(() => import('@/features/projects/ProjectsPage'), 'ProjectsPage');
@@ -124,6 +125,7 @@ export const router = createBrowserRouter([
       { path: 'gifts', element: withSuspense(<GiftBoxPage />) },
       // 我的资料页（设计稿 130:62 版式；入口在首页刊头点头像）
       { path: 'me', element: withSuspense(<MePage />) },
+      { path: 'me/edit', element: withSuspense(<MeEditPage />) },
       // 游戏屋（2026-11-11）：卡片墙 + 对战页
       { path: 'games', element: withSuspense(<GamesPage />) },
       { path: 'games/:gameId', element: withSuspense(<GameEntry />) },

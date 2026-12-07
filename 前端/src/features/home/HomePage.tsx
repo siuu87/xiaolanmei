@@ -1,12 +1,6 @@
-import { useNavigate } from 'react-router-dom';
-import { AvatarContent } from '@/components/AvatarContent';
-import { TodoCard } from './TodoCard';
-
-import { useProfileStore } from '@/stores/profileStore';
 import { WindNoteWidget } from './WindNoteWidget';
 import { LifeGrid } from './LifeGrid';
-import { GiftBoxCard } from './GiftBoxCard';
-import { LetterInboxCard } from '@/features/notes/LetterInboxCard';
+import { HomeWidgets } from './HomeWidgets';
 import { CalendarCard } from './CalendarCard';
 import { useNotesStore } from '@/features/notes/notesStore';
 import { loveDays, LOVE_START } from '@/features/shell/loveDays';
@@ -34,10 +28,7 @@ function firstLetterLine(content: string): string | null {
  * 没有信就不显示，不再放本地拼的问候语。
  */
 export function HomePage() {
-  const avatar = useProfileStore((s) => s.avatar);
-  const partnerAvatar = useProfileStore((s) => s.partnerAvatar);
   const appVersion = useAppVersion();
-  const navigate = useNavigate();
   const notes = useNotesStore((s) => s.notes);
   const now = new Date();
   const days = loveDays(now);
@@ -53,50 +44,16 @@ export function HomePage() {
         {/* 顶部环境光，营造呼吸感 */}
         <div aria-hidden className="page-wash pointer-events-none absolute inset-x-0 top-0 h-52" />
 
-        {/* 刊头：封面 + 骑线双头像（与资料页 ProfileCoverSheet 同款视觉语言）。
-            左=他的资料 / 右=我的资料（2026-11-04：左他右我），头像骑在封面下沿、居中对称。 */}
-        <header className="rise-in relative mb-5">
-          {/* 封面小条：浅蓝 + 装饰圈，沿用资料页封面 */}
-          <div className="profile-cover relative h-20 overflow-hidden rounded-t-[18px]">
-            <span className="absolute left-6 top-3 h-10 w-10 rounded-full bg-white/45 dark:bg-white/10" />
-            <span className="absolute right-12 top-4 h-7 w-7 rounded-full bg-white/40 dark:bg-white/10" />
-            <span className="absolute right-5 top-9 h-4 w-4 rounded-full bg-white/50 dark:bg-white/10" />
-          </div>
-          {/* 双头像骑线：左=他的 / 右=我的 */}
-          <div className="relative -mt-10 flex justify-center gap-4">
-            <button
-              type="button"
-              onClick={() => navigate('/partner')}
-              aria-label="他的资料"
-              title="他的资料"
-              className="flex h-[76px] w-[76px] items-center justify-center overflow-hidden rounded-full bg-chat-pill shadow-sm ring-4 ring-white/70 transition active:scale-95 dark:ring-white/10"
-            >
-              <AvatarContent value={partnerAvatar} className="h-full w-full text-[36px]" />
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/me')}
-              aria-label="我的资料"
-              title="我的资料"
-              className="flex h-[76px] w-[76px] items-center justify-center overflow-hidden rounded-full bg-chat-pill shadow-sm ring-4 ring-white/70 transition active:scale-95 dark:ring-white/10"
-            >
-              <AvatarContent value={avatar} className="h-full w-full text-[36px]" />
-            </button>
-          </div>
-          {/* 信息行：在一起 N 天（设置已收进「我的」） */}
-          <div className="mt-3 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="eyebrow mb-1">
-                {startDate} · 周{WEEK[now.getDay()]}
-              </p>
-              <p className="display flex items-baseline gap-1.5 leading-none">
-                <span className="text-[13px] font-normal text-muted-foreground">已经在一起</span>
-                <span className="text-[34px] font-semibold tracking-tight text-foreground">{days}</span>
-                <span className="text-[13px] font-normal text-muted-foreground">天</span>
-              </p>
-            </div>
-          </div>
-          {/* 他写的话：最新一封信念的首行（实际导入 AI 后由他写）；没有信就不显示 */}
+        {/* 刊头：头像已经分到「我的」和聊天页名字里，小屋这里只留在一起的日子。 */}
+        <header className="rise-in relative mb-5 pt-1">
+          <p className="eyebrow mb-1">
+            {startDate} · 周{WEEK[now.getDay()]}
+          </p>
+          <p className="display flex items-baseline gap-1.5 leading-none">
+            <span className="text-[13px] font-normal text-muted-foreground">已经在一起</span>
+            <span className="text-[34px] font-semibold tracking-tight text-foreground">{days}</span>
+            <span className="text-[13px] font-normal text-muted-foreground">天</span>
+          </p>
           {aiLine && (
             <p className="mt-2.5 line-clamp-1 text-[12px] leading-relaxed text-muted-foreground">
               {aiLine}
@@ -114,15 +71,9 @@ export function HomePage() {
           {/* 日历：一张卡里同时有日期大字和月历 */}
           <CalendarCard />
 
-          {/* 生活入口：纪念日 / 相册 / 日记本；原来的拾光格由礼物盒 + 来信接替 */}
+          {/* 生活入口与三个小屋小组件：不留分组标题，六张卡直接排成两行 */}
           <LifeGrid />
-          <div className="grid grid-cols-2 gap-3" data-testid="home-objects">
-            <GiftBoxCard />
-            <LetterInboxCard className="aspect-square w-full" />
-          </div>
-
-          {/* 待办卡：独立一张卡 */}
-          <TodoCard />
+          <HomeWidgets />
 
           <footer className="flex items-center justify-between border-t border-border/70 pt-4 text-[11px] text-muted-foreground">
             <span className="tracking-wide">木星 · Callisto · v{appVersion?.version ?? '—'}</span>

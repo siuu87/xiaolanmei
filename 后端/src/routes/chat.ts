@@ -8,7 +8,7 @@ import { db } from '../db/client.js';
 import { tokenUsage, courses, ragDocuments, periodRecords, messages as messagesTable, gifts, tasks } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
 import { buildSystemPrompt } from './prompts.js';
-import { normalizeChatStyle } from '../persona/chatStyle.js';
+import { chatModeBlock, normalizeChatMode, normalizeChatStyle, type ChatMode } from '../persona/chatStyle.js';
 import { buildMemoryContext } from './memories.js';
 import { buildSummaryContext } from './summaries.js';
 import { getModelConfig, getAdapterConfig, resolveStation, firstModel } from './stations.js';
@@ -44,6 +44,8 @@ interface ChatStreamBody {
    * 由前端 localStorage 决定、**按请求传**——不传就回落到 settings 里的兜底值。
    */
   chatStyle?: string;
+  /** 对话模式（2026-12-07）：`daily` 日常短气泡 / `intimate` 私密深聊长气泡。 */
+  chatMode?: string;
   /**
    * 这一轮的用户消息 id（2026-10-19）：情绪前置分析用它做幂等键。
    * 消息落库时 `evolveForMessage()` 若发现它已分析过，就不再按关键词叠一次。
@@ -65,9 +67,9 @@ const WEB_NOTE =
 const MEMO_NOTE =
   '你拥有长期记忆能力。对话中出现重要信息（偏好、约定、计划、经历、重要个人信息等）时，主动调用 memo_add 工具写入共享备忘录。检索到的相关知识会自动注入到对话上下文中。';
 
-/** 短对话模式（2026-10-28）：空心爱心 = 像发消息一样聊，不写 Markdown、不调工具 */
+/** 短对话模式（2026-10-28）：空心爱心 = 像发消息一样聊，不调工具；默认短句，复杂问题允许正常长文 */
 const SHORT_CHAT_NOTE =
-  '【短对话模式】现在是轻快的日常短聊：像发消息一样直接说话，不要使用任何 Markdown 格式（不要标题、列表、代码块、加粗、引用），一次只说一两句，口语化、自然、简短。不要调用任何工具。';
+  '【短对话模式】现在是轻快的日常短聊：像发消息一样直接说话，默认一次只说一两句，口语化、自然。不要因为模式而把复杂问题硬压成短句：用户明确问知识、要解释、分析、写东西或给方案时，允许正常长文本，可以分段；但仍不要调用任何工具，不要为了排版而堆 Markdown 标题。';
 
 const RESEARCH_NOTE = `【深度研究模式】用户要一份可核对来源的研究报告，不是随口回答。请按下面流程做：
 1. 先把问题拆成 2-4 个检索角度，用 web_search 分别搜索（至少两次，不要只搜原句）。
@@ -315,6 +317,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       .join('\n\n');
     /** 长短对话（2026-10-28）：实心爱心=长对话（工具 + Markdown，默认）；空心=短对话，像发消息一样 */
     const longChat = body.longChat !== false;
+    const chatMode: ChatMode = normalizeChatMode(body.chatMode);
     const convId = body.conversationId ?? null;
 
     // 阶段 5/6：注入 system 提示词（全局 + 该模型）+ 长期记忆 + 最近摘要
@@ -451,6 +454,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
         chatStyle: body.chatStyle ? normalizeChatStyle(body.chatStyle) : undefined,
         recentMessages,
       }),
+      chatModeBlock(chatMode),
       buildMemoryContext(query),
       // 心潮「此刻」块（没起心潮时是空串，零噪音；取代原来的 OB [记忆回想]）
       xinchaoNow ? formatXinchaoBlock(xinchaoNow) : '',

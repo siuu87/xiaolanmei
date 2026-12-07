@@ -37,7 +37,21 @@ export function useCroppedUploader({
   const onPick = (e: ChangeEvent<HTMLInputElement>) => {
     const picked = e.target.files?.[0];
     e.target.value = '';
-    if (picked) setFile(picked);
+    if (!picked) return;
+    if (!picked.size) {
+      setErr('这张图片读取失败（文件为空），请换一张 JPG / PNG 图片');
+      return;
+    }
+    if (picked.size > 20 * 1024 * 1024) {
+      setErr('图片超过 20MB，请先压缩再试');
+      return;
+    }
+    if (picked.type && !picked.type.startsWith('image/')) {
+      setErr('这不是图片文件，请选择 JPG / PNG / WebP');
+      return;
+    }
+    setErr('');
+    setFile(picked);
   };
 
   const input = (
@@ -119,7 +133,9 @@ function ImageCropDialog({
     setImage(null);
     setZoom(1);
     setOffset({ x: 0, y: 0 });
-    return () => URL.revokeObjectURL(next);
+    // 不要在 StrictMode 的 effect 清理里立刻 revoke：开发模式会 mount→cleanup→mount，
+    // 第一次创建的 blob URL 会在 <img> 真正加载前被撤销，表现为“待裁剪图片”裂图、无法点“使用这张”。
+    // 图片只裁剪一次，交给浏览器 GC 即可。
   }, [file]);
 
   useEffect(() => {
@@ -314,7 +330,15 @@ function ImageCropDialog({
               src={url}
               alt="待裁剪图片"
               draggable={false}
-              onLoad={(e) => setImage(e.currentTarget)}
+              onLoad={(e) => {
+                setImage(e.currentTarget);
+                setError('');
+              }}
+              onError={() => {
+                setImage(null);
+                setUrl('');
+                setError('这张图片无法预览，可能是 HEIC、损坏文件或空文件；请换 JPG / PNG');
+              }}
               className="pointer-events-none absolute left-1/2 top-1/2 max-w-none select-none"
               style={{
                 width: shownW || '100%',

@@ -8,8 +8,10 @@
  * 视觉跟随全站「暖纸 / 墨色 / 陶土金」主题：页面底与卡片全走 token，深浅色自动换档。
  */
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ChevronDown,
+  ChevronRight,
   Clock,
   Heart,
   Home,
@@ -240,15 +242,25 @@ export function XinchaoPage() {
       className="bg-page-bg"
       bodyClassName="px-4 py-5 pb-16"
       right={
-        <button
-          type="button"
-          onClick={() => void reload()}
-          aria-label="刷新心潮"
-          data-testid="xinchao-page-refresh"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
-        >
-          <RefreshCw size={15} className={cn(loading && 'animate-spin')} />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <Link
+            to="/partner"
+            data-testid="xinchao-next-profile"
+            aria-label="下一页：资料"
+            className="flex items-center gap-0.5 rounded-full border border-[var(--cal-line)] px-2.5 py-1 text-[11px] font-medium text-foreground transition active:scale-95"
+          >
+            资料 <ChevronRight size={13} className="text-muted-foreground" />
+          </Link>
+          <button
+            type="button"
+            onClick={() => void reload()}
+            aria-label="刷新心潮"
+            data-testid="xinchao-page-refresh"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+          >
+            <RefreshCw size={15} className={cn(loading && 'animate-spin')} />
+          </button>
+        </div>
       }
     >
       {loading && !status ? (

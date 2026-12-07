@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { PageShell } from '@/components/PageShell';
 import { useNotesStore } from './notesStore';
-import { LetterGrid } from './LetterCard';
+import { LetterMonthStacks } from './LetterCard';
 
 /**
  * 全部来信（独立页）：**一封信 = 一枚信封卡**的两列网格（参考恋与制作人的心动邀约）。
@@ -26,7 +26,7 @@ export function NotesPage() {
     <PageShell title="深夜来信" eyebrow="MAILBOX">
       {/* 不传 onSetTheme：信封颜色不由「我」改 —— 每封的纸色/封口件/压纹
           由对方（后端 pickLetterLook）落下，2026-11-18 用户定 */}
-      <LetterGrid notes={notes} readIds={readIds} onOpen={openLetter} maxLetters={30} />
+      <LetterMonthStacks notes={notes} readIds={readIds} onOpen={openLetter} />
     </PageShell>
   );
 }

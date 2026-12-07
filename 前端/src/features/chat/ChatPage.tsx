@@ -16,7 +16,6 @@ import {
   Check,
   X,
   Copy,
-  MessageSquare,
   MessagesSquare,
   Globe,
   Phone,
@@ -40,6 +39,7 @@ import {
   Gift,
   Timer,
   Volume2,
+  ListTodo,
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -98,6 +98,7 @@ import { matchDietHits } from '@/features/diet/dietHits';
 import { DietHitBar } from '@/features/diet/DietBadge';
 import { usePlayerStore } from '@/stores/playerStore';
 import { CodeBubble } from './CodeBubble';
+import { TodoReceiptSheet } from './TodoReceiptSheet';
 
 /**
  * 聊天里的「低频大组件」全部按需加载：礼物面板、通话、搜索、应用内浏览器、
@@ -984,6 +985,8 @@ function AttachButton({
   );
 }
 
+type ChatMode = 'daily' | 'intimate';
+
 export function ChatPage() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -1009,6 +1012,8 @@ export function ChatPage() {
   /** 打开菜单时这条消息在视口里的位置（浮层要贴着它弹出，微信长按那种） */
   const [menuRect, setMenuRect] = useState<{ top: number; bottom: number; left: number; width: number } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  /** 左上角菜单：今日待办小票（AI 记下的 + 手动待办） */
+  const [todoOpen, setTodoOpen] = useState(false);
   /** 心情浮层：点顶栏头像蹦出「ta 的心情/状态」（数据用心潮，见 MoodPopover） */
   const [moodOpen, setMoodOpen] = useState(false);
   // 点名字直接进「心潮念」完整页（2026-10-20 起不再开旧的内心中枢抽屉）
@@ -1031,7 +1036,41 @@ export function ChatPage() {
    */
   const displayName = partnerRemark || partnerName;
   /** 「小心思 / 在想…」里的人称：跟聊天名字走；预设称呼已清空（2026-10-29），没设就中性叫「对方」 */
-  const ownerName = displayName || '对方';
+  const ownerName = displayName || '白起';
+  /** 聊天名字菜单：点名字弹「心潮 / 资料」两项，不再把两个入口塞在头像上。 */
+  const [pokeText, setPokeText] = useState<string | null>(null);
+  const avatarTapRef = useRef(0);
+  const pokeLockRef = useRef(0);
+  const pokeTimerRef = useRef<number | null>(null);
+  const pokeCompanion = () => {
+    const now = Date.now();
+    // 手机端一次双击会同时触发两个 click + 一个 dblclick，锁一下避免连发两条。
+    if (now - pokeLockRef.current < 600) return;
+    pokeLockRef.current = now;
+    setPokeText(`你拍了拍${ownerName}`);
+    if (pokeTimerRef.current) window.clearTimeout(pokeTimerRef.current);
+    pokeTimerRef.current = window.setTimeout(() => setPokeText(null), 1600);
+    void appendMessage({
+      id: crypto.randomUUID(),
+      role: 'user',
+      content: `（你拍了拍${ownerName}）`,
+      parentId: conversation?.activeMessageId ?? null,
+      status: 'done',
+      createdAt: Date.now(),
+    });
+  };
+  const handleAvatarTap = () => {
+    const now = Date.now();
+    if (now - avatarTapRef.current < 320) {
+      avatarTapRef.current = 0;
+      pokeCompanion();
+      return;
+    }
+    avatarTapRef.current = now;
+  };
+  useEffect(() => () => {
+    if (pokeTimerRef.current) window.clearTimeout(pokeTimerRef.current);
+  }, []);
   // 耳机头像框：仅在「正在播放」时出现（播放态当前由 playerStore 驱动，后续接网易云 MCP 覆盖）
   const playing = usePlayerStore((s) => s.playing);
   /** 说话风格（💕 碎片流 / 🩷 沉浸流），存 localStorage，刷新保持 */
@@ -1050,29 +1089,31 @@ export function ChatPage() {
   );
   const [web] = useState(true);
 
-  /** 长短对话（顶栏爱心键）：实心 = 长对话（工具 + Markdown，默认）；空心 = 短对话，像发消息一样。存 localStorage */
-  const [longChat, setLongChat] = useState(() => localStorage.getItem('bb-long-chat') !== '0');
+  /** 对话模式：日常短气泡 / 私密深聊长气泡。存 localStorage；深聊时自动切 immersive 并允许长文 */
+  const [chatMode, setChatMode] = useState<ChatMode>(() => {
+    try {
+      return localStorage.getItem('bb-chat-mode') === 'intimate' ? 'intimate' : 'daily';
+    } catch {
+      return 'daily';
+    }
+  });
+  const longChat = chatMode === 'intimate';
   /** 深度研究：多步搜索 + 读正文 + 引用报告 */
   const [researchMode, setResearchMode] = useState(false);
-  /**
-   * 一个按钮同时切换「单/双气泡」和「发言方式」：
-   * - 单气泡 = immersive（Claude 式整段连贯）
-   * - 双气泡 = fragmented（Operit 式一行一条多发）
-   */
-  const toggleLongChat = () => {
-    const next = !longChat;
-    setLongChat(next);
+  const toggleChatMode = () => {
+    const next: ChatMode = chatMode === 'intimate' ? 'daily' : 'intimate';
+    setChatMode(next);
     try {
-      localStorage.setItem('bb-long-chat', next ? '1' : '0');
+      localStorage.setItem('bb-chat-mode', next);
     } catch {
       /* ignore */
     }
-    useChatStyle.getState().setMode(next ? 'immersive' : 'fragmented');
+    useChatStyle.getState().setMode(next === 'intimate' ? 'immersive' : 'fragmented');
   };
-  // 首次加载把历史偏好对齐：单气泡 = immersive，双气泡 = fragmented
+  // 首次加载把历史偏好对齐：日常 = 碎片流，深聊 = 沉浸流
   useEffect(() => {
-    useChatStyle.getState().setMode(longChat ? 'immersive' : 'fragmented');
-  }, [longChat]);
+    useChatStyle.getState().setMode(chatMode === 'intimate' ? 'immersive' : 'fragmented');
+  }, [chatMode]);
   const [stationId, setStationId] = useState<string | null>(() => {
     try {
       return localStorage.getItem('bb-station-id');
@@ -1522,8 +1563,9 @@ export function ChatPage() {
       stationId: stationId ?? undefined,
       web,
       // 对白风格按请求带：存 localStorage，后端据此拼提示词（不依赖服务端设置）
-      chatStyle: useChatStyle.getState().mode,
-      // 短对话（空心爱心）：不挂工具、纯文本口语回复
+      chatStyle: chatMode === 'intimate' ? 'immersive' : 'fragmented',
+      chatMode,
+      // 深聊 = 长对话；日常 = 短对话（不挂工具、纯文本口语回复）
       longChat: researchMode ? true : longChat,
       // 项目知识库：只在当前项目里检索
       collectionId: activeProjectId ?? undefined,
@@ -1997,107 +2039,115 @@ export function ChatPage() {
         // 刘海 / 挖孔 / 全屏时把按钮往下压，别被状态栏盖住（普通标签页 --safe-t = 0，布局不变）
         style={{ paddingTop: 'var(--safe-t, 0px)' }}
       >
-        {/* 发言方式切换（一个按钮，不再分长按/点击）
-            单气泡 = Claude 式整段连贯；双气泡 = Operit 式一行一条多发 */}
+        {/* 左上角菜单：今日小票（AI 记下的 / 手动待办），不挤占发言方式按钮 */}
         <button
           type="button"
-          onClick={toggleLongChat}
-          aria-pressed={longChat}
-          aria-label={`发言方式：当前${longChat ? '单气泡 · Claude 连贯' : '双气泡 · Operit 多发'}`}
-          title={`当前：${longChat ? '单气泡 · Claude 连贯' : '双气泡 · Operit 多发'}\n点一下切换`}
-          data-testid="chat-mode-toggle"
-          data-mode={longChat ? 'long' : 'short'}
-          data-style={chatStyleMode}
-            className={cn(
-              'pointer-events-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-chat-line bg-chat-pill shadow-md transition hover:bg-chat-line active:scale-95',
-              longChat ? 'text-chat-pill-fg' : 'text-chat-meta',
-            )}
+          onClick={() => setTodoOpen(true)}
+          aria-label="今日待办小票"
+          title="今日待办小票"
+          data-testid="chat-todo-button"
+          className="pointer-events-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition hover:bg-chat-line active:scale-95"
         >
-          {/* 单气泡 = 实心；双气泡 = 多条 */}
-          {longChat ? (
-            <MessageSquare className="h-[18px] w-[18px] fill-current" />
-          ) : (
-            <MessagesSquare className="h-[18px] w-[18px]" />
-          )}
+          <ListTodo className="h-[18px] w-[18px]" strokeWidth={1.7} />
         </button>
-        {/* 会话名字：**绝对定位到顶栏正中**（无论左右按钮增减，名字始终真正居中）。 */}
+        {/* 对话模式：日常短气泡 / 私密深聊长气泡；一个按钮切换 */}
+        <button
+          type="button"
+          onClick={toggleChatMode}
+          aria-pressed={chatMode === 'intimate'}
+          aria-label={`对话模式：当前${chatMode === 'intimate' ? '私密深聊 · 长气泡' : '日常 · 短气泡'}`}
+          title={`当前：${chatMode === 'intimate' ? '私密深聊 · 长气泡' : '日常 · 短气泡'}\n点一下切换`}
+          data-testid="chat-mode-toggle"
+          data-chat-mode={chatMode}
+          data-mode={chatMode === 'intimate' ? 'deep' : 'daily'}
+          className={cn(
+            'pointer-events-auto flex h-10 shrink-0 items-center gap-1 rounded-full border border-chat-line bg-chat-pill px-2.5 text-[9.5px] font-medium shadow-md transition hover:bg-chat-line active:scale-95',
+            chatMode === 'intimate' ? 'text-chat-accent' : 'text-chat-meta',
+          )}
+        >
+          {chatMode === 'intimate' ? (
+            <Heart className="h-[16px] w-[16px] fill-current" />
+          ) : (
+            <MessagesSquare className="h-[16px] w-[16px]" />
+          )}
+          <span>{chatMode === 'intimate' ? '私密' : '日常'}</span>
+        </button>
+        {/* 会话名字：保持原版「大头像 + 名字」布局。
+            双击头像=拍一拍；点名字直接进心潮页，资料在那一页的顶部导航下一页。 */}
         <div
           data-testid="chat-title-slot"
           className="pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
         >
-          {/* 头像：点头像 = 进 TA 资料页（与首页/抽屉一致）；点角落状态点 = 心情浮层 */}
-          <span className="pointer-events-auto relative mt-1 inline-flex rounded-full">
-            {/* 大头像 + 角落状态灯（绿 / 黄 / 红 = 通道状态）。
-                圆形框套在**外层 span**：AvatarContent 的 emoji 分支只负责内容，
-                尺寸/圆角/裁切必须由这里给，否则 emoji 会变成一个方方块。 */}
-            <span className="relative inline-flex">
-              <button
-                type="button"
-                onClick={() => navigate('/partner')}
-                data-testid="chat-partner-avatar"
-                aria-label={`查看${ownerName}的资料`}
-                title={`查看${ownerName}的资料`}
-                className={cn(
-                  'flex h-[52px] w-[52px] shrink-0 items-center justify-center overflow-hidden rounded-full border border-chat-line bg-chat-pill shadow-md transition',
-                  'hover:opacity-90 active:scale-[0.97]',
-                  'focus:outline-none focus-visible:ring-2 focus-visible:ring-chat-accent/60',
-                )}
-              >
-                <AvatarContent value={partnerAvatar} className="text-[30px]" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setMoodOpen((v) => !v)}
-                data-mood-popover-keep
-                aria-label={`看看${ownerName}现在的心情`}
-                title={`看看${ownerName}现在的心情`}
-                className={cn(
-                  'absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full border-2 border-chat-bar bg-chat-bar transition',
-                  moodOpen && 'ring-2 ring-chat-accent/60',
-                )}
-              >
-                <ConnDot />
-              </button>
-              {/* 头像框：头戴式大耳机装饰——仅在播放时出现（playing 为假则不渲染）。
-                  外框放大到 84px（-inset-4），耳机落在头像外圈：耳罩在左右外缘、头梁在头顶上方成环，不压头像内容。 */}
-              {playing && (
-                <svg
-                  data-testid="headphone-overlay"
-                  viewBox="0 0 84 84"
-                  fill="none"
-                  aria-hidden
-                  className="pointer-events-none absolute -inset-4 h-[calc(100%+32px)] w-[calc(100%+32px)] text-chat-accent"
-                >
-                  <path d="M13 30 a29 29 0 0 1 58 0" stroke="currentColor" strokeWidth="7" strokeLinecap="round" />
-                  <rect x="6" y="28" width="14" height="32" rx="8" fill="currentColor" />
-                  <rect x="64" y="28" width="14" height="32" rx="8" fill="currentColor" />
-                </svg>
+          <span className="pointer-events-auto relative inline-flex">
+            <button
+              type="button"
+              onClick={handleAvatarTap}
+              onDoubleClick={pokeCompanion}
+              data-testid="chat-partner-avatar"
+              aria-label={`双击拍一拍${ownerName}`}
+              title={`双击拍一拍${ownerName}`}
+              className={cn(
+                'relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-chat-line bg-chat-pill shadow-md transition',
+                'hover:opacity-90 active:scale-[0.94]',
+                'focus:outline-none focus-visible:ring-2 focus-visible:ring-chat-accent/60',
               )}
-            </span>
+            >
+              <AvatarContent value={partnerAvatar} className="h-full w-full text-[32px]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMoodOpen((v) => !v)}
+              data-mood-popover-keep
+              aria-label={`看看${ownerName}现在的心情`}
+              title={`看看${ownerName}现在的心情`}
+              className={cn(
+                'absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full border-2 border-chat-bar bg-chat-bar transition',
+                moodOpen && 'ring-2 ring-chat-accent/60',
+              )}
+            >
+              <ConnDot />
+            </button>
+            {playing && (
+              <svg
+                data-testid="headphone-overlay"
+                viewBox="0 0 84 84"
+                fill="none"
+                aria-hidden
+                className="pointer-events-none absolute -inset-3 h-[calc(100%+24px)] w-[calc(100%+24px)] text-chat-accent"
+              >
+                <path d="M13 30 a29 29 0 0 1 58 0" stroke="currentColor" strokeWidth="7" strokeLinecap="round" />
+                <rect x="6" y="28" width="14" height="32" rx="8" fill="currentColor" />
+                <rect x="64" y="28" width="14" height="32" rx="8" fill="currentColor" />
+              </svg>
+            )}
           </span>
-          {/* 名字 + ▾：仍是心潮入口（chat-title-btn 回归锚点保持不动） */}
           <button
             type="button"
             onClick={() => navigate('/xinchao')}
             data-testid="chat-title-btn"
-            aria-label="打开内心与记忆"
-            title={`点开看${ownerName}此刻在想什么`}
+            aria-label="进入心潮"
+            title={`进入${ownerName}的心潮`}
+            style={{ background: 'transparent', border: 'none', boxShadow: 'none' }}
             className={cn(
-              'pointer-events-auto mt-1 flex items-center gap-1 rounded-full border border-chat-line bg-chat-pill px-3 py-1 shadow-md transition',
-              'hover:bg-chat-line active:scale-[0.98]',
-              // 点完不要留一圈浏览器默认黑描边；键盘 Tab 过来才给一圈浅色 focus ring
+              'pointer-events-auto mt-1 flex max-w-[180px] items-center gap-1 rounded-full px-1.5 py-0.5 transition',
+              'hover:bg-chat-line/70 active:scale-[0.98]',
               'focus:outline-none focus-visible:ring-2 focus-visible:ring-chat-accent/60',
             )}
           >
             <span
               data-testid="chat-title"
-              className="display min-w-0 max-w-[40vw] truncate text-[16px] font-semibold tracking-tight text-foreground md:max-w-[420px]"
+              className="min-w-0 max-w-[150px] truncate text-[15px] font-semibold tracking-tight text-foreground md:max-w-[360px]"
             >
-              {/* 称呼：抽屉里改过就用自定义的，没改过还是沿用会话标题 */}
-              {displayName || (conversation?.title === '小蓝莓' ? '木星' : conversation?.title) || '木星'}
+              {displayName || '白起'}
             </span>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 text-chat-meta" aria-hidden />
           </button>
+
+          {pokeText && (
+            <span className="pointer-events-none absolute top-[calc(100%+7px)] whitespace-nowrap rounded-full border border-chat-line bg-chat-pill/95 px-3 py-1 text-[10.5px] text-chat-meta shadow-sm backdrop-blur-md">
+              {pokeText}
+            </span>
+          )}
         </div>
         {/* 右侧按钮组：通话 + 搜索（设计稿布局：礼物盒挪进「+」面板，顶栏不堆按钮） */}
         <div className="ml-auto flex shrink-0 items-center gap-2.5">
@@ -2128,7 +2178,7 @@ export function ChatPage() {
       <MoodPopover
         open={moodOpen}
         onClose={() => setMoodOpen(false)}
-        partnerName={displayName || (conversation?.title === '小蓝莓' ? '木星' : conversation?.title) || '木星'}
+        partnerName={displayName || '白起'}
         partnerAvatar={partnerAvatar}
       />
 
@@ -2183,12 +2233,24 @@ export function ChatPage() {
              * 只有 AI 文本消息才拆（用户消息、表情、语音、通话卡都不动），
              * 而且至少要两段才拆 —— 一段话拆成一个组没意义，还会多包一层 DOM。
              */
+            const isLongReply =
+              m.role === 'assistant' &&
+              ((m.content?.length ?? 0) > 140 ||
+                /(^|\n)\s*(?:#{1,3}\s|[-*•]\s|\d+[.、]\s)/.test(m.content ?? '') ||
+                /```/.test(m.content ?? ''));
             const bubbleSegs =
-              chatStyleMode === 'fragmented' && m.role === 'assistant' && !isEditing && !m.voiceMs && !m.sticker
-                ? m.content
-                    .split(/\n+/)
-                    .map((s) => s.trim())
-                    .filter(Boolean)
+              m.role === 'assistant' && !isEditing && !m.voiceMs && !m.sticker
+                ? chatMode === 'intimate'
+                  ? m.content
+                      .split(/\n{2,}/)
+                      .map((s) => s.trim())
+                      .filter(Boolean)
+                  : chatStyleMode === 'fragmented' && !isLongReply
+                    ? m.content
+                        .split(/\n+/)
+                        .map((s) => s.trim())
+                        .filter(Boolean)
+                    : []
                 : [];
             const multiBubble = bubbleSegs.length > 1;
             const codeMessage =
@@ -2360,7 +2422,7 @@ export function ChatPage() {
                         <VoiceBubble id={m.id} ms={m.voiceMs} text={m.content} />
                       ) : m.role === 'assistant' ? (
                         <>
-                          <AssistantBody content={m.content} streaming={m.status === 'streaming'} owner={ownerName} plain={!longChat} />
+                          <AssistantBody content={m.content} streaming={m.status === 'streaming'} owner={ownerName} plain={!longChat && !isLongReply} />
                           <ArtifactChips content={m.content} onOpen={setArtifactOpen} />
                         </>
                       ) : m.sticker ? (
@@ -2981,6 +3043,8 @@ export function ChatPage() {
           </div>
         </div>
       )}
+
+      <TodoReceiptSheet open={todoOpen} onOpenChange={setTodoOpen} />
 
       {/* 送礼物（2026-11-18 晚二版，参考抖音聊天礼物面板）：
           顶部分类 tab（花束 / 小摆件 / 纪念品）+ 4 列礼物格子，

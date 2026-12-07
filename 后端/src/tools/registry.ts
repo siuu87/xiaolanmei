@@ -2,7 +2,7 @@ import type { ToolDef } from '../adapters/types.js';
 import { phoneHub } from '../phoneControl/hub.js';
 import { eq, isNull, desc } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { courses, ragDocuments, ragChunks, ragDocumentCollections, profiles, pluginWishlist, gifts, tasks } from '../db/schema.js';
+import { courses, ragDocuments, ragChunks, ragDocumentCollections, profiles, pluginWishlist, gifts, tasks, todos } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
 import { addOpenSourceProject, refreshOpenSource } from '../routes/openSource.js';
 import { setSetting } from '../routes/settings.js';
@@ -728,6 +728,51 @@ const wishlistAdd: BuiltinTool = {
   },
 };
 
+const todoAdd: BuiltinTool = {
+  name: 'todo_add',
+  description:
+    '把一件「今天要做 / 每天要记得做」的事记进聊天左上角的今日小票（/todos 数据）。' +
+    '用户说「记一下我今天要…」「提醒我每天…」「加个待办」时用这个，不要用 wishlist_add。' +
+    '如果只是想法、想留着以后看的东西，还是用 wishlist_add。' +
+    'repeat 缺省 none；用户明确说每天/每周/每月才传 daily/weekly/monthly。' +
+    '记完顺口说一句「记在小票上了」即可，不要复述全文。',
+  parameters: {
+    type: 'object',
+    properties: {
+      text: { type: 'string', description: '要做的事，用用户的原话，简洁一点' },
+      note: { type: 'string', description: '补充说明（可选）' },
+      repeat: {
+        type: 'string',
+        enum: ['none', 'daily', 'weekly', 'monthly'],
+        description: '重复频率，默认 none',
+      },
+    },
+    required: ['text'],
+  },
+  requiresConfirm: false,
+  async execute(args) {
+    const text = String(args.text ?? '').trim().slice(0, 300);
+    if (!text) return '错误：text 不能为空';
+    const note = String(args.note ?? '').trim().slice(0, 500);
+    const rawRepeat = String(args.repeat ?? 'none');
+    const repeat = ['none', 'daily', 'weekly', 'monthly'].includes(rawRepeat) ? rawRepeat : 'none';
+    const ts = now();
+    db.insert(todos)
+      .values({
+        id: newId(),
+        text,
+        note: note || null,
+        repeat,
+        done: false,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+      .run();
+    const repeatText = repeat === 'daily' ? '，每天' : repeat === 'weekly' ? '，每周' : repeat === 'monthly' ? '，每月' : '';
+    return `已记进今日小票${repeatText}：${text}`;
+  },
+};
+
 const openSourceAdd: BuiltinTool = {
   name: 'open_source_add',
   description:
@@ -1130,6 +1175,7 @@ const BUILTIN_TOOLS: BuiltinTool[] = [
   memoDelete,
   memoOrganize,
   wishlistAdd,
+  todoAdd,
   openSourceAdd,
   openSourceRefresh,
   setPartnerRemark,

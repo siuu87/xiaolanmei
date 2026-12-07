@@ -4,23 +4,18 @@ import {
   CloudRain,
   CloudSnow,
   CloudSun,
-  Check,
   Moon,
-  RotateCw,
   Sun,
   Thermometer,
   Wind,
   type LucideIcon,
 } from 'lucide-react';
 import { getWeather, type WeatherNow } from '@/lib/api/weather';
-import { isTodoDone, useTodoStore } from './todoStore';
-import { useProfileStore } from '@/stores/profileStore';
 
 /**
- * 首页「风场与牵挂」复合组件。
+ * 首页「风场与牵挂」天气组件。
  *
- * 正面：左 = 实时天气 + 白起的动态叮嘱；右 = 今日便签/情话。
- * 背面：肆佑的待办清单，可直接勾选（写回 todos 表）。
+ * 待办已经搬到聊天左上角的「今日小票」，这里只保留天气。
  * 深海微光极简风：深蓝渐变、青色细边、毛玻璃、低饱和。
  */
 
@@ -38,11 +33,7 @@ export function WindNoteWidget() {
   const [weather, setWeather] = useState<WeatherNow | null>(null);
   const [weatherFailed, setWeatherFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [flipped, setFlipped] = useState(false);
   const [now, setNow] = useState(() => new Date());
-  const partnerName = useProfileStore((s) => s.partnerRemark || s.partnerName || '白起');
-  const todos = useTodoStore((s) => s.todos);
-  const toggleTodo = useTodoStore((s) => s.toggleTodo);
 
   useEffect(() => {
     let alive = true;
@@ -89,40 +80,16 @@ export function WindNoteWidget() {
 
   const night = now.getHours() >= 19 || now.getHours() < 6;
   const WeatherIcon = iconOf(weather?.desc ?? '', night);
-  const pending = todos.filter((t) => !isTodoDone(t)).slice(0, 5);
-  const pendingCount = todos.filter((t) => !isTodoDone(t)).length;
 
   return (
     <div
       data-testid="wind-note-widget"
-      className="relative h-[166px] w-full select-none overflow-visible [perspective:1200px]"
-      onClick={() => setFlipped((v) => !v)}
-      role="button"
-      tabIndex={0}
-      aria-label={
-        flipped ? `${partnerName}留的待办清单，点一下翻回天气` : `${partnerName}的天气与鱼缸，点一下翻到待办`
-      }
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          setFlipped((v) => !v);
-        }
-      }}
+      className="relative h-[166px] w-full select-none overflow-hidden rounded-[20px] border border-[var(--cal-line)] bg-[var(--cal-panel)] p-3 text-[var(--cal-ink)] shadow-[0_18px_50px_-24px_rgba(0,0,0,0.25)]"
     >
-      <div
-        className="relative h-full w-full transition-transform duration-500 [transform-style:preserve-3d]"
-        style={{ transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }}
-      >
-        {/* 正面 */}
-        <div className="absolute inset-0 overflow-hidden rounded-[20px] border border-[var(--cal-line)] bg-[var(--cal-panel)] p-3 text-[var(--cal-ink)] shadow-[0_18px_50px_-24px_rgba(0,0,0,0.25)] [backface-visibility:hidden]">
-          <div className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full bg-[var(--cal-accent-soft)] blur-3xl" />
-          <span className="absolute right-3 top-2 z-10 flex items-center gap-1 text-[9px] text-[var(--cal-muted)]">
-            <RotateCw className="h-2.5 w-2.5" />
-            {pendingCount > 0 ? `${pendingCount} 件待办` : '翻面'}
-          </span>
-          <div className="relative flex h-full gap-3 pt-1">
-            {/* 天气：改为整宽，鱼缸/来信/礼物已移到拾光 */}
-            <div className="flex w-full min-w-0 flex-col justify-between rounded-2xl border border-[var(--cal-line)] bg-[var(--cal-bg)] p-3">
+      <div className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full bg-[var(--cal-accent-soft)] blur-3xl" />
+      <div className="relative flex h-full gap-3 pt-1">
+        {/* 天气：整宽；鱼缸/来信/礼物已移到拾光，待办已移到聊天左上角 */}
+        <div className="flex w-full min-w-0 flex-col justify-between rounded-2xl border border-[var(--cal-line)] bg-[var(--cal-bg)] p-3">
               <div className="flex items-center gap-2">
                 <WeatherIcon className="h-5 w-5 text-[var(--cal-accent)]" />
                 <span className="truncate text-[11px] tracking-[0.14em] text-[var(--cal-muted)]">
@@ -163,41 +130,5 @@ export function WindNoteWidget() {
             </div>
           </div>
         </div>
-
-        {/* 背面：待办 */}
-        <div className="absolute inset-0 overflow-hidden rounded-[20px] border border-[var(--cal-line)] bg-[var(--cal-panel)] p-3.5 text-[var(--cal-ink)] shadow-[0_18px_50px_-24px_rgba(0,0,0,0.2)] [backface-visibility:hidden] [transform:rotateY(180deg)]">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] tracking-[0.28em] text-[var(--cal-accent)]">TO-DO · 肆佑</span>
-            <span className="text-[10px] text-[var(--cal-muted)]">{pendingCount} 件未完成</span>
-          </div>
-          {pending.length === 0 ? (
-            <p className="mt-6 text-center font-serif text-[13px] text-[var(--cal-muted)]">今天都搞定了，去歇一会儿。</p>
-          ) : (
-            <ul className="mt-2.5 space-y-1.5">
-              {pending.map((t) => (
-                <li key={t.id}>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleTodo(t.id);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left transition hover:bg-muted"
-                  >
-                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[var(--cal-accent)] text-transparent">
-                      <Check className="h-2.5 w-2.5" />
-                    </span>
-                    <span className="min-w-0 truncate text-[12px] text-[var(--cal-ink)]">{t.text}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <span className="absolute bottom-2 right-3.5 flex items-center gap-1 text-[9px] text-[var(--cal-muted)]">
-            <RotateCw className="h-2.5 w-2.5" /> 翻回天气
-          </span>
-        </div>
-      </div>
-    </div>
   );
 }

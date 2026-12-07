@@ -2123,6 +2123,19 @@ body {
     inset 0 1px 0 var(--glass-highlight),
     0 10px 24px -22px rgba(20, 20, 24, 0.4);
 }
+
+/* 名字不是按钮胶囊：保持原版「头像下面一行名字」，不要吃聊天顶栏的玻璃按钮底。 */
+[data-testid='chat-topbar'] [data-testid='chat-title-btn'] {
+  border-color: transparent !important;
+  background: transparent !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none !important;
+}
+
+[data-testid='chat-topbar'] [data-testid='chat-title-btn']:hover {
+  background: hsl(var(--chat-line) / 0.55) !important;
+}
 .bg-chat-pill {
   border-color: var(--glass-border);
   background: var(--glass-fill-strong);
@@ -2335,17 +2348,65 @@ body {
     0 -20px 54px -28px rgba(0, 0, 0, 0.82);
 }
 
-/* 导航上沿的小气泡尖：平顶在上、尖端朝下，指向当前选中的图标 */
+/* 选中的那一栏浮起来：用一圈页面底色在玻璃栏上“咬”出托口 */
+.nav-active-bubble {
+  position: absolute;
+  top: -29px;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  background: #202024;
+  color: #f7f2e8;
+  transform: translateX(-50%);
+  animation: nav-lift 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  box-shadow:
+    0 0 0 9px hsl(var(--page-bg)),
+    0 18px 30px -16px rgba(20, 20, 24, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+.dark .nav-active-bubble {
+  box-shadow:
+    0 0 0 9px hsl(var(--page-bg)),
+    0 18px 32px -14px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+@keyframes nav-lift {
+  from {
+    opacity: 0.35;
+    transform: translate(-50%, 7px) scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-active-bubble {
+    animation: none;
+  }
+}
+
+/* 导航上沿的小气泡尖：收在导航栏内部，平顶贴住上沿、尖端朝下 */
 .nav-glass-tail {
   position: absolute;
-  top: -9px;
+  top: 1px;
   z-index: 0;
-  width: 18px;
-  height: 9px;
+  width: 16px;
+  height: 8px;
   border: 0;
   border-radius: 0;
-  background: rgba(255, 255, 255, 0.62);
+  background: rgba(255, 255, 255, 0.5);
   clip-path: polygon(0 0, 100% 0, 50% 100%);
+  opacity: 0.8;
   transition: left 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -2359,3 +2420,370 @@ body {
   }
 }
 
+
+/* 来信：参考 contact files 的索引卡，一个月一张，左侧凸出月份标签，右侧黑色计数签 */
+.letter-file {
+  --file-paper: #f4ecdd;
+  --file-tab: #dfd5c3;
+  position: relative;
+  padding-top: 17px;
+  isolation: isolate;
+}
+
+.letter-file-tab {
+  position: absolute;
+  top: 0;
+  left: 15px;
+  z-index: 2;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  height: 27px;
+  padding: 5px 24px 0 12px;
+  border-radius: 8px 8px 0 0;
+  background: var(--file-tab);
+  color: #332e26;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 13px) 100%, 0 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.letter-file-tab-year {
+  font: 8px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.08em;
+  opacity: 0.48;
+}
+
+.letter-file-tab-month {
+  font-family: var(--font-display, ui-serif, Georgia, serif);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.letter-file-body {
+  position: relative;
+  display: block;
+  min-height: 78px;
+  padding: 13px 70px 14px 17px;
+  border: 1px solid rgba(60, 50, 36, 0.1);
+  border-radius: 0 15px 15px 15px;
+  background:
+    linear-gradient(105deg, rgba(255, 255, 255, 0.48), transparent 42%),
+    var(--file-paper);
+  color: #2b2822;
+  box-shadow:
+    0 10px 22px -17px rgba(50, 40, 26, 0.55),
+    0 3px 0 -1px #e6dcc9,
+    0 6px 0 -2px #dbcfba,
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms ease;
+}
+
+.letter-file-body::after {
+  content: '';
+  position: absolute;
+  right: 62px;
+  bottom: 9px;
+  width: 3px;
+  height: 32px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(
+    180deg,
+    rgba(43, 40, 34, 0.25) 0 1px,
+    transparent 1px 4px
+  );
+  opacity: 0.45;
+}
+
+.letter-file-body:hover {
+  transform: translateY(-1px);
+}
+
+.letter-file.is-open .letter-file-body {
+  transform: translateY(-2px);
+  box-shadow:
+    0 16px 28px -18px rgba(50, 40, 26, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.letter-file-count {
+  position: absolute;
+  top: 12px;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 38px;
+  padding-left: 10px;
+  background: #1d1d21;
+  color: #f4ecdd;
+  font: 600 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.08em;
+  clip-path: polygon(13px 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.letter-file-chevron {
+  position: absolute;
+  right: 18px;
+  bottom: 12px;
+  color: rgba(43, 40, 34, 0.35);
+  transition: transform 240ms ease;
+}
+
+.letter-file-list {
+  margin: 7px 4px 0 10px;
+  padding: 4px 10px 6px;
+  border: 1px dashed rgba(60, 50, 36, 0.18);
+  border-top: 0;
+  border-radius: 0 0 13px 13px;
+  background: color-mix(in srgb, var(--file-paper) 72%, transparent);
+}
+
+.letter-file-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 5px;
+  color: #2b2822;
+  text-align: left;
+  border-bottom: 1px dashed rgba(60, 50, 36, 0.13);
+  transition: background 160ms ease;
+}
+
+.letter-file-row:last-child {
+  border-bottom: 0;
+}
+
+.letter-file-row:hover {
+  background: rgba(60, 50, 36, 0.04);
+}
+
+.dark .letter-file {
+  --file-paper: #25231f;
+  --file-tab: #3b3731;
+}
+
+.dark .letter-file-tab {
+  color: #ebe2d1;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.dark .letter-file-body {
+  border-color: rgba(255, 255, 255, 0.08);
+  background:
+    linear-gradient(105deg, rgba(255, 255, 255, 0.045), transparent 42%),
+    var(--file-paper);
+  color: #ebe2d1;
+  box-shadow:
+    0 12px 24px -18px rgba(0, 0, 0, 0.9),
+    0 3px 0 -1px #2d2a25,
+    0 6px 0 -2px #24211d,
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.dark .letter-file-count {
+  background: #ece4d4;
+  color: #1d1d21;
+}
+
+.dark .letter-file-chevron {
+  color: rgba(235, 226, 209, 0.35);
+}
+
+.dark .letter-file-list {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(37, 35, 31, 0.6);
+}
+
+.dark .letter-file-row {
+  color: #ebe2d1;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+/* 来信年份切换 + 风琴夹里抽出的那封 + 取出后的一摞 */
+.letter-year-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.letter-year-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.letter-year-label {
+  margin-right: 2px;
+  font: 8px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.2em;
+  color: hsl(var(--muted-foreground) / 0.6);
+}
+
+.letter-year-tab {
+  flex: 0 0 auto;
+  height: 30px;
+  min-width: 58px;
+  padding: 0 12px;
+  border: 1px solid rgba(60, 50, 36, 0.12);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--file-paper, #f4ecdd) 52%, transparent);
+  color: rgba(43, 40, 34, 0.62);
+  font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.06em;
+  transition: background 180ms ease, color 180ms ease, transform 180ms ease;
+}
+
+.letter-year-tab.is-active {
+  border-color: #1d1d21;
+  background: #1d1d21;
+  color: #f4ecdd;
+}
+
+.letter-year-tab:active {
+  transform: scale(0.96);
+}
+
+.letter-year-hint {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  color: hsl(var(--muted-foreground) / 0.55);
+  white-space: nowrap;
+}
+
+.letter-file-pull {
+  position: relative;
+  margin: 0 2px;
+  padding: 14px 1px 2px;
+}
+
+.letter-file-pull::before,
+.letter-file-pull::after {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  left: 8%;
+  right: 8%;
+  top: 18px;
+  height: 62%;
+  border: 1px solid rgba(60, 50, 36, 0.14);
+  border-radius: 3px;
+  background: #f6e7dc;
+  box-shadow: 0 5px 12px -9px rgba(35, 28, 20, 0.45);
+  transform: rotate(1.7deg);
+}
+
+.letter-file-pull::after {
+  left: 10%;
+  right: 10%;
+  top: 24px;
+  background: #f3dfd0;
+  transform: rotate(-1.3deg);
+}
+
+.letter-file-pull > div {
+  position: relative;
+  z-index: 1;
+  transform: translateY(-9px) rotate(-0.55deg);
+  transform-origin: 50% 100%;
+  filter: drop-shadow(0 10px 12px rgba(35, 28, 20, 0.3));
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.letter-file-pull:hover > div {
+  transform: translateY(-13px) rotate(-0.9deg);
+}
+
+.letter-file-pull-hint {
+  display: block;
+  padding-top: 5px;
+  text-align: center;
+  color: rgba(43, 40, 34, 0.55);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}
+
+.dark .letter-year-tab {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(37, 35, 31, 0.6);
+  color: rgba(235, 226, 209, 0.62);
+}
+
+.dark .letter-year-tab.is-active {
+  border-color: #ece4d4;
+  background: #ece4d4;
+  color: #1d1d21;
+}
+
+.dark .letter-file-pull-hint {
+  color: rgba(235, 226, 209, 0.5);
+}
+
+.letter-deck-stack {
+  position: relative;
+  max-height: 58vh;
+  overflow-y: auto;
+  padding: 4px 2px 18px;
+  overscroll-behavior: contain;
+}
+
+.letter-deck-item {
+  position: relative;
+  transition: transform 200ms ease;
+}
+
+.letter-deck-item:hover {
+  transform: translateY(-2px);
+}
+
+/* 聊天左上角「今日小票」：纸张、虚线、条码都是固定小票语汇，不走主题卡片。 */
+.todo-receipt {
+  --receipt-paper: #f7f1e2;
+  position: relative;
+  isolation: isolate;
+  background: var(--receipt-paper);
+  color: #2b2822;
+  box-shadow:
+    0 18px 48px -30px rgba(20, 18, 14, 0.55),
+    0 1px 0 rgba(255, 255, 255, 0.55) inset;
+  font-variant-numeric: tabular-nums;
+}
+
+.todo-receipt::before,
+.todo-receipt::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 7px;
+  pointer-events: none;
+  background-size: 14px 7px;
+  background-repeat: repeat-x;
+}
+
+.todo-receipt::before {
+  top: -7px;
+  background-image: radial-gradient(circle at 7px 7px, var(--receipt-paper) 5.5px, transparent 6px);
+}
+
+.todo-receipt::after {
+  bottom: -7px;
+  background-image: radial-gradient(circle at 7px 0, var(--receipt-paper) 5.5px, transparent 6px);
+}
+
+.dark .todo-receipt {
+  --receipt-paper: #1b1a18;
+  color: #e9e1d2;
+  box-shadow:
+    0 18px 48px -30px rgba(0, 0, 0, 0.9),
+    0 1px 0 rgba(255, 255, 255, 0.06) inset;
+}

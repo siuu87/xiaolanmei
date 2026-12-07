@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Palette } from 'lucide-react';
+import { Check, ChevronDown, Palette } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { BottomSheet } from '@/components/BottomSheet';
 import {
@@ -186,6 +186,218 @@ function StackLetter({
         </button>
       )}
     </div>
+  );
+}
+
+/* ------------------------------ 按月捆好的信 ------------------------------ */
+
+function monthKey(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function monthLabel(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()} 年 ${d.getMonth() + 1} 月`;
+}
+
+interface MonthGroup {
+  key: string;
+  label: string;
+  items: { note: InspirationNote; index: number }[];
+  unread: number;
+}
+
+/**
+ * 来信按月捆成一摞：每个月一叠信封，横一道麻绳、中间一个结。
+ * 点开这一摞，下面按正常顺序展开这个月的信；再点收起（风琴夹）。
+ */
+export function LetterMonthStacks({
+  notes,
+  readIds,
+  onOpen,
+  emptyHint = '还没有来信，稍后再来看看吧',
+}: {
+  notes: InspirationNote[];
+  readIds: string[];
+  onOpen: (id: string) => void;
+  emptyHint?: string;
+}) {
+  const years = Array.from(
+    new Set(notes.map((n) => new Date(n.createdAt).getFullYear())),
+  ).sort((a, b) => b - a);
+  const [year, setYear] = useState<number>(years[0] ?? new Date().getFullYear());
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [deck, setDeck] = useState<MonthGroup | null>(null);
+  const activeYear = years.includes(year) ? year : years[0];
+
+  if (notes.length === 0 || activeYear === undefined) {
+    return (
+      <div
+        data-testid="mail-empty"
+        className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border bg-surface-2 px-5 py-10 text-center"
+      >
+        <span className="text-2xl opacity-40">💌</span>
+        <span className="text-[12px] text-muted-foreground">{emptyHint}</span>
+      </div>
+    );
+  }
+
+  const groups: MonthGroup[] = [];
+  const byKey = new Map<string, MonthGroup>();
+  notes.forEach((note, i) => {
+    const d = new Date(note.createdAt);
+    if (d.getFullYear() !== activeYear) return;
+    const key = monthKey(note.createdAt);
+    let group = byKey.get(key);
+    if (!group) {
+      group = { key, label: monthLabel(note.createdAt), items: [], unread: 0 };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    group.items.push({ note, index: notes.length - i });
+    if (!readIds.includes(note.id)) group.unread += 1;
+  });
+  groups.sort((a, b) => b.key.localeCompare(a.key));
+
+  const openDeck = (id: string) => {
+    setDeck(null);
+    // 让风琴夹先收起，再交给原来的拆信弹层，保留原来的撕开动画。
+    window.setTimeout(() => onOpen(id), 220);
+  };
+
+  return (
+    <>
+      <div className="letter-year-tabs" data-testid="letter-year-tabs">
+        <span className="letter-year-label">YEAR</span>
+        {years.map((y) => (
+          <button
+            key={y}
+            type="button"
+            onClick={() => {
+              setYear(y);
+              setOpenKey(null);
+              setDeck(null);
+            }}
+            data-testid={`letter-year-${y}`}
+            aria-pressed={y === activeYear}
+            className={cn('letter-year-tab', y === activeYear && 'is-active')}
+          >
+            {y}
+          </button>
+        ))}
+        <span className="letter-year-hint">一年一册 · 点月份取出</span>
+      </div>
+
+      <div className="space-y-3" data-testid="letter-month-stacks">
+        {groups.map((group) => {
+          const open = openKey === group.key;
+          const latest = group.items[0];
+          if (!latest) return null;
+          return (
+            <section
+              key={group.key}
+              className={cn('letter-file', open && 'is-open')}
+              data-testid="letter-month-stack"
+              data-month={group.key}
+            >
+              <span className="letter-file-tab" aria-hidden>
+                <span className="letter-file-tab-year">{activeYear}</span>
+                <span className="letter-file-tab-month">
+                  {new Date(latest.note.createdAt).getMonth() + 1} 月
+                </span>
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setOpenKey(open ? null : group.key)}
+                aria-expanded={open}
+                data-testid="letter-month-stack-toggle"
+                className="relative block w-full text-left transition active:scale-[0.995]"
+              >
+                <span className="letter-file-body">
+                  <span className="block text-[8px] tracking-[0.24em] text-muted-foreground/70">CALLISTO / MAILBOX</span>
+                  <span className="mt-1 block font-display text-[15px] leading-none text-foreground">
+                    {group.items.length} 封来信
+                  </span>
+                  <span className="mt-2 block text-[9.5px] tracking-[0.04em] text-muted-foreground">
+                    {group.unread > 0 ? `${group.unread} 封没拆` : '都看过了'}
+                    {` · 最近 ${stampDate(latest.note.createdAt)}`}
+                  </span>
+                  <span className="letter-file-count">{String(group.items.length).padStart(2, '0')}</span>
+                  <ChevronDown className={cn('letter-file-chevron h-4 w-4', open && 'rotate-180')} />
+                </span>
+              </button>
+
+              {open && (
+                <div className="letter-file-list" data-testid="letter-month-stack-open">
+                  {/* 点击月份 = 从风琴夹里抽出一封，不直接读；点这封才打开一摞 */}
+                  <div className="letter-file-pull" data-testid="letter-file-pull">
+                    <StackLetter
+                      note={latest.note}
+                      unread={!readIds.includes(latest.note.id)}
+                      index={latest.index}
+                      full
+                      tilt="-0.7deg"
+                      z={2}
+                      onOpen={() => setDeck(group)}
+                    />
+                    <span className="letter-file-pull-hint">
+                      取出这一摞 · {group.items.length} 封 · 点信封翻开
+                    </span>
+                  </div>
+                </div>
+              )}
+            </section>
+          );
+        })}
+      </div>
+
+      <BottomSheet
+        open={!!deck}
+        onOpenChange={(v) => {
+          if (!v) setDeck(null);
+        }}
+        title="取出一摞信"
+        testid="letter-deck-sheet"
+      >
+        {deck && (
+          <div className="px-4 pb-6 pt-1" data-testid="letter-deck">
+            <div className="mb-3 flex items-end justify-between">
+              <div>
+                <p className="font-display text-[18px] leading-none text-foreground">{deck.label}</p>
+                <p className="mt-1.5 text-[10px] tracking-[0.08em] text-muted-foreground">
+                  {deck.items.length} 封 · {deck.unread > 0 ? `${deck.unread} 封没拆` : '都看过了'}
+                </p>
+              </div>
+              <span className="text-[9px] tracking-[0.16em] text-muted-foreground/60">上下翻动 · 点开读</span>
+            </div>
+            <div className="letter-deck-stack" data-testid="letter-deck-stack">
+              {deck.items.map(({ note, index }, i) => (
+                <div
+                  key={note.id}
+                  className="letter-deck-item"
+                  style={{
+                    marginTop: i === 0 ? 0 : '-25.2%',
+                    zIndex: i + 1,
+                  }}
+                >
+                  <StackLetter
+                    note={note}
+                    unread={!readIds.includes(note.id)}
+                    index={index}
+                    full={i === deck.items.length - 1}
+                    tilt={TILT[i % TILT.length]}
+                    z={i + 1}
+                    onOpen={() => openDeck(note.id)}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </BottomSheet>
+    </>
   );
 }
 

@@ -164,6 +164,17 @@ export function CharacterPage() {
       eyebrow="PARTNER"
       testId="character-page"
       bodyClassName="px-0 pb-6 pt-0"
+      right={
+        <button
+          type="button"
+          onClick={() => navigate('/xinchao')}
+          data-testid="partner-prev-xinchao"
+          aria-label="上一页：心潮"
+          className="rounded-full border border-[var(--cal-line)] px-2.5 py-1 text-[11px] font-medium text-foreground transition active:scale-95"
+        >
+          心潮
+        </button>
+      }
     >
       <ProfileCoverSheet
         avatar={<AvatarContent value={partnerAvatar} className="h-full w-full text-[44px]" />}

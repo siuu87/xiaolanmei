@@ -5,9 +5,8 @@ import {
   BookOpen,
   Moon,
   Utensils,
-  Heart,
-  Lightbulb,
-  GraduationCap,
+  Mail,
+  Gift,
   Gamepad2,
   ChevronRight,
   ArrowLeft,
@@ -29,9 +28,8 @@ const BLOCKS: TogetherBlock[] = [
   { key: 'watch', label: 'watch', hint: '电视 · 片单', to: '/watch', icon: Tv },
   { key: 'read', label: 'read', hint: '书架 · 管理', to: '/library', icon: BookOpen },
   { key: 'food', label: 'food', hint: '食谱 · 今天吃什么', to: '/food', icon: Utensils },
-  { key: 'wishlist', label: 'wishlist', hint: '灵感 · 收进来的句子', to: '/wishlist', icon: Lightbulb },
-  { key: 'moments', label: 'moments', hint: '心动收藏', to: '/moments', icon: Heart },
-  { key: 'schedule', label: 'schedule', hint: '课程表 · 一周安排', to: '/schedule', icon: GraduationCap },
+  { key: 'letters', label: 'letters', hint: '来信 · 按月收好', to: '/notes', icon: Mail },
+  { key: 'gifts', label: 'gifts', hint: '礼物盒 · 拆一份', to: '/gifts', icon: Gift },
   { key: 'games', label: 'games', hint: '游戏屋 · 一起玩', to: '/games', icon: Gamepad2 },
   { key: 'goodnight', label: 'goodnight', hint: '晚安 · 哄睡陪睡', to: '/goodnight', icon: Moon },
 ];
@@ -149,11 +147,7 @@ export function TogetherPage() {
           </div>
         </header>
 
-        <p className="mb-1 mt-6 text-center text-[11px] tracking-[0.12em] text-muted-foreground">
-          滚到哪个，就陪你去哪
-        </p>
-
-        <div className="relative mt-4 h-[410px]">
+        <div className="relative mt-8 h-[410px]">
           <div
             className="pointer-events-none absolute inset-x-3 top-1/2 z-10 -translate-y-1/2 rounded-[22px] border border-[var(--cal-line)] bg-[var(--cal-accent-soft)]"
             style={{ height: ITEM_H }}
