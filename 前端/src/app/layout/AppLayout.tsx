@@ -162,7 +162,7 @@ export function AppLayout() {
 
   return (
     <div
-      className="flex h-dvh w-full overflow-hidden bg-background text-foreground"
+      className="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground"
       // 有 --app-h 时以它为准（键盘/地址栏变化），没有就退回 h-dvh
       // 2026-11-24：用户手机是「系统侧滑返回」手势，不再用 overscroll-behavior-x:none
       // 去挡它——屏幕最左缘那一划交给系统原路返回，抽屉改从最左缘往里一点起手（见 useEdgeSwipe）
@@ -170,7 +170,7 @@ export function AppLayout() {
     >
       {/* 桌面常驻侧栏已移除；主抽屉仍可从左侧滑出，底部是导航栏 */}
       {/* 主区：底座 + 覆盖层 */}
-      <div className="relative min-w-0 flex-1">
+      <div className="relative min-h-0 min-w-0 flex-1">
         {/* 第一层：主聊天流（只在 /chat 可见；其他路由隐藏但保持挂载，返回时不丢滚动/草稿） */}
         {!fullReplace && (
           <div className={cn('absolute inset-0', !onChat && 'hidden')} data-testid="chat-base-layer">
@@ -183,7 +183,6 @@ export function AppLayout() {
           ref={mainRef}
           className={cn(
             'h-full overflow-y-auto',
-            !fullReplace && 'pb-[calc(var(--bottom-nav-h,64px)+24px+env(safe-area-inset-bottom,0px))]',
             !fullReplace && onChat && 'absolute inset-0',
             (onChat || !!letterId) && !fullReplace && 'pointer-events-none',
           )}
@@ -192,7 +191,7 @@ export function AppLayout() {
         </main>
       </div>
 
-      {/* 底部导航：固定五个主入口 */}
+      {/* 底部导航：固定在布局里，内容区缩在它上方，不再压在页面内容上 */}
       {!immersive && !fullReplace && <BottomNav />}
 
       {/* 睡前提醒（设置页「提醒与健康」里开启；22:00–02:59 每天最多一次） */}

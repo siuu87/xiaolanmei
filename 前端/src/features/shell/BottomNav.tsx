@@ -18,9 +18,11 @@ const TABS: Tab[] = [
 ];
 
 /**
- * 底部导航（2026-12-07 参考泡泡导航重做）
- * 中间聊天键是浮在栏外的圆形主按钮，栏面用一圈 page 色“吃掉”按钮周围，
- * 形成参考图那种内凹的托口；左右四栏保持图标 + 文字。
+ * 底部导航（2026-12-08 和页面连成一体）
+ *
+ * 不再是浮在页面上的玻璃胶囊：它是根布局里的正常一块，页面高度自动缩到
+ * 导航上方，滚动内容不会钻到导航下面。顶边是一整条细线，当前 tab 的位置
+ * 有一个从页面垂下来的反尖角，尖端指着当前图标；切页时尖角平移过去。
  */
 const PREFETCH: Record<string, () => Promise<unknown>> = {
   '/home': () => import('@/features/home/HomePage'),
@@ -46,17 +48,38 @@ export function BottomNav() {
     (to === '/together' &&
       (pathname === '/goodnight' || pathname === '/notes' || pathname === '/gifts'));
 
+  const activeIndex = TABS.findIndex((t) => isActive(t.to));
+  const peakLeft = activeIndex >= 0
+    ? `calc(${((activeIndex + 0.5) / TABS.length) * 100}% - 21px)`
+    : '50%';
+
   return (
     <nav
       data-testid="bottom-nav"
-      className="fixed inset-x-0 bottom-0 z-[1100] flex justify-center px-3"
-      style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 8px)' }}
+      className="relative z-[1100] w-full shrink-0 bg-[var(--cal-panel)]"
+      style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
-      <div className="nav-glass relative mx-auto h-[62px] w-full max-w-md rounded-[27px]">
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-x-12 top-0 h-px bg-gradient-to-r from-transparent via-white/80 to-transparent dark:via-white/15"
-        />
+      <div className="relative h-[64px] w-full border-t border-[var(--cal-line)]/80">
+        {activeIndex >= 0 && (
+          <svg
+            aria-hidden
+            width="42"
+            height="14"
+            viewBox="0 0 42 14"
+            className="pointer-events-none absolute top-0 z-20 -translate-y-px transition-[left] duration-300 ease-out"
+            style={{ left: peakLeft }}
+            data-testid="nav-page-peak"
+          >
+            <path d="M0 0 H42 L21 14 Z" fill="var(--cal-bg)" />
+            <path
+              d="M0.5 0 L21 13.5 L41.5 0"
+              fill="none"
+              stroke="var(--cal-line)"
+              strokeWidth="1"
+              strokeLinejoin="round"
+            />
+          </svg>
+        )}
 
         <div className="grid h-full grid-cols-5 items-stretch">
           {TABS.map((t) => {
@@ -71,30 +94,22 @@ export function BottomNav() {
                 onTouchStart={() => prefetch(t.to)}
                 onFocus={() => prefetch(t.to)}
                 className={cn(
-                  'group relative flex min-w-0 flex-col items-center justify-end pb-2 transition-colors duration-200 active:scale-95',
+                  'group relative z-10 flex min-w-0 flex-col items-center justify-start pt-4 pb-1.5 transition-colors duration-200 active:scale-95',
                   active ? 'text-foreground' : 'text-muted-foreground/55 hover:text-foreground/80',
                 )}
               >
-                {active ? (
-                  <span
-                    className="nav-active-bubble"
-                    data-testid={t.to === '/chat' ? 'nav-chat-center' : undefined}
-                  >
-                    <t.icon
-                      className="nav-breathe h-[21px] w-[21px]"
-                      strokeWidth={1.9}
-                    />
-                  </span>
-                ) : (
-                  <t.icon
-                    className="relative z-10 mb-1 h-[18px] w-[18px] transition-transform duration-300 group-hover:-translate-y-px"
-                    strokeWidth={1.5}
-                  />
-                )}
-
+                <t.icon
+                  className={cn(
+                    'relative z-10 transition-all duration-300',
+                    active
+                      ? 'h-[21px] w-[21px] -translate-y-[1px]'
+                      : 'h-[18px] w-[18px] group-hover:-translate-y-px',
+                  )}
+                  strokeWidth={active ? 1.9 : 1.5}
+                />
                 <span
                   className={cn(
-                    'relative z-10 text-[8.5px] tracking-[0.1em]',
+                    'relative z-10 mt-1 text-[8.5px] tracking-[0.1em]',
                     active ? 'font-semibold text-foreground' : 'text-muted-foreground/55',
                   )}
                 >

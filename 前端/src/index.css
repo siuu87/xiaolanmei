@@ -1703,7 +1703,7 @@ body {
 }
 
 [data-testid='bottom-nav'] > div {
-  border-radius: 26px !important;
+  border-radius: 0 !important;
 }
 
 .profile-cover {
@@ -2075,7 +2075,7 @@ body {
 }
 
 [data-testid='bottom-nav'] > div {
-  border-radius: 26px !important;
+  border-radius: 0 !important;
 }
 
 .profile-cover {

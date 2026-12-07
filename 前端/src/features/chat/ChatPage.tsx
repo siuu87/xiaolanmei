@@ -2197,7 +2197,7 @@ export function ChatPage() {
           // 底部留 96px 给输入条，同样叠一层手势条安全区，最后一条消息不会被盖住
           style={{
             paddingTop: 'calc(104px + var(--safe-t, 0px))',
-            paddingBottom: 'calc(96px + var(--bottom-nav-h, 58px) + var(--safe-b, 0px))',
+            paddingBottom: 'calc(96px + var(--safe-b, 0px))',
           }}
         >
           <div className="mx-auto w-full max-w-3xl">
@@ -2698,7 +2698,7 @@ export function ChatPage() {
         data-testid="chat-input-bar"
         className="absolute inset-x-0 bottom-0 z-30 bg-transparent px-4 pt-3"
         // 底部手势条 / Home 指示条：输入条和发送键再抬一点，别贴到屏幕最边缘
-        style={{ paddingBottom: 'calc(var(--safe-b, 0px) + 1rem + var(--bottom-nav-h, 58px))' }}
+        style={{ paddingBottom: 'calc(var(--safe-b, 0px) + 1rem)' }}
       >
         {/* 没有可用模型站子时也不弹配置教程，避免挡聊天 */}
         {pendingDocs.length > 0 && (
