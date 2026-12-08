@@ -5,6 +5,7 @@ import { CalendarCard } from './CalendarCard';
 import { useNotesStore } from '@/features/notes/notesStore';
 import { loveDays, LOVE_START } from '@/features/shell/loveDays';
 import { MemorialRings } from './MemorialRings';
+import { MomentCard } from '@/features/life/MomentCard';
 import { useAppVersion } from '@/lib/useAppVersion';
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
@@ -63,6 +64,10 @@ export function HomePage() {
 
         {/* 纪念日圆环倒数排（三十四改）：今天反色高亮、快到的排前面，点进 /memorial */}
         <MemorialRings />
+
+        <div className="mt-4">
+          <MomentCard />
+        </div>
 
         <div className="relative mt-4 space-y-4">
           {/* 天气 + 鱼缸（鱼缸占原 TODAY'S NOTE 的右格） */}

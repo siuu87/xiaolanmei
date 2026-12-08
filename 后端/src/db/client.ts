@@ -340,6 +340,25 @@ CREATE TABLE IF NOT EXISTS todos (
   deleted_at INTEGER
 );
 
+-- 生活记录（Kitory 式记录层）：此刻 / 账本 / 习惯 / 目标 / 专注 / 健康共用一张表。
+CREATE TABLE IF NOT EXISTS life_records (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  date TEXT NOT NULL,
+  time TEXT NOT NULL DEFAULT '',
+  amount REAL,
+  category TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '',
+  meta TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_life_records_kind_date ON life_records(kind, date);
+
+
 CREATE TABLE IF NOT EXISTS gifts (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,

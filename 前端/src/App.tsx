@@ -9,6 +9,7 @@ import { startMailRefresh } from './features/notes/notesStore';
 import { useStationStore } from './stores/stationStore';
 import { useStickerStore } from './stores/stickerStore';
 import { useTimetableStore } from './features/schedule/timetableStore';
+import { useLifeStore } from './features/life/lifeStore';
 import { startAutoScanScheduler } from './features/sky/watchAutoScan';
 import { startAiMoodScheduler } from './features/home/aiMood';
 import { applyTheme, loadTheme } from './features/tavern/phone/datacore/themeCore';
@@ -43,6 +44,7 @@ export default function App() {
     void useStationStore.getState().load();
     void useStickerStore.getState().load();
     void useTimetableStore.getState().load();
+    void useLifeStore.getState().load();
   }, []);
 
   return <RouterProvider router={router} />;

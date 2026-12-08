@@ -355,6 +355,29 @@ export const todos = sqliteTable('todos', {
 });
 
 /**
+ * 生活记录（Kitory 式记录层）：一张表装下「此刻 / 账本 / 习惯 / 目标 / 专注 / 健康」。
+ *
+ * 这些记录字段重合度高（标题、备注、日期、金额、分类、状态、附加信息），
+ * 拆成五张表会让时间线和统计到处 union；用 `kind` 区分，meta 放各自的扩展字段。
+ * 之后如果某一类复杂到需要独立索引，再拆表也不迟。
+ */
+export const lifeRecords = sqliteTable('life_records', {
+  id: text('id').primaryKey(),
+  kind: text('kind').notNull(), // quick | ledger | habit | habit_log | goal | focus | health | todo
+  title: text('title').notNull().default(''),
+  note: text('note').notNull().default(''),
+  date: text('date').notNull(), // YYYY-MM-DD
+  time: text('time').notNull().default(''), // HH:mm
+  amount: real('amount'), // 金额 / 分钟 / 公里
+  category: text('category').notNull().default(''),
+  status: text('status').notNull().default(''), // active/done/income/expense
+  meta: text('meta').notNull().default('{}'), // JSON：images / unit / repeat / progress ...
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  deletedAt: integer('deleted_at'),
+});
+
+/**
  * 礼物盒（2026-10-22 新增）：哥哥送来的礼物，拆开前是封着的盒子，拆开后变成纪念架上的摆件。
  * - giftType：flower（花束）/ object（SVG 小摆件）/ easter（彩蛋）/ keepsake（纪念品工坊）
  *   （2026-11-17：letter/whisper 退役——信去信盒、悄悄话去日记，旧数据迁移成 object；

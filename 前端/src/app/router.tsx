@@ -30,6 +30,12 @@ const TavernPage = lazyPage(() => import('@/features/tavern/TavernPage'), 'Taver
 const BookReaderPage = lazyPage(() => import('@/features/sky/BookReaderPage'), 'BookReaderPage');
 const SettingsPage = lazyPage(() => import('@/features/settings/SettingsPage'), 'SettingsPage');
 const DiaryPage = lazyPage(() => import('@/features/diary/DiaryPage'), 'DiaryPage');
+const TimelinePage = lazyPage(() => import('@/features/timeline/TimelinePage'), 'TimelinePage');
+const LedgerPage = lazyPage(() => import('@/features/life/LedgerPage'), 'LedgerPage');
+const HabitsPage = lazyPage(() => import('@/features/life/HabitsPage'), 'HabitsPage');
+const GoalsPage = lazyPage(() => import('@/features/life/GoalsPage'), 'GoalsPage');
+const FocusPage = lazyPage(() => import('@/features/life/FocusPage'), 'FocusPage');
+const ToolboxPage = lazyPage(() => import('@/features/life/ToolboxPage'), 'ToolboxPage');
 const GalleryPage = lazyPage(() => import('@/features/gallery/GalleryPage'), 'GalleryPage');
 const MemorialPage = lazyPage(() => import('@/features/memorial/MemorialPage'), 'MemorialPage');
 const WishlistPage = lazyPage(() => import('@/features/wishlist/WishlistPage'), 'WishlistPage');
@@ -113,6 +119,12 @@ export const router = createBrowserRouter([
       { path: 'mcp', element: withSuspense(<McpPage />) },
       // 详情子页（非 Tab）。gallery 入口在 together；diary 归抽屉「生活小趣味」，路由本身不变。
       { path: 'diary', element: withSuspense(<DiaryPage />) },
+      { path: 'timeline', element: withSuspense(<TimelinePage />) },
+      { path: 'ledger', element: withSuspense(<LedgerPage />) },
+      { path: 'habits', element: withSuspense(<HabitsPage />) },
+      { path: 'goals', element: withSuspense(<GoalsPage />) },
+      { path: 'focus', element: withSuspense(<FocusPage />) },
+      { path: 'toolbox', element: withSuspense(<ToolboxPage />) },
       { path: 'gallery', element: withSuspense(<GalleryPage />) },
       { path: 'memorial', element: withSuspense(<MemorialPage />) },
       { path: 'wishlist', element: withSuspense(<WishlistPage />) },
