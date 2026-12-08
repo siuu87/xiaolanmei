@@ -29,7 +29,7 @@ function iconOf(desc: string, night: boolean): LucideIcon {
   return CloudSun;
 }
 
-export function WindNoteWidget() {
+export function WindNoteWidget({ compact = false }: { compact?: boolean }) {
   const [weather, setWeather] = useState<WeatherNow | null>(null);
   const [weatherFailed, setWeatherFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -80,6 +80,45 @@ export function WindNoteWidget() {
 
   const night = now.getHours() >= 19 || now.getHours() < 6;
   const WeatherIcon = iconOf(weather?.desc ?? '', night);
+
+  if (compact) {
+    return (
+      <div
+        data-testid="wind-note-widget"
+        className="relative h-[96px] w-[118px] shrink-0 select-none overflow-hidden rounded-[18px] border border-[var(--cal-line)] bg-[var(--cal-panel)] p-2.5 text-[var(--cal-ink)] shadow-[0_14px_36px_-24px_rgba(0,0,0,0.28)]"
+      >
+        <div className="pointer-events-none absolute -right-8 -top-8 h-20 w-20 rounded-full bg-[var(--cal-accent-soft)] blur-2xl" />
+        <div className="relative flex items-center gap-1.5">
+          <WeatherIcon className="h-4 w-4 shrink-0 text-[var(--cal-accent)]" />
+          <span className="truncate text-[9px] tracking-[0.14em] text-[var(--cal-muted)]">
+            {weather?.city ?? '天气'}
+          </span>
+        </div>
+        <div className="relative mt-1 flex items-end gap-1">
+          <span className="font-serif text-[26px] leading-none tabular-nums text-[var(--cal-ink)]">
+            {weather?.temp != null ? Math.round(weather.temp) : '--'}
+          </span>
+          <span className="mb-0.5 text-[10px] text-[var(--cal-muted)]">°C</span>
+        </div>
+        <p className="relative mt-1 truncate text-[9px] leading-tight text-[var(--cal-muted)]">
+          {weather?.desc ?? (weatherFailed ? '暂不可用' : '读取中…')}
+          {weatherFailed && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setWeatherFailed(false);
+                setRetry((v) => v + 1);
+              }}
+              className="ml-1 text-[var(--cal-accent)] underline-offset-2 hover:underline"
+            >
+              重试
+            </button>
+          )}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div

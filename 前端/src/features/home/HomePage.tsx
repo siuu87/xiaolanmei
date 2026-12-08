@@ -50,16 +50,21 @@ export function HomePage() {
           <p className="eyebrow mb-1">
             {startDate} · 周{WEEK[now.getDay()]}
           </p>
-          <p className="display flex items-baseline gap-1.5 leading-none">
-            <span className="text-[13px] font-normal text-muted-foreground">已经在一起</span>
-            <span className="text-[34px] font-semibold tracking-tight text-foreground">{days}</span>
-            <span className="text-[13px] font-normal text-muted-foreground">天</span>
-          </p>
-          {aiLine && (
-            <p className="mt-2.5 line-clamp-1 text-[12px] leading-relaxed text-muted-foreground">
-              {aiLine}
-            </p>
-          )}
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="display flex items-baseline gap-1.5 leading-none">
+                <span className="text-[13px] font-normal text-muted-foreground">已经在一起</span>
+                <span className="text-[34px] font-semibold tracking-tight text-foreground">{days}</span>
+                <span className="text-[13px] font-normal text-muted-foreground">天</span>
+              </p>
+              {aiLine && (
+                <p className="mt-2.5 line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
+                  {aiLine}
+                </p>
+              )}
+            </div>
+            <WindNoteWidget compact />
+          </div>
         </header>
 
         {/* 纪念日圆环倒数排（三十四改）：今天反色高亮、快到的排前面，点进 /memorial */}
@@ -70,9 +75,6 @@ export function HomePage() {
         </div>
 
         <div className="relative mt-4 space-y-4">
-          {/* 天气 + 鱼缸（鱼缸占原 TODAY'S NOTE 的右格） */}
-          <WindNoteWidget />
-
           {/* 日历：一张卡里同时有日期大字和月历 */}
           <CalendarCard />
 
