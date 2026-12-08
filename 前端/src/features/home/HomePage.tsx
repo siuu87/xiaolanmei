@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { WindNoteWidget } from './WindNoteWidget';
 import { LifeGrid } from './LifeGrid';
 import { HomeWidgets } from './HomeWidgets';
@@ -31,6 +32,7 @@ function firstLetterLine(content: string): string | null {
 export function HomePage() {
   const appVersion = useAppVersion();
   const notes = useNotesStore((s) => s.notes);
+  const [momentDate, setMomentDate] = useState<string | null>(null);
   const now = new Date();
   const days = loveDays(now);
   const startDate = `${LOVE_START.y}.${LOVE_START.m}.${LOVE_START.d}`;
@@ -71,12 +73,25 @@ export function HomePage() {
         <MemorialRings />
 
         <div className="mt-4">
-          <MomentCard />
+          <MomentCard
+            date={momentDate ?? undefined}
+            onDateReset={() => setMomentDate(null)}
+          />
         </div>
 
         <div className="relative mt-4 space-y-4">
           {/* 日历：一张卡里同时有日期大字和月历 */}
-          <CalendarCard />
+          <CalendarCard
+            onMomentDate={(date) => {
+              setMomentDate(date);
+              window.setTimeout(() => {
+                document.getElementById('home-moment')?.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'center',
+                });
+              }, 60);
+            }}
+          />
 
           {/* 生活入口与三个小屋小组件：不留分组标题，六张卡直接排成两行 */}
           <LifeGrid />

@@ -21,6 +21,7 @@ import {
   careMessage,
 } from './periodStore';
 import { useMemorialStore, memorialOnDate } from './memorialStore';
+import { useLifeStore } from '@/features/life/lifeStore';
 
 const WEEK_LABELS = ['日', '一', '二', '三', '四', '五', '六'];
 const PANEL_TITLE = 'text-[12px] font-medium text-muted-foreground';
@@ -31,7 +32,11 @@ const PANEL_TITLE = 'text-[12px] font-medium text-muted-foreground';
  * - 点击日期在卡片下方展开当天详情（农历 / 纪念日 / 节日 / 日记 / 经期）。
  * - 颜色走当前北欧 token，不再使用旧版深蓝。
  */
-export function CalendarCard() {
+export function CalendarCard({
+  onMomentDate,
+}: {
+  onMomentDate?: (date: string) => void;
+} = {}) {
   const navigate = useNavigate();
   const entries = useDiaryStore((s) => s.entries);
   const loadDiary = useDiaryStore((s) => s.load);
@@ -41,11 +46,14 @@ export function CalendarCard() {
   const toggleDay = usePeriodStore((s) => s.toggleDay);
   const memorialDays = useMemorialStore((s) => s.days);
   const loadMemorials = useMemorialStore((s) => s.load);
+  const lifeRecords = useLifeStore((s) => s.records);
+  const loadLife = useLifeStore((s) => s.load);
 
   useEffect(() => {
     loadMemorials();
     loadDiary();
-  }, [loadMemorials, loadDiary]);
+    loadLife();
+  }, [loadMemorials, loadDiary, loadLife]);
 
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [periodModalOpen, setPeriodModalOpen] = useState(false);
@@ -64,6 +72,15 @@ export function CalendarCard() {
     ? (entries.find((d) => diaryDayKey(d) === selectedKey) ?? null)
     : null;
   const selectedPeriodIdx = selectedISO ? periodDayIndexOf(selectedISO, records) : null;
+  const quickOfDay = useMemo(
+    () =>
+      selectedISO
+        ? lifeRecords
+            .filter((r) => r.kind === 'quick' && r.date === selectedISO)
+            .sort((a, b) => (b.time || '').localeCompare(a.time || ''))
+        : [],
+    [lifeRecords, selectedISO],
+  );
 
   const next = predictNextStart(records, settings);
   const periodSummaryText = periodSummary(records, settings);
@@ -226,6 +243,41 @@ export function CalendarCard() {
                   {diaryOfDay.content}
                 </p>
               </button>
+            )}
+
+            {selectedISO && (
+              <div className="border-t border-border/50 pt-2.5">
+                <div className="flex items-center justify-between">
+                  <span className={PANEL_TITLE}>此刻</span>
+                  <button
+                    type="button"
+                    onClick={() => onMomentDate?.(selectedISO)}
+                    className="text-[11px] font-medium text-muted-foreground transition hover:text-foreground"
+                  >
+                    {quickOfDay.length > 0 ? '再记一条 →' : '留一句 →'}
+                  </button>
+                </div>
+                {quickOfDay.length > 0 ? (
+                  <div className="mt-1.5 space-y-1">
+                    {quickOfDay.slice(0, 3).map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => onMomentDate?.(selectedISO)}
+                        className="flex w-full items-center gap-2 rounded-lg text-left text-[11px] text-foreground/70 transition hover:text-foreground"
+                      >
+                        <span className="shrink-0 tabular-nums text-muted-foreground/60">
+                          {r.time || '—'}
+                        </span>
+                        <span className="truncate">{r.title}</span>
+                        {r.category && <span className="shrink-0">{r.category}</span>}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-1 text-[10.5px] text-muted-foreground/60">这天还没有此刻</p>
+                )}
+              </div>
             )}
           </div>
         </div>

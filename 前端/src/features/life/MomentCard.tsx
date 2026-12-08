@@ -7,16 +7,23 @@ import { QuickParseSheet } from './QuickParseSheet';
 
 const MOODS = ['😊', '😌', '😔', '✨'];
 
-function dayLabel(): string {
-  const d = new Date();
-  return `${d.getMonth() + 1}.${String(d.getDate()).padStart(2, '0')}`;
+function dayLabel(date: string): string {
+  const [, m, d] = date.split('-').map(Number);
+  return `${m}.${String(d).padStart(2, '0')}`;
 }
 
 /**
  * 首页「此刻」：Kitory 今日片刻的轻量版。
  * 文字 / 表情 / 一张照片，保存后进 /timeline；一句话拆多条从右上角进。
+ * 也接受日历选中的日期：可以补记那一天，也可以一键回到今天。
  */
-export function MomentCard() {
+export function MomentCard({
+  date,
+  onDateReset,
+}: {
+  date?: string;
+  onDateReset?: () => void;
+}) {
   const records = useLifeStore((s) => s.records);
   const loaded = useLifeStore((s) => s.loaded);
   const load = useLifeStore((s) => s.load);
@@ -36,7 +43,9 @@ export function MomentCard() {
   }, [loaded, load]);
 
   const today = todayKey();
-  const todays = records.filter((r) => r.kind === 'quick' && r.date === today).slice(0, 2);
+  const activeDate = date ?? today;
+  const isToday = activeDate === today;
+  const todays = records.filter((r) => r.kind === 'quick' && r.date === activeDate).slice(0, 2);
 
   const pickImage = async (file: File | undefined) => {
     if (!file) return;
@@ -61,6 +70,7 @@ export function MomentCard() {
       await add({
         kind: 'quick',
         title: text.trim() || '一张照片',
+        date: activeDate,
         category: mood,
         meta: image ? { images: [image] } : {},
       });
@@ -75,13 +85,28 @@ export function MomentCard() {
   };
 
   return (
-    <section data-testid="home-moment" className="paper-card relative overflow-hidden px-4 pb-3.5 pt-3.5">
+    <section
+      id="home-moment"
+      data-testid="home-moment"
+      className="paper-card relative overflow-hidden px-4 pb-3.5 pt-3.5"
+    >
       <div className="flex items-center justify-between">
         <div className="flex items-baseline gap-2">
           <span className="text-[11px] font-semibold tracking-[0.18em] text-foreground/80">此刻</span>
-          <span className="text-[10px] tracking-[0.12em] text-muted-foreground">NOW · {dayLabel()}</span>
+          <span className="text-[10px] tracking-[0.12em] text-muted-foreground">
+            {isToday ? 'NOW' : 'THEN'} · {dayLabel(activeDate)}
+          </span>
         </div>
         <div className="flex items-center gap-2">
+          {!isToday && onDateReset && (
+            <button
+              type="button"
+              onClick={onDateReset}
+              className="text-[10px] text-muted-foreground transition hover:text-foreground"
+            >
+              回今天
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setParseOpen(true)}
@@ -109,7 +134,7 @@ export function MomentCard() {
         onChange={(e) => setText(e.target.value)}
         rows={2}
         maxLength={500}
-        placeholder="这一刻，有什么想留下的？"
+        placeholder={isToday ? '这一刻，有什么想留下的？' : '补一句那天想留下的…'}
         className="mt-2.5 w-full resize-none bg-transparent text-[13.5px] leading-6 text-foreground outline-none placeholder:text-muted-foreground/65"
       />
 
