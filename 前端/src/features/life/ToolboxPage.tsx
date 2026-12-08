@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, BookOpen, CalendarDays, Flame, Heart, Target, Timer, Wallet, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BarChart3, BookOpen, CalendarDays, Flame, Heart, Target, Timer, Wallet, Sparkles } from 'lucide-react';
 import { useBack } from '@/lib/navigateBack';
 import { useLifeStore } from './lifeStore';
 
@@ -10,6 +10,7 @@ const TOOLS = [
   { to: '/focus', label: '专注', note: '一个番茄钟', Icon: Timer },
   { to: '/timeline', label: '时间线', note: '所有记录汇成一条', Icon: Sparkles },
   { to: '/diary', label: '日记', note: '一页一页写', Icon: BookOpen },
+  { to: '/diary/stats', label: '手帐统计', note: '天数 · 字数 · 连续', Icon: BarChart3 },
   { to: '/schedule', label: '课程表', note: '这周上什么', Icon: CalendarDays },
   { to: '/memorial', label: '纪念日', note: '一起走过的日子', Icon: Heart },
 ];

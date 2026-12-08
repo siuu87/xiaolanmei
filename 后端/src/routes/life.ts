@@ -15,7 +15,7 @@ import { newId, now } from '../utils/id.js';
  * `/life/parse` 先让模型拆，模型不可用或返回坏 JSON 时退回规则解析，保证离线也能用。
  */
 
-const KINDS = new Set(['quick', 'ledger', 'habit', 'habit_log', 'goal', 'focus', 'health', 'todo']);
+const KINDS = new Set(['quick', 'ledger', 'budget', 'habit', 'habit_log', 'goal', 'focus', 'health', 'todo']);
 
 interface LifeInput {
   id?: string;

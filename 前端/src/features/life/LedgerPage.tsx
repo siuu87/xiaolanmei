@@ -32,9 +32,13 @@ export function LedgerPage() {
   const loaded = useLifeStore((s) => s.loaded);
   const load = useLifeStore((s) => s.load);
   const add = useLifeStore((s) => s.add);
+  const patch = useLifeStore((s) => s.patch);
 
   const [month, setMonth] = useState(monthKey());
   const [open, setOpen] = useState(false);
+  const [budgetOpen, setBudgetOpen] = useState(false);
+  const [budgetDraft, setBudgetDraft] = useState('');
+  const [busyBudget, setBusyBudget] = useState(false);
   const [amount, setAmount] = useState('');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('餐饮');
@@ -52,6 +56,23 @@ export function LedgerPage() {
   const expense = ledger.filter((r) => r.status !== 'income').reduce((s, r) => s + Math.abs(r.amount ?? 0), 0);
   const incomeSum = ledger.filter((r) => r.status === 'income').reduce((s, r) => s + Math.abs(r.amount ?? 0), 0);
   const net = incomeSum - expense;
+  const budgetRec = records.find((r) => r.kind === 'budget' && r.date.startsWith(month));
+  const budget = Math.abs(budgetRec?.amount ?? 0);
+  const budgetPct = budget > 0 ? Math.min(100, Math.round((expense / budget) * 100)) : 0;
+
+  const saveBudget = async () => {
+    const n = Number(budgetDraft);
+    if (!Number.isFinite(n) || n <= 0 || busyBudget) return;
+    setBusyBudget(true);
+    try {
+      if (budgetRec) await patch(budgetRec.id, { amount: n });
+      else await add({ kind: 'budget', title: `${monthLabel(month)}预算`, amount: n, date: `${month}-01`, category: '预算' });
+      setBudgetOpen(false);
+      setBudgetDraft('');
+    } finally {
+      setBusyBudget(false);
+    }
+  };
 
   const groups = useMemo(() => {
     const map = new Map<string, typeof ledger>();
@@ -137,6 +158,57 @@ export function LedgerPage() {
               </p>
             </div>
           </div>
+        </div>
+
+        <div className="mt-3 rounded-2xl border border-border/50 bg-background/55 px-3.5 py-3">
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-medium">本月预算</span>
+            {budget > 0 ? (
+              <span className="text-[10px] text-muted-foreground">
+                {money(expense)} / {money(budget)} · {budgetPct}%
+              </span>
+            ) : (
+              <span className="text-[10px] text-muted-foreground">还没设</span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setBudgetDraft(budget > 0 ? String(budget) : '');
+                setBudgetOpen((v) => !v);
+              }}
+              className="ml-auto rounded-full border border-border/60 px-2.5 py-1 text-[9.5px] text-muted-foreground"
+            >
+              {budget > 0 ? '改预算' : '设预算'}
+            </button>
+          </div>
+          {budget > 0 && (
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-foreground/[0.06]">
+              <div
+                className={`h-full rounded-full transition-all ${expense > budget ? 'bg-rose-500' : 'bg-foreground/65'}`}
+                style={{ width: `${budgetPct}%` }}
+              />
+            </div>
+          )}
+          {budgetOpen && (
+            <div className="mt-2 flex items-center gap-2">
+              <span className="text-[13px]">¥</span>
+              <input
+                value={budgetDraft}
+                onChange={(e) => setBudgetDraft(e.target.value)}
+                inputMode="decimal"
+                placeholder="本月预算"
+                className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground/50"
+              />
+              <button
+                type="button"
+                disabled={busyBudget || !Number(budgetDraft)}
+                onClick={() => void saveBudget()}
+                className="rounded-full bg-foreground px-3 py-1.5 text-[10px] text-background disabled:opacity-30"
+              >
+                {busyBudget ? '保存中' : '保存'}
+              </button>
+            </div>
+          )}
         </div>
 
         {open && (

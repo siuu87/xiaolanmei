@@ -1,7 +1,7 @@
 import { request } from './conversations';
 
 /** 生活记录（Kitory 式记录层）：此刻 / 账本 / 习惯 / 目标 / 专注 / 健康 / 待办建议 */
-export type LifeKind = 'quick' | 'ledger' | 'habit' | 'habit_log' | 'goal' | 'focus' | 'health' | 'todo';
+export type LifeKind = 'quick' | 'ledger' | 'budget' | 'habit' | 'habit_log' | 'goal' | 'focus' | 'health' | 'todo';
 
 export interface LifeRecord {
   id: string;
