@@ -1,6 +1,6 @@
 {
   "name": "blueberry-frontend",
-  "version": "0.39.3",
+  "version": "0.39.4",
   "private": true,
   "type": "module",
   "description": "木星 AI 陪伴应用 - 前端（React + TypeScript + Vite + Tailwind）",
@@ -14,6 +14,7 @@
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",
     "emoji-datasource-apple": "^16.0.0",
+    "emoji-picker-react": "^5.1.4",
     "framer-motion": "^13.4.4",
     "highlight.js": "^11.12.0",
     "lucide-react": "^0.446.0",

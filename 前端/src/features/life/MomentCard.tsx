@@ -4,13 +4,13 @@ import { ArrowUpRight, Camera, Check, ImagePlus, Sparkles, X } from 'lucide-reac
 import { uploadImage } from '@/lib/api/attachments';
 import { todayKey, useLifeStore } from './lifeStore';
 import { QuickParseSheet } from './QuickParseSheet';
-
-const MOODS = ['😊', '😌', '😔', '✨'];
+import { EmojiPickerSheet } from './EmojiPickerSheet';
 
 function dayLabel(date: string): string {
   const [, m, d] = date.split('-').map(Number);
   return `${m}.${String(d).padStart(2, '0')}`;
 }
+
 
 /**
  * 首页「此刻」：Kitory 今日片刻的轻量版。
@@ -36,6 +36,7 @@ export function MomentCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [parseOpen, setParseOpen] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -176,18 +177,15 @@ export function MomentCard({
             }}
           />
           <span className="mx-1 h-3 w-px bg-border" />
-          {MOODS.map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => setMood(mood === m ? '' : m)}
-              className={`flex h-7 w-7 items-center justify-center rounded-full text-[15px] transition ${
-                mood === m ? 'bg-foreground/[0.09]' : 'opacity-55 hover:opacity-100'
-              }`}
-            >
-              {m}
-            </button>
-          ))}
+          <button
+            type="button"
+            onClick={() => setEmojiOpen(true)}
+            aria-label="选择表情"
+            className="flex h-7 items-center gap-1 rounded-full px-1.5 text-[15px] transition hover:bg-foreground/[0.06]"
+          >
+            <span>{mood || '🙂'}</span>
+            <span className="text-[9px] font-normal tracking-wide text-muted-foreground">表情</span>
+          </button>
         </div>
         <button
           type="button"
@@ -217,6 +215,7 @@ export function MomentCard({
       )}
 
       <QuickParseSheet open={parseOpen} onClose={() => setParseOpen(false)} />
+      <EmojiPickerSheet open={emojiOpen} onClose={() => setEmojiOpen(false)} onPick={setMood} />
     </section>
   );
 }
