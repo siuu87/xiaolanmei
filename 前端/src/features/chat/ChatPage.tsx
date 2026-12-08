@@ -2046,10 +2046,23 @@ export function ChatPage() {
           aria-label="今日待办小票"
           title="今日待办小票"
           data-testid="chat-todo-button"
-          className="pointer-events-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition hover:bg-chat-line active:scale-95"
+          className="pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition hover:bg-chat-line active:scale-95"
         >
           <ListTodo className="h-[18px] w-[18px]" strokeWidth={1.7} />
         </button>
+        {/* 模型：从输入条挪到顶栏，输入区只留说话 */}
+        <ModelPicker
+          variant="icon"
+          stationId={stationId}
+          model={model}
+          onChange={(sid, m) => {
+            chooseModel(sid, m);
+          }}
+          onBeforeOpen={() => {
+            setAttachOpen(false);
+            setStickerOpen(false);
+          }}
+        />
         {/* 对话模式：日常短气泡 / 私密深聊长气泡；一个按钮切换 */}
         <button
           type="button"
@@ -2061,7 +2074,7 @@ export function ChatPage() {
           data-chat-mode={chatMode}
           data-mode={chatMode === 'intimate' ? 'deep' : 'daily'}
           className={cn(
-            'pointer-events-auto flex h-10 shrink-0 items-center gap-1 rounded-full border border-chat-line bg-chat-pill px-2.5 text-[9.5px] font-medium shadow-md transition hover:bg-chat-line active:scale-95',
+            'pointer-events-auto flex h-9 shrink-0 items-center gap-1 rounded-full border border-chat-line bg-chat-pill px-2 text-[9.5px] font-medium shadow-md transition hover:bg-chat-line active:scale-95',
             chatMode === 'intimate' ? 'text-chat-accent' : 'text-chat-meta',
           )}
         >
@@ -2070,7 +2083,7 @@ export function ChatPage() {
           ) : (
             <MessagesSquare className="h-[16px] w-[16px]" />
           )}
-          <span>{chatMode === 'intimate' ? '私密' : '日常'}</span>
+          <span className="hidden min-[380px]:inline">{chatMode === 'intimate' ? '私密' : '日常'}</span>
         </button>
         {/* 会话名字：保持原版「大头像 + 名字」布局。
             双击头像=拍一拍；点名字直接进心潮页，资料在那一页的顶部导航下一页。 */}
@@ -2157,7 +2170,7 @@ export function ChatPage() {
             aria-label="语音通话"
             title="语音通话"
             data-testid="chat-call"
-            className="pointer-events-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition hover:bg-chat-line active:scale-95"
+            className="pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition hover:bg-chat-line active:scale-95"
           >
             <Phone className="h-[18px] w-[18px]" />
           </button>
@@ -2166,7 +2179,7 @@ export function ChatPage() {
             onClick={() => setSearchOpen(true)}
             aria-label="搜索记录"
             title="搜索记录"
-            className="pointer-events-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition hover:bg-chat-line active:scale-95"
+            className="pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition hover:bg-chat-line active:scale-95"
           >
             <Search className="h-[18px] w-[18px]" />
           </button>
@@ -2842,18 +2855,6 @@ export function ChatPage() {
               右侧再单拎一颗圆形「+」。对白风格入口搬进 + 面板，输入条不再挂药丸。 */}
           <div className="flex items-center gap-2.5">
             <div className="flex min-h-[52px] min-w-0 flex-1 items-center gap-1 rounded-full border border-chat-line bg-chat-pill pl-3.5 pr-1.5 shadow-sm transition focus-within:ring-1 focus-within:ring-chat-line">
-              {/* 模型选择跟着参考图搬进输入条，顶栏就不挤了 */}
-              <ModelPicker
-                stationId={stationId}
-                model={model}
-                onChange={(sid, m) => {
-                  chooseModel(sid, m);
-                }}
-                onBeforeOpen={() => {
-                  setAttachOpen(false);
-                  setStickerOpen(false);
-                }}
-              />
               <input
                 ref={fileRef}
                 type="file"

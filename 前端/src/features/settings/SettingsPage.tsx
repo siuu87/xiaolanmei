@@ -115,9 +115,12 @@ function InlineError({ text }: { text: string | null }) {
 export function SettingsPage({
   embedded = false,
   hideAbout = false,
+  hideAdvanced = false,
 }: {
   embedded?: boolean;
   hideAbout?: boolean;
+  /** 我的页只留个人/外观/通知/数据；模型、Token、API、记忆等收进「工作室」 */
+  hideAdvanced?: boolean;
 } = {}) {
   const goBack = useBack();
   const navigate = useNavigate();
@@ -403,6 +406,8 @@ export function SettingsPage({
       <div className="h-5" />
 
       {/* ============ 2. AI 伴侣 ============ */}
+      {!hideAdvanced && (
+        <>
       <IOSSettingGroup title="AI 伴侣">
         <IOSSettingItem
           icon={<SlidersHorizontal className="h-4 w-4" />}
@@ -748,6 +753,8 @@ export function SettingsPage({
           </div>
         )}
       </IOSSettingGroup>
+        </>
+      )}
 
       <div className="h-5" />
 

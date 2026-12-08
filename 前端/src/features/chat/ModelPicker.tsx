@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Cpu } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useStationStore } from '@/stores/stationStore';
 import { ChatSheet } from './ChatSheet';
@@ -10,6 +10,8 @@ interface Props {
   onChange: (stationId: string | null, model: string | null) => void;
   /** 打开弹窗前先关掉「+」/表情包面板，避免两层底栏叠在一起 */
   onBeforeOpen?: () => void;
+  /** icon：顶栏小圆钮，不占输入条；default：旧输入条药丸 */
+  variant?: 'default' | 'icon';
 }
 
 /**
@@ -19,7 +21,7 @@ interface Props {
  * 浅灰底 + 实心单选点。写回逻辑跟旧的下拉菜单完全一致（`onChange(sid, model)`），
  * 只是把入口和展示换成了原稿的样子。
  */
-export function ModelPicker({ stationId, model, onChange, onBeforeOpen }: Props) {
+export function ModelPicker({ stationId, model, onChange, onBeforeOpen, variant = 'default' }: Props) {
   const stations = useStationStore((s) => s.stations);
   const [open, setOpen] = useState(false);
   const enabled = stations.filter((s) => s.enabled);
@@ -47,17 +49,30 @@ export function ModelPicker({ stationId, model, onChange, onBeforeOpen }: Props)
 
   return (
     <>
-      <button
-        type="button"
-        onClick={openSheet}
-        title={currentStation ? `${currentStation.name} · ${currentModel}` : currentModel}
-        aria-label="选择模型"
-        data-testid="model-picker"
-        className="flex h-9 min-w-0 max-w-[7.5rem] shrink items-center gap-0.5 rounded-full pl-2 pr-1.5 text-[12px] text-chat-pill-fg transition hover:bg-chat-line active:scale-95"
-      >
-        <span className="truncate">{currentLabel}</span>
-        <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70" />
-      </button>
+      {variant === 'icon' ? (
+        <button
+          type="button"
+          onClick={openSheet}
+          title={currentStation ? `${currentStation.name} · ${currentModel}` : currentModel}
+          aria-label={`选择模型：${currentStation ? `${currentStation.name} · ${currentModel}` : currentModel}`}
+          data-testid="model-picker"
+          className="pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition hover:bg-chat-line active:scale-95"
+        >
+          <Cpu className="h-[18px] w-[18px]" strokeWidth={1.7} />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={openSheet}
+          title={currentStation ? `${currentStation.name} · ${currentModel}` : currentModel}
+          aria-label="选择模型"
+          data-testid="model-picker"
+          className="flex h-9 min-w-0 max-w-[7.5rem] shrink items-center gap-0.5 rounded-full pl-2 pr-1.5 text-[12px] text-chat-pill-fg transition hover:bg-chat-line active:scale-95"
+        >
+          <span className="truncate">{currentLabel}</span>
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70" />
+        </button>
+      )}
 
       <ChatSheet open={open} onOpenChange={setOpen} title="模型切换" testid="model-sheet" maxHeight="max-h-[70vh]">
         {/* 站子 chip 行（横滑） */}

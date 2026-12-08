@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, Moon, Sun } from 'lucide-react';
+import { ChevronRight, Cpu, Moon, Sun } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
 import { AvatarContent } from '@/components/AvatarContent';
 import { useAppStore } from '@/stores/appStore';
@@ -73,11 +73,29 @@ export function MePage() {
         <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50" />
       </button>
 
+      <button
+        type="button"
+        onClick={() => navigate('/studio')}
+        data-testid="me-studio-entry"
+        className="paper-card mx-4 mt-3 flex w-[calc(100%-2rem)] items-center gap-3 rounded-[20px] p-3.5 text-left transition active:scale-[0.995]"
+      >
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-chat-pill text-chat-pill-fg">
+          <Cpu className="h-4 w-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13.5px] font-medium text-foreground">工作室</span>
+          <span className="mt-0.5 block truncate text-[10.5px] text-muted-foreground">
+            Token、模型、API、记忆与技能
+          </span>
+        </span>
+        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50" />
+      </button>
+
       <section className="mt-5">
         <p className="mb-2 px-5 text-[10px] uppercase tracking-[0.24em] text-muted-foreground">
           SETTINGS
         </p>
-        <SettingsPage embedded hideAbout />
+        <SettingsPage embedded hideAbout hideAdvanced />
       </section>
 
       <section className="mt-5 px-4">
