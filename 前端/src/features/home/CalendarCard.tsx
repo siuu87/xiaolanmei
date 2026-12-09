@@ -126,7 +126,7 @@ export function CalendarCard({
     : '暂无记录';
 
   return (
-    <div data-testid="calendar-card" className="paper-card relative overflow-hidden rounded-[22px]">
+    <div data-testid="calendar-card" className="relative overflow-hidden">
       {almanacOpen && selectedDate && (
         <div className="absolute inset-0 z-10">
           <AlmanacPage y={sy} m={sm} d={sd} onBack={() => setAlmanacOpen(false)} />

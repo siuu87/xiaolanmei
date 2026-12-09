@@ -76,16 +76,16 @@ function CalendarDayButton({ day, modifiers, className, ...props }: DayButtonPro
     >
       <span
         className={cn(
-          'relative flex h-7 w-7 items-center justify-center rounded-full font-serif text-[15px] leading-none transition',
+          'relative flex h-8 w-8 items-center justify-center font-serif text-[17px] leading-none transition',
           modifiers.selected
-            ? 'bg-primary font-medium text-primary-foreground shadow-[0_4px_12px_-8px_hsl(var(--shadow-color)/0.45)]'
+            ? 'font-medium text-foreground after:absolute after:bottom-0.5 after:left-1/2 after:h-px after:w-4 after:-translate-x-1/2 after:bg-foreground after:content-[""]'
             : modifiers.period
               ? 'text-rose-500 dark:text-rose-300'
               : modifiers.memorial
                 ? 'text-amber-600 dark:text-amber-300'
-                : 'text-foreground hover:bg-foreground/[0.07]',
-          modifiers.today && !modifiers.selected && 'ring-2 ring-foreground/55',
-          modifiers.predicted && !modifiers.selected && 'ring-[1.5px] ring-rose-300/60 dark:ring-rose-300/40',
+                : 'text-foreground/85 hover:text-foreground',
+          modifiers.today && !modifiers.selected && 'font-medium text-primary',
+          modifiers.predicted && !modifiers.selected && 'text-rose-400/75 dark:text-rose-300/55',
         )}
       >
         {modifiers.workOff && <WorkBadge flag="休" />}
@@ -94,6 +94,7 @@ function CalendarDayButton({ day, modifiers, className, ...props }: DayButtonPro
       </span>
       <span className={cn('jp-day-label', labelClass)}>{special?.label ?? ''}</span>
       <span className="jp-day-dots" aria-hidden>
+        {modifiers.today && <span className="h-1 w-1 rounded-full bg-primary/85" />}
         {modifiers.diary && <span className="jp-diary-dot" />}
       </span>
     </button>
@@ -114,7 +115,7 @@ function CompactDots({ dec }: { dec?: CalendarDayDecoration }) {
 const DAY_COMPONENTS = { DayButton: CalendarDayButton };
 const CALENDAR_FORMATTERS = {
   formatWeekdayName: (date: Date) =>
-    ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'][(date.getDay() + 6) % 7],
+    ['M', 'T', 'W', 'Th', 'Fri', 'Sat', 'Sun'][(date.getDay() + 6) % 7],
 };
 
 /**
@@ -208,8 +209,6 @@ export function CollapsibleCalendar({
     }, 0);
   };
 
-  const monthLabel = `${MONTHS[view.month - 1]} ${view.year}`;
-
   // 收起态：连续跨月日期串（上月1号 ~ 下月最后一天）。展开时不生成，省掉 90 个对象。
   const strip = useMemo(() => {
     if (!collapsed) return [] as { y: number; m: number; d: number; isMonthStart: boolean }[];
@@ -237,54 +236,64 @@ export function CollapsibleCalendar({
           : undefined
       }
     >
-      {/* 头部：◀ 月份 ▶ 分列最上行两端，back to today 居中在其下 */}
-      <div className="cal-head px-4 pt-4">
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={goPrevMonth}
-            aria-label="上个月"
-            className={cn(
-              'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-primary transition hover:bg-foreground/10',
-              collapsed && 'invisible',
-            )}
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
+      {/* 排版式头部：大月份 + 数字年月，不套卡片 */}
+      <div className="cal-head px-5 pt-5">
+        <div className="flex items-start justify-between gap-4">
           <button
             type="button"
             onClick={toggleCollapsed}
             title={collapsed ? '展开整月' : '收起日历'}
-            className="cal-month min-w-0 flex-1 truncate text-center font-serif text-lg font-medium tracking-wide text-foreground transition hover:text-primary"
+            className="cal-month shrink-0 text-left font-serif text-[30px] leading-none tracking-[-0.045em] text-foreground transition hover:text-primary"
           >
-            {monthLabel}
+            {MONTHS[view.month - 1]}
           </button>
-          <button
-            type="button"
-            onClick={goNextMonth}
-            aria-label="下个月"
-            className={cn(
-              'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-primary transition hover:bg-foreground/10',
-              collapsed && 'invisible',
-            )}
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
 
-        <div className="mt-0.5 flex justify-center">
-          <button
-            type="button"
-            onClick={goToday}
-            className="font-serif text-xs text-primary transition hover:underline"
-          >
-            back to today
-          </button>
+          <div className="flex flex-col items-end gap-1">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={goPrevMonth}
+                aria-label="上个月"
+                className={cn(
+                  'flex h-6 w-5 items-center justify-center text-muted-foreground/45 transition hover:text-foreground',
+                  collapsed && 'invisible',
+                )}
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={goToday}
+                title="回到今天"
+                className="font-sans text-[18px] font-medium leading-none tracking-[0.02em] tabular-nums text-foreground/90 transition hover:text-primary"
+              >
+                {view.year}.{String(view.month).padStart(2, '0')}
+              </button>
+              <button
+                type="button"
+                onClick={goNextMonth}
+                aria-label="下个月"
+                className={cn(
+                  'flex h-6 w-5 items-center justify-center text-muted-foreground/45 transition hover:text-foreground',
+                  collapsed && 'invisible',
+                )}
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={goToday}
+              className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/55 transition hover:text-foreground"
+            >
+              today
+            </button>
+          </div>
         </div>
       </div>
 
       {/* 内容 */}
-      <div className="cal-body px-4 pt-3">
+      <div className={cn('cal-body', collapsed ? 'px-4 pt-2' : 'px-5 pt-8')}>
         {collapsed ? (
           <div className="flex items-center gap-2 overflow-x-auto px-3 py-1 [scrollbar-width:none] [scroll-padding-inline:12px] [&::-webkit-scrollbar]:hidden">
             {strip.map(({ y, m, d, isMonthStart }) => {

@@ -2223,19 +2223,18 @@ body {
   border-spacing: 0 2px;
 }
 .jp-daypicker .jp-weekdays {
-  border-bottom: 1px solid var(--cal-line);
+  border-bottom: 0;
 }
 .jp-daypicker .jp-weekday {
-  padding: 0 0 5px;
+  padding: 0 0 14px;
   font-family: var(--font-serif, ui-serif, Georgia, serif);
   font-size: 10px;
   font-weight: 400;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.12em;
   color: var(--cal-muted);
-  text-transform: uppercase;
 }
 .jp-daypicker .jp-week {
-  height: 58px;
+  height: 52px;
 }
 .jp-daypicker .jp-day {
   padding: 0;
@@ -2245,14 +2244,14 @@ body {
 .jp-daypicker .jp-day-button {
   display: flex;
   width: 100%;
-  min-height: 58px;
+  min-height: 52px;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
   gap: 2px;
-  padding: 4px 0 2px;
+  padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: 0;
   background: transparent;
   color: var(--cal-ink);
   cursor: pointer;
