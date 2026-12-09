@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, BookOpen, CheckSquare, CloudSun, HeartPulse, Sparkles, Timer, Wallet } from 'lucide-react';
+import { useEffect, useMemo } from 'react';
+import { ArrowLeft, BookOpen, CheckSquare, CloudSun, HeartPulse, Sparkles, Timer, Wallet } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useBack } from '@/lib/navigateBack';
 import { useDiaryStore } from '@/features/diary/diaryStore';
@@ -28,21 +28,15 @@ const BRANCH = {
   ta: { color: '#b4846c', label: 'TA' },
 } as const;
 
-const FILTERS: { key: Filter; label: string }[] = [
-  { key: 'all', label: '全部' },
-  { key: 'diary', label: '日记' },
-  { key: 'quick', label: '此刻' },
-  { key: 'todo', label: '待办' },
-  { key: 'mood', label: '心情' },
-  { key: 'ledger', label: '账本' },
-  { key: 'health', label: '健康' },
-  { key: 'focus', label: '专注' },
-];
-
-const FILTER_LABEL = Object.fromEntries(FILTERS.map((f) => [f.key, f.label])) as Record<
-  Exclude<Filter, 'all'>,
-  string
->;
+const FILTER_LABEL: Record<Exclude<Filter, 'all'>, string> = {
+  diary: '日记',
+  quick: '此刻',
+  todo: '待办',
+  mood: '心情',
+  ledger: '账本',
+  health: '健康',
+  focus: '专注',
+};
 
 const ICON: Record<Exclude<Filter, 'all'>, typeof Sparkles> = {
   diary: BookOpen,
@@ -89,7 +83,6 @@ function moneyText(n: number): string {
 export function TimelinePage() {
   const goBack = useBack();
   const navigate = useNavigate();
-  const [filter, setFilter] = useState<Filter>('all');
 
   const lifeRecords = useLifeStore((s) => s.records);
   const lifeLoaded = useLifeStore((s) => s.loaded);
@@ -183,16 +176,15 @@ export function TimelinePage() {
     return out.sort((a, b) => (a.date === b.date ? b.time.localeCompare(a.time) : b.date.localeCompare(a.date)));
   }, [lifeRecords, diaryEntries, todos, moodDays]);
 
-  const filtered = filter === 'all' ? items : items.filter((i) => i.filter === filter);
   const groups = useMemo(() => {
     const map = new Map<string, Item[]>();
-    for (const it of filtered) {
+    for (const it of items) {
       const list = map.get(it.date) ?? [];
       list.push(it);
       map.set(it.date, list);
     }
     return Array.from(map.entries());
-  }, [filtered]);
+  }, [items]);
 
   const loading = !lifeLoaded || !diaryLoaded || !todoLoaded || !moodLoaded;
 
@@ -211,34 +203,13 @@ export function TimelinePage() {
           <p className="eyebrow">TIMELINE</p>
           <h1 className="text-[22px] font-semibold tracking-tight text-foreground">时间线</h1>
         </div>
-        <button
-          type="button"
-          onClick={() => navigate('/chat?todo=1')}
-          aria-label="打开今日小票"
-          className="flex h-9 items-center gap-1 rounded-full border border-border/60 bg-background/70 px-3 text-[10px] text-muted-foreground"
-        >
-          今日 <ArrowUpRight className="h-3 w-3" />
-        </button>
       </header>
 
-      <div className="flex gap-1.5 overflow-x-auto px-4 pb-1 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {FILTERS.map((f) => (
-          <button
-            key={f.key}
-            type="button"
-            onClick={() => setFilter(f.key)}
-            className={`shrink-0 rounded-full px-3 py-1.5 text-[10.5px] transition ${
-              filter === f.key
-                ? 'bg-foreground text-background'
-                : 'border border-border/55 bg-background/50 text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="px-4 pt-3">
+      <div className="relative px-4 pt-4">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute bottom-20 left-1/2 top-0 w-[2px] -translate-x-1/2 bg-gradient-to-b from-border/60 via-border/55 to-border/15"
+        />
         {loading ? (
           <div className="space-y-2.5">
             {[0, 1, 2, 3].map((i) => (
@@ -261,16 +232,12 @@ export function TimelinePage() {
           <div className="space-y-5">
             {groups.map(([date, list], dayIndex) => (
               <section key={date}>
-                <div className="mb-2 flex items-center gap-2 px-1">
+                <div className="relative z-10 mb-2 flex items-center gap-2 bg-[var(--page-bg)] px-1 py-1">
                   <span className="text-[10px] tracking-[0.1em] text-muted-foreground">{dayTitle(date)}</span>
                   <span className="h-px flex-1 bg-border/55" />
                   <span className="text-[9px] text-muted-foreground/60">{list.length} 条</span>
                 </div>
                 <div className="relative pt-1">
-                  <div
-                    aria-hidden
-                    className="absolute bottom-1 left-1/2 top-0 w-px -translate-x-1/2 bg-border/55"
-                  />
                   <div className="space-y-3">
                     {list.map((it, i) => {
                       const Icon = ICON[it.filter];
@@ -324,30 +291,33 @@ export function TimelinePage() {
                         >
                           <span
                             aria-hidden
-                            className="absolute left-1/2 top-[19px] h-2.5 w-2.5 -translate-x-1/2 rounded-full border-2 border-[var(--page-bg)]"
-                            style={{ backgroundColor: branch.color }}
+                            className="absolute left-1/2 top-[19px] h-2.5 w-2.5 -translate-x-1/2 rounded-full border-2 border-[var(--page-bg)] bg-foreground/35"
                           />
                           <span
                             aria-hidden
-                            className="absolute top-[23px] h-px w-[18px]"
-                            style={{
-                              backgroundColor: branch.color,
-                              ...(side === 'left' ? { right: '50%' } : { left: '50%' }),
-                            }}
+                            className={`absolute top-[23px] h-px w-[18px] bg-border/70 ${
+                              side === 'left' ? 'right-1/2' : 'left-1/2'
+                            }`}
                           />
                           {it.to ? (
                             <button
                               type="button"
                               onClick={() => navigate(it.to!)}
-                              className="relative w-[calc(50%-18px)] rounded-2xl border bg-background/70 p-2.5 text-left shadow-[0_10px_24px_-22px_rgba(0,0,0,0.35)] transition hover:bg-background"
-                              style={{ borderColor: `${branch.color}55` }}
+                              className="relative w-[calc(50%-18px)] rounded-2xl border p-2.5 text-left shadow-[0_10px_24px_-22px_rgba(0,0,0,0.35)] transition hover:brightness-[1.02]"
+                              style={{
+                                borderColor: `${branch.color}88`,
+                                backgroundColor: `${branch.color}20`,
+                              }}
                             >
                               {body}
                             </button>
                           ) : (
                             <div
-                              className="relative w-[calc(50%-18px)] rounded-2xl border bg-background/70 p-2.5 text-left shadow-[0_10px_24px_-22px_rgba(0,0,0,0.35)]"
-                              style={{ borderColor: `${branch.color}55` }}
+                              className="relative w-[calc(50%-18px)] rounded-2xl border p-2.5 text-left shadow-[0_10px_24px_-22px_rgba(0,0,0,0.35)]"
+                              style={{
+                                borderColor: `${branch.color}88`,
+                                backgroundColor: `${branch.color}20`,
+                              }}
                             >
                               {body}
                             </div>
@@ -359,6 +329,19 @@ export function TimelinePage() {
                 </div>
               </section>
             ))}
+            <svg
+              aria-hidden
+              viewBox="0 0 180 80"
+              className="relative z-10 mx-auto -mt-1 h-20 w-44 text-foreground/25"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+            >
+              <path d="M90 0 V24 C90 43 78 50 56 62 C41 70 24 75 8 80" />
+              <path d="M90 24 C90 43 102 50 124 62 C139 70 156 75 172 80" />
+              <path d="M90 0 V38" />
+            </svg>
           </div>
         )}
       </div>
