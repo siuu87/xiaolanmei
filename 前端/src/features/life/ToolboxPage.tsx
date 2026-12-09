@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, BarChart3, BookOpen, CalendarDays, Flame, Heart, Target, Timer, Wallet, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BarChart3, Flame, Sparkles, Target, Timer, Wallet } from 'lucide-react';
 import { useBack } from '@/lib/navigateBack';
-import { useLifeStore } from './lifeStore';
+import { QuickParseSheet } from './QuickParseSheet';
 
 const TOOLS = [
   { to: '/ledger', label: '账本', note: '收支 · 月度结余', Icon: Wallet },
@@ -9,24 +10,13 @@ const TOOLS = [
   { to: '/goals', label: '目标', note: '想做到的事', Icon: Target },
   { to: '/focus', label: '专注', note: '一个番茄钟', Icon: Timer },
   { to: '/timeline', label: '时间线', note: '所有记录汇成一条', Icon: Sparkles },
-  { to: '/diary', label: '日记', note: '一页一页写', Icon: BookOpen },
   { to: '/diary/stats', label: '手帐统计', note: '天数 · 字数 · 连续', Icon: BarChart3 },
-  { to: '/schedule', label: '课程表', note: '这周上什么', Icon: CalendarDays },
-  { to: '/memorial', label: '纪念日', note: '一起走过的日子', Icon: Heart },
 ];
 
 /** 工具箱：把记录类工具收在一页，首页只留一个入口，不抢关系主线。 */
 export function ToolboxPage() {
   const goBack = useBack();
-  const records = useLifeStore((s) => s.records);
-
-  const count = (kind: string) => records.filter((r) => r.kind === kind).length;
-  const stats = [
-    { label: '此刻', value: count('quick') },
-    { label: '账本', value: count('ledger') },
-    { label: '习惯', value: count('habit') },
-    { label: '目标', value: count('goal') },
-  ];
+  const [quickOpen, setQuickOpen] = useState(false);
 
   return (
     <div data-testid="toolbox-page" className="relative min-h-full pb-8">
@@ -41,14 +31,22 @@ export function ToolboxPage() {
       </header>
 
       <div className="px-4">
-        <div className="paper-card grid grid-cols-4 divide-x divide-border/40 py-4">
-          {stats.map((s) => (
-            <div key={s.label} className="text-center">
-              <p className="text-[18px] font-semibold tabular-nums">{s.value}</p>
-              <p className="mt-0.5 text-[9px] tracking-[0.1em] text-muted-foreground">{s.label}</p>
-            </div>
-          ))}
-        </div>
+        <button
+          type="button"
+          onClick={() => setQuickOpen(true)}
+          className="paper-card flex w-full items-center gap-3 p-4 text-left transition active:scale-[0.99]"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-foreground/[0.06] text-foreground/75">
+            <Sparkles className="h-4 w-4" strokeWidth={1.6} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13px] font-medium">AI 速记</span>
+            <span className="mt-0.5 block text-[10px] text-muted-foreground">
+              一句话，AI 拆成此刻 / 待办 / 账本
+            </span>
+          </span>
+          <ArrowUpRight className="h-4 w-4 text-muted-foreground/45" />
+        </button>
 
         <div className="mt-4 grid grid-cols-2 gap-2.5">
           {TOOLS.map(({ to, label, note, Icon }) => (
@@ -73,6 +71,8 @@ export function ToolboxPage() {
 
         <p className="mt-5 text-center text-[9px] tracking-[0.14em] text-muted-foreground/50">CALLISTO · LIFE TOOLS</p>
       </div>
+
+      <QuickParseSheet open={quickOpen} onClose={() => setQuickOpen(false)} />
     </div>
   );
 }

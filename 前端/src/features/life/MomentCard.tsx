@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Camera, Check, ImagePlus, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, Camera, Check, ImagePlus, X } from 'lucide-react';
 import { uploadImage } from '@/lib/api/attachments';
 import { todayKey, useLifeStore } from './lifeStore';
-import { QuickParseSheet } from './QuickParseSheet';
-import { EmojiPickerSheet } from './EmojiPickerSheet';
 
 function dayLabel(date: string): string {
   const [, m, d] = date.split('-').map(Number);
@@ -14,7 +12,7 @@ function dayLabel(date: string): string {
 
 /**
  * 首页「此刻」：Kitory 今日片刻的轻量版。
- * 文字 / 表情 / 一张照片，保存后进 /timeline；一句话拆多条从右上角进。
+ * 文字 / 一张照片，保存后进 /timeline；一句话拆多条已移到工具箱「AI 速记」。
  * 也接受日历选中的日期：可以补记那一天，也可以一键回到今天。
  */
 export function MomentCard({
@@ -30,13 +28,10 @@ export function MomentCard({
   const add = useLifeStore((s) => s.add);
 
   const [text, setText] = useState('');
-  const [mood, setMood] = useState('');
   const [image, setImage] = useState<string | null>(null);
   const [imageBusy, setImageBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [parseOpen, setParseOpen] = useState(false);
-  const [emojiOpen, setEmojiOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -72,11 +67,9 @@ export function MomentCard({
         kind: 'quick',
         title: text.trim() || '一张照片',
         date: activeDate,
-        category: mood,
         meta: image ? { images: [image] } : {},
       });
       setText('');
-      setMood('');
       setImage(null);
     } catch {
       setError('没记下来，稍后再试');
@@ -108,13 +101,6 @@ export function MomentCard({
               回今天
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setParseOpen(true)}
-            className="flex items-center gap-1 rounded-full bg-foreground/[0.055] px-2.5 py-1 text-[10px] text-foreground/70 transition hover:bg-foreground/[0.09]"
-          >
-            <Sparkles className="h-3 w-3" /> 一句话记
-          </button>
           <Link
             to="/timeline"
             className="flex items-center gap-0.5 text-[10px] text-muted-foreground transition hover:text-foreground"
@@ -176,16 +162,6 @@ export function MomentCard({
               e.currentTarget.value = '';
             }}
           />
-          <span className="mx-1 h-3 w-px bg-border" />
-          <button
-            type="button"
-            onClick={() => setEmojiOpen(true)}
-            aria-label="选择表情"
-            className="flex h-7 items-center gap-1 rounded-full px-1.5 text-[15px] transition hover:bg-foreground/[0.06]"
-          >
-            <span>{mood || '🙂'}</span>
-            <span className="text-[9px] font-normal tracking-wide text-muted-foreground">表情</span>
-          </button>
         </div>
         <button
           type="button"
@@ -213,9 +189,6 @@ export function MomentCard({
           ))}
         </div>
       )}
-
-      <QuickParseSheet open={parseOpen} onClose={() => setParseOpen(false)} />
-      <EmojiPickerSheet open={emojiOpen} onClose={() => setEmojiOpen(false)} onPick={setMood} />
     </section>
   );
 }

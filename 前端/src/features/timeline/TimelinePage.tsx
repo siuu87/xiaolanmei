@@ -19,7 +19,14 @@ type Item = {
   amount?: number | null;
   direction?: 1 | -1;
   to?: string;
+  owner: 'me' | 'ta';
+  images?: string[];
 };
+
+const BRANCH = {
+  me: { color: '#6f886f', label: '我' },
+  ta: { color: '#b4846c', label: 'TA' },
+} as const;
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: '全部' },
@@ -31,6 +38,11 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'health', label: '健康' },
   { key: 'focus', label: '专注' },
 ];
+
+const FILTER_LABEL = Object.fromEntries(FILTERS.map((f) => [f.key, f.label])) as Record<
+  Exclude<Filter, 'all'>,
+  string
+>;
 
 const ICON: Record<Exclude<Filter, 'all'>, typeof Sparkles> = {
   diary: BookOpen,
@@ -105,6 +117,9 @@ export function TimelinePage() {
     for (const r of lifeRecords) {
       const kind = r.kind;
       if (!['quick', 'ledger', 'health', 'focus'].includes(kind)) continue;
+      const imgs = Array.isArray(r.meta?.images)
+        ? (r.meta.images as unknown[]).filter((x): x is string => typeof x === 'string')
+        : [];
       out.push({
         id: `life-${r.id}`,
         filter: kind as Exclude<Filter, 'all'>,
@@ -114,6 +129,8 @@ export function TimelinePage() {
         detail: [r.category, r.note].filter(Boolean).join(' · '),
         amount: r.amount,
         direction: r.status === 'income' ? 1 : -1,
+        owner: 'me',
+        images: imgs,
       });
     }
 
@@ -126,7 +143,9 @@ export function TimelinePage() {
         time: e.time || '',
         title: text || (e.images?.length ? '一页照片' : '一页日记'),
         detail: e.author === 'me' ? '我写的' : 'TA 写的',
-        to: '/diary',
+        to: `/diary?date=${keyOf(e.date)}`,
+        owner: e.author === 'me' ? 'me' : 'ta',
+        images: e.images ?? [],
       });
     }
 
@@ -141,6 +160,7 @@ export function TimelinePage() {
         title: t.text,
         detail: isTodoDone(t) ? '已完成' : t.note || '待办',
         to: '/chat?todo=1',
+        owner: 'me',
       });
     }
 
@@ -156,6 +176,7 @@ export function TimelinePage() {
         title: [me && `我：${me.label}`, ai && `TA：${ai.label}`].filter(Boolean).join(' · '),
         detail: '这一天的心情',
         to: '/calendar',
+        owner: 'ta',
       });
     }
 
@@ -238,53 +259,103 @@ export function TimelinePage() {
           </div>
         ) : (
           <div className="space-y-5">
-            {groups.map(([date, list]) => (
+            {groups.map(([date, list], dayIndex) => (
               <section key={date}>
                 <div className="mb-2 flex items-center gap-2 px-1">
                   <span className="text-[10px] tracking-[0.1em] text-muted-foreground">{dayTitle(date)}</span>
                   <span className="h-px flex-1 bg-border/55" />
                   <span className="text-[9px] text-muted-foreground/60">{list.length} 条</span>
                 </div>
-                <div className="overflow-hidden rounded-2xl border border-border/50 bg-background/55">
-                  {list.map((it, i) => {
-                    const Icon = ICON[it.filter];
-                    const content = (
-                      <>
-                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground/[0.055] text-foreground/70">
-                          <Icon className="h-3.5 w-3.5" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-center gap-2">
-                            <span className="truncate text-[12.5px] font-medium text-foreground">{it.title}</span>
-                            {typeof it.amount === 'number' && it.amount !== 0 && (
-                              <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
-                                {(it.direction ?? -1) > 0 ? '+' : '-'}
-                                {moneyText(it.amount)}
-                              </span>
-                            )}
-                          </span>
-                          {it.detail && <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">{it.detail}</span>}
-                        </span>
-                        {it.time && <span className="shrink-0 text-[9px] tabular-nums text-muted-foreground/70">{it.time}</span>}
-                      </>
-                    );
-                    return (
-                      <div key={it.id}>
-                        {it.to ? (
-                          <button
-                            type="button"
-                            onClick={() => navigate(it.to!)}
-                            className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition hover:bg-foreground/[0.035]"
-                          >
-                            {content}
-                          </button>
-                        ) : (
-                          <div className="flex w-full items-start gap-2.5 px-3 py-2.5">{content}</div>
-                        )}
-                        {i < list.length - 1 && <div className="ml-12 h-px bg-border/40" />}
-                      </div>
-                    );
-                  })}
+                <div className="relative pt-1">
+                  <div
+                    aria-hidden
+                    className="absolute bottom-1 left-1/2 top-0 w-px -translate-x-1/2 bg-border/55"
+                  />
+                  <div className="space-y-3">
+                    {list.map((it, i) => {
+                      const Icon = ICON[it.filter];
+                      const side = (dayIndex + i) % 2 === 0 ? 'left' : 'right';
+                      const branch = BRANCH[it.owner];
+                      const body = (
+                        <>
+                          <div className="flex items-center gap-1.5 text-[8.5px] tracking-[0.06em] text-muted-foreground">
+                            <span className="font-medium" style={{ color: branch.color }}>
+                              {branch.label}
+                            </span>
+                            <span className="opacity-40">·</span>
+                            <span className="tabular-nums">{it.time || FILTER_LABEL[it.filter]}</span>
+                            <Icon className="ml-auto h-3 w-3 opacity-45" />
+                          </div>
+                          <p className="mt-1 line-clamp-3 text-[11.5px] font-medium leading-[1.45] text-foreground">
+                            {it.title}
+                          </p>
+                          {!!it.images?.length && (
+                            <div className="mt-1.5 flex gap-1">
+                              {it.images.slice(0, 2).map((src) => (
+                                <img
+                                  key={src}
+                                  src={src}
+                                  alt=""
+                                  loading="lazy"
+                                  className="h-11 w-11 rounded-lg object-cover"
+                                />
+                              ))}
+                            </div>
+                          )}
+                          {it.detail && (
+                            <p className="mt-1 line-clamp-2 text-[9px] leading-4 text-muted-foreground">
+                              {it.detail}
+                            </p>
+                          )}
+                          {typeof it.amount === 'number' && it.amount !== 0 && (
+                            <p className="mt-0.5 text-[9px] tabular-nums text-muted-foreground">
+                              {(it.direction ?? -1) > 0 ? '+' : '-'}
+                              {moneyText(it.amount)}
+                            </p>
+                          )}
+                        </>
+                      );
+                      return (
+                        <div
+                          key={it.id}
+                          className={`relative flex min-h-[78px] ${
+                            side === 'left' ? 'justify-start' : 'justify-end'
+                          }`}
+                        >
+                          <span
+                            aria-hidden
+                            className="absolute left-1/2 top-[19px] h-2.5 w-2.5 -translate-x-1/2 rounded-full border-2 border-[var(--page-bg)]"
+                            style={{ backgroundColor: branch.color }}
+                          />
+                          <span
+                            aria-hidden
+                            className="absolute top-[23px] h-px w-[18px]"
+                            style={{
+                              backgroundColor: branch.color,
+                              ...(side === 'left' ? { right: '50%' } : { left: '50%' }),
+                            }}
+                          />
+                          {it.to ? (
+                            <button
+                              type="button"
+                              onClick={() => navigate(it.to!)}
+                              className="relative w-[calc(50%-18px)] rounded-2xl border bg-background/70 p-2.5 text-left shadow-[0_10px_24px_-22px_rgba(0,0,0,0.35)] transition hover:bg-background"
+                              style={{ borderColor: `${branch.color}55` }}
+                            >
+                              {body}
+                            </button>
+                          ) : (
+                            <div
+                              className="relative w-[calc(50%-18px)] rounded-2xl border bg-background/70 p-2.5 text-left shadow-[0_10px_24px_-22px_rgba(0,0,0,0.35)]"
+                              style={{ borderColor: `${branch.color}55` }}
+                            >
+                              {body}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </section>
             ))}

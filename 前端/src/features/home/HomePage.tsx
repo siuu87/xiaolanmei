@@ -3,22 +3,12 @@ import { WindNoteWidget } from './WindNoteWidget';
 import { LifeGrid } from './LifeGrid';
 import { HomeWidgets } from './HomeWidgets';
 import { CalendarCard } from './CalendarCard';
-import { useNotesStore } from '@/features/notes/notesStore';
 import { loveDays, LOVE_START } from '@/features/shell/loveDays';
 import { MemorialRings } from './MemorialRings';
 import { MomentCard } from '@/features/life/MomentCard';
 import { useAppVersion } from '@/lib/useAppVersion';
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
-
-/** 取信件正文首行：跳过开头单独成行的日期（YYYY.M.D）与空行，作为「他写的话」 */
-function firstLetterLine(content: string): string | null {
-  const line = content
-    .split('\n')
-    .map((s) => s.trim())
-    .find((s) => s && !/^\d{4}[.\-/]\d{1,2}[.\-/]\d{1,2}$/.test(s));
-  return line ?? null;
-}
 
 /**
  * 首页 · 完全对齐设计稿（首页稿 2:1 连续长页）：
@@ -31,15 +21,10 @@ function firstLetterLine(content: string): string | null {
  */
 export function HomePage() {
   const appVersion = useAppVersion();
-  const notes = useNotesStore((s) => s.notes);
   const [momentDate, setMomentDate] = useState<string | null>(null);
   const now = new Date();
   const days = loveDays(now);
   const startDate = `${LOVE_START.y}.${LOVE_START.m}.${LOVE_START.d}`;
-
-  // 他写的话：最新一封信念的首行（跳过开头单独成行的日期与空行）；没有就不展示
-  const latestNote = notes[0] ?? null;
-  const aiLine = latestNote ? firstLetterLine(latestNote.content) : null;
 
   return (
     <div className="relative min-h-full bg-page-bg text-foreground">
@@ -59,11 +44,6 @@ export function HomePage() {
                 <span className="text-[34px] font-semibold tracking-tight text-foreground">{days}</span>
                 <span className="text-[13px] font-normal text-muted-foreground">天</span>
               </p>
-              {aiLine && (
-                <p className="mt-2.5 line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
-                  {aiLine}
-                </p>
-              )}
             </div>
             <WindNoteWidget compact />
           </div>

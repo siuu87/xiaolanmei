@@ -11,7 +11,7 @@ const MONTHS = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-const COLLAPSED_KEY = 'blueberry.calendar.collapsed';
+const COLLAPSED_KEY = 'blueberry.calendar.collapsed.v2';
 
 function toKey(y: number, m: number, d: number): string {
   return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -147,9 +147,10 @@ export function CollapsibleCalendar({
   });
   const [collapsed, setCollapsed] = useState(() => {
     try {
-      return localStorage.getItem(COLLAPSED_KEY) === '1';
+      // 默认收起；只有用户手动展开过（'0'）才保持展开
+      return localStorage.getItem(COLLAPSED_KEY) !== '0';
     } catch {
-      return false;
+      return true;
     }
   });
 

@@ -16,7 +16,7 @@ import { getWeather, type WeatherNow } from '@/lib/api/weather';
  * 首页「风场与牵挂」天气组件。
  *
  * 待办已经搬到聊天左上角的「今日小票」，这里只保留天气。
- * 深海微光极简风：深蓝渐变、青色细边、毛玻璃、低饱和。
+ * 首页只露出城市、温度和天气描述，不再套一张卡片框。
  */
 
 function iconOf(desc: string, night: boolean): LucideIcon {
@@ -85,10 +85,9 @@ export function WindNoteWidget({ compact = false }: { compact?: boolean }) {
     return (
       <div
         data-testid="wind-note-widget"
-        className="relative h-[96px] w-[118px] shrink-0 select-none overflow-hidden rounded-[18px] border border-[var(--cal-line)] bg-[var(--cal-panel)] p-2.5 text-[var(--cal-ink)] shadow-[0_14px_36px_-24px_rgba(0,0,0,0.28)]"
+        className="relative h-[96px] w-[118px] shrink-0 select-none text-[var(--cal-ink)]"
       >
-        <div className="pointer-events-none absolute -right-8 -top-8 h-20 w-20 rounded-full bg-[var(--cal-accent-soft)] blur-2xl" />
-        <div className="relative flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5">
           <WeatherIcon className="h-4 w-4 shrink-0 text-[var(--cal-accent)]" />
           <span className="truncate text-[9px] tracking-[0.14em] text-[var(--cal-muted)]">
             {weather?.city ?? '天气'}
