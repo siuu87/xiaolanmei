@@ -208,7 +208,7 @@ export function TimelinePage() {
       <div className="relative px-4 pt-4">
         <div
           aria-hidden
-          className="pointer-events-none absolute bottom-20 left-1/2 top-0 w-[2px] -translate-x-1/2 bg-gradient-to-b from-border/60 via-border/55 to-border/15"
+          className="pointer-events-none absolute bottom-8 left-[22px] top-0 w-px bg-gradient-to-b from-border/60 via-border/55 to-transparent"
         />
         {loading ? (
           <div className="space-y-2.5">
@@ -230,7 +230,7 @@ export function TimelinePage() {
           </div>
         ) : (
           <div className="space-y-5">
-            {groups.map(([date, list], dayIndex) => (
+            {groups.map(([date, list]) => (
               <section key={date}>
                 <div className="relative z-10 mb-2 flex items-center gap-2 bg-[var(--page-bg)] px-1 py-1">
                   <span className="text-[10px] tracking-[0.1em] text-muted-foreground">{dayTitle(date)}</span>
@@ -239,9 +239,8 @@ export function TimelinePage() {
                 </div>
                 <div className="relative pt-1">
                   <div className="space-y-3">
-                    {list.map((it, i) => {
+                    {list.map((it) => {
                       const Icon = ICON[it.filter];
-                      const side = (dayIndex + i) % 2 === 0 ? 'left' : 'right';
                       const branch = BRANCH[it.owner];
                       const body = (
                         <>
@@ -285,25 +284,21 @@ export function TimelinePage() {
                       return (
                         <div
                           key={it.id}
-                          className={`relative flex min-h-[78px] ${
-                            side === 'left' ? 'justify-start' : 'justify-end'
-                          }`}
+                          className="relative min-h-[78px] pl-11"
                         >
                           <span
                             aria-hidden
-                            className="absolute left-1/2 top-[19px] h-2.5 w-2.5 -translate-x-1/2 rounded-full border-2 border-[var(--page-bg)] bg-foreground/35"
+                            className="absolute left-[17px] top-[19px] h-2.5 w-2.5 rounded-full border-2 border-[var(--page-bg)] bg-foreground/35"
                           />
                           <span
                             aria-hidden
-                            className={`absolute top-[23px] h-px w-[18px] bg-border/70 ${
-                              side === 'left' ? 'right-1/2' : 'left-1/2'
-                            }`}
+                            className="absolute left-[27px] top-[23px] h-px w-[17px] bg-border/70"
                           />
                           {it.to ? (
                             <button
                               type="button"
                               onClick={() => navigate(it.to!)}
-                              className="relative w-[calc(50%-18px)] rounded-2xl border p-2.5 text-left shadow-[0_10px_24px_-22px_rgba(0,0,0,0.35)] transition hover:brightness-[1.02]"
+                              className="relative w-full rounded-2xl border p-2.5 text-left shadow-[0_10px_24px_-22px_rgba(0,0,0,0.35)] transition hover:brightness-[1.02]"
                               style={{
                                 borderColor: `${branch.color}88`,
                                 backgroundColor: `${branch.color}20`,
@@ -313,7 +308,7 @@ export function TimelinePage() {
                             </button>
                           ) : (
                             <div
-                              className="relative w-[calc(50%-18px)] rounded-2xl border p-2.5 text-left shadow-[0_10px_24px_-22px_rgba(0,0,0,0.35)]"
+                              className="relative w-full rounded-2xl border p-2.5 text-left shadow-[0_10px_24px_-22px_rgba(0,0,0,0.35)]"
                               style={{
                                 borderColor: `${branch.color}88`,
                                 backgroundColor: `${branch.color}20`,
@@ -329,19 +324,6 @@ export function TimelinePage() {
                 </div>
               </section>
             ))}
-            <svg
-              aria-hidden
-              viewBox="0 0 180 80"
-              className="relative z-10 mx-auto -mt-1 h-20 w-44 text-foreground/25"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.4"
-              strokeLinecap="round"
-            >
-              <path d="M90 0 V24 C90 43 78 50 56 62 C41 70 24 75 8 80" />
-              <path d="M90 24 C90 43 102 50 124 62 C139 70 156 75 172 80" />
-              <path d="M90 0 V38" />
-            </svg>
           </div>
         )}
       </div>
