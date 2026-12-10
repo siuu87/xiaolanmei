@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
 import { Check, Minus, Plus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { periodSummary } from '@/lib/cycle';
-import { diaryDayKey, AUTHOR_LABEL } from '@/features/diary/diaryData';
+import { diaryDayKey } from '@/features/diary/diaryData';
 import { useDiaryStore } from '@/features/diary/diaryStore';
-import { generateDiaryFromMoments } from '@/lib/api/home';
 import {
   CollapsibleCalendar,
   type CalendarDayDecoration,
@@ -22,7 +20,6 @@ import {
   careMessage,
 } from './periodStore';
 import { useMemorialStore, memorialOnDate } from './memorialStore';
-import { useLifeStore } from '@/features/life/lifeStore';
 
 const WEEK_LABELS = ['日', '一', '二', '三', '四', '五', '六'];
 const PANEL_TITLE = 'text-[12px] font-medium text-muted-foreground';
@@ -33,12 +30,7 @@ const PANEL_TITLE = 'text-[12px] font-medium text-muted-foreground';
  * - 点击日期在卡片下方展开当天详情（农历 / 纪念日 / 节日 / 日记 / 经期）。
  * - 颜色走当前北欧 token，不再使用旧版深蓝。
  */
-export function CalendarCard({
-  onMomentDate,
-}: {
-  onMomentDate?: (date: string) => void;
-} = {}) {
-  const navigate = useNavigate();
+export function CalendarCard() {
   const entries = useDiaryStore((s) => s.entries);
   const loadDiary = useDiaryStore((s) => s.load);
   const records = usePeriodStore((s) => s.records);
@@ -47,27 +39,21 @@ export function CalendarCard({
   const toggleDay = usePeriodStore((s) => s.toggleDay);
   const memorialDays = useMemorialStore((s) => s.days);
   const loadMemorials = useMemorialStore((s) => s.load);
-  const lifeRecords = useLifeStore((s) => s.records);
-  const loadLife = useLifeStore((s) => s.load);
 
   useEffect(() => {
     loadMemorials();
     loadDiary();
-    loadLife();
-  }, [loadMemorials, loadDiary, loadLife]);
+  }, [loadMemorials, loadDiary]);
 
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [periodModalOpen, setPeriodModalOpen] = useState(false);
   const [almanacOpen, setAlmanacOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetDragY, setSheetDragY] = useState(0);
-  const [autoBusy, setAutoBusy] = useState(false);
-  const [autoHint, setAutoHint] = useState('');
   const sheetDragStart = useRef<number | null>(null);
   const sheetCloseTimer = useRef<number | null>(null);
 
   const [sy, sm, sd] = selectedDate ? selectedDate.split('-').map(Number) : [0, 0, 0];
-  const selectedKey = selectedDate ? `${sy}-${sm}-${sd}` : null;
   const selectedISO = selectedDate;
   const selectedWeek = selectedDate
     ? `星期${WEEK_LABELS[new Date(sy, sm - 1, sd).getDay()]}`
@@ -75,29 +61,7 @@ export function CalendarCard({
   const lunarText = selectedDate ? lunarTextOf(sy, sm, sd) : null;
   const selectedMemorial = selectedDate ? memorialOnDate(memorialDays, sy, sm, sd) : null;
   const selectedSpecial = selectedDate ? daySpecial(sy, sm, sd) : null;
-  const diaryOfDay = selectedKey
-    ? (entries.find((d) => diaryDayKey(d) === selectedKey) ?? null)
-    : null;
-  /** 23:30 由「此刻」整理出来的那一页；没有就退回当天任意一篇日记 */
-  const autoDiaryOfDay = selectedKey
-    ? (entries.find(
-        (d) =>
-          diaryDayKey(d) === selectedKey &&
-          d.time === '23:30' &&
-          (d.tags ?? []).includes('此刻'),
-      ) ?? null)
-    : null;
-  const shownDiaryOfDay = autoDiaryOfDay ?? diaryOfDay;
   const selectedPeriodIdx = selectedISO ? periodDayIndexOf(selectedISO, records) : null;
-  const quickOfDay = useMemo(
-    () =>
-      selectedISO
-        ? lifeRecords
-            .filter((r) => r.kind === 'quick' && r.date === selectedISO)
-            .sort((a, b) => (b.time || '').localeCompare(a.time || ''))
-        : [],
-    [lifeRecords, selectedISO],
-  );
 
   const next = predictNextStart(records, settings);
   const periodSummaryText = periodSummary(records, settings);
@@ -202,26 +166,6 @@ export function CalendarCard({
     }
   };
 
-  const generateFromMoments = async () => {
-    if (!selectedISO || autoBusy) return;
-    setAutoBusy(true);
-    setAutoHint('');
-    try {
-      const r = await generateDiaryFromMoments(selectedISO);
-      if (r.ok) {
-        await loadDiary();
-        setAutoHint(r.skipped ? '已经整理过了' : '已整理成 23:30 的日记');
-      } else {
-        setAutoHint(r.message || '这天的此刻还没法整理');
-      }
-    } catch {
-      setAutoHint('整理失败，晚点再试');
-    } finally {
-      setAutoBusy(false);
-      window.setTimeout(() => setAutoHint(''), 3200);
-    }
-  };
-
   const lastRecord = records.length > 0 ? records[records.length - 1] : null;
   const lastStart = lastRecord?.days[0] ?? null;
   const lastStartLabel = lastStart
@@ -255,15 +199,6 @@ export function CalendarCard({
               </span>
               <span className="ml-2 text-[11px] text-muted-foreground">{selectedWeek}</span>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                selectedKey && navigate(`/diary?date=${selectedKey}${diaryOfDay ? '' : '&new=1'}`)
-              }
-              className="text-[11px] font-medium text-muted-foreground transition hover:text-foreground"
-            >
-              {diaryOfDay ? '查看日记' : '记日记'} →
-            </button>
           </div>
 
           <div className="mt-3 space-y-2.5">
@@ -336,81 +271,6 @@ export function CalendarCard({
               </button>
             </div>
 
-            {shownDiaryOfDay && (
-              <button
-                type="button"
-                onClick={() => selectedKey && navigate(`/diary?date=${selectedKey}`)}
-                className="block w-full border-t border-border/50 pt-2.5 text-left"
-              >
-                <span className="flex items-center gap-1.5">
-                  <span className={PANEL_TITLE}>
-                    日记 · {AUTHOR_LABEL[shownDiaryOfDay.author]}
-                  </span>
-                  {autoDiaryOfDay && (
-                    <span className="rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-[9px] leading-none text-muted-foreground">
-                      23:30 · 由此刻整理
-                    </span>
-                  )}
-                </span>
-                <p className="mt-1 line-clamp-2 text-[11.5px] leading-5 text-foreground/70">
-                  {shownDiaryOfDay.content}
-                </p>
-              </button>
-            )}
-
-            {selectedISO && (
-              <div className="border-t border-border/50 pt-2.5">
-                <div className="flex items-center justify-between">
-                  <span className={PANEL_TITLE}>此刻</span>
-                  <button
-                    type="button"
-                    onClick={() => onMomentDate?.(selectedISO)}
-                    className="text-[11px] font-medium text-muted-foreground transition hover:text-foreground"
-                  >
-                    {quickOfDay.length > 0 ? '再记一条 →' : '留一句 →'}
-                  </button>
-                </div>
-                {quickOfDay.length > 0 ? (
-                  <div className="mt-1.5 space-y-1">
-                    {quickOfDay.slice(0, 3).map((r) => (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => onMomentDate?.(selectedISO)}
-                        className="flex w-full items-center gap-2 rounded-lg text-left text-[11px] text-foreground/70 transition hover:text-foreground"
-                      >
-                        <span className="shrink-0 tabular-nums text-muted-foreground/60">
-                          {r.time || '—'}
-                        </span>
-                        <span className="truncate">{r.title}</span>
-                        {r.category && <span className="shrink-0">{r.category}</span>}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="mt-1 text-[10.5px] text-muted-foreground/60">这天还没有此刻</p>
-                )}
-                {quickOfDay.length > 0 && (
-                  <div className="mt-2 flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      disabled={autoBusy || !!autoDiaryOfDay}
-                      onClick={() => void generateFromMoments()}
-                      className="rounded-full border border-border/70 px-2.5 py-1 text-[10px] font-medium text-foreground/70 transition disabled:opacity-55"
-                    >
-                      {autoBusy
-                        ? '整理中…'
-                        : autoDiaryOfDay
-                          ? '已整理 · 23:30'
-                          : '整理成日记 · 23:30'}
-                    </button>
-                    {autoHint && (
-                      <span className="truncate text-[9.5px] text-muted-foreground/60">{autoHint}</span>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         </DayDetailSheet>
       )}
