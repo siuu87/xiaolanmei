@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Check, Minus, Plus } from 'lucide-react';
+import { Check, Minus, Plus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { periodSummary } from '@/lib/cycle';
 import { diaryDayKey, AUTHOR_LABEL } from '@/features/diary/diaryData';
@@ -58,6 +58,10 @@ export function CalendarCard({
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [periodModalOpen, setPeriodModalOpen] = useState(false);
   const [almanacOpen, setAlmanacOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetDragY, setSheetDragY] = useState(0);
+  const sheetDragStart = useRef<number | null>(null);
+  const sheetCloseTimer = useRef<number | null>(null);
 
   const [sy, sm, sd] = selectedDate ? selectedDate.split('-').map(Number) : [0, 0, 0];
   const selectedKey = selectedDate ? `${sy}-${sm}-${sd}` : null;
@@ -116,7 +120,73 @@ export function CalendarCard({
   );
 
   const handleSelectDate = (date: string | null) => {
+    if (sheetCloseTimer.current !== null) {
+      window.clearTimeout(sheetCloseTimer.current);
+      sheetCloseTimer.current = null;
+    }
+    if (!date) setSheetOpen(false);
     setSelectedDate((prev) => (prev === date ? null : date));
+  };
+
+  const closeSheet = useCallback(() => {
+    setSheetOpen(false);
+    if (sheetCloseTimer.current !== null) window.clearTimeout(sheetCloseTimer.current);
+    sheetCloseTimer.current = window.setTimeout(() => {
+      setSelectedDate(null);
+      sheetCloseTimer.current = null;
+    }, 240);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (sheetCloseTimer.current !== null) window.clearTimeout(sheetCloseTimer.current);
+    },
+    [],
+  );
+
+  // 首次选中日期时，从底部升起；换日期时只换内容，不重复播动画。
+  useEffect(() => {
+    if (!selectedDate) return;
+    setSheetDragY(0);
+    if (sheetOpen) return;
+    const frame = window.requestAnimationFrame(() => setSheetOpen(true));
+    return () => window.cancelAnimationFrame(frame);
+    // sheetOpen 故意不放进依赖：只在“从无到有”时触发。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDate]);
+
+  // 抽屉打开时锁住页面滚动，并支持 Esc 关闭。
+  useEffect(() => {
+    if (!selectedDate) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeSheet();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [selectedDate, closeSheet]);
+
+  const startSheetDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    sheetDragStart.current = event.clientY;
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveSheetDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (sheetDragStart.current === null) return;
+    setSheetDragY(Math.max(0, event.clientY - sheetDragStart.current));
+  };
+  const endSheetDrag = () => {
+    if (sheetDragStart.current === null) return;
+    sheetDragStart.current = null;
+    if (sheetDragY > 84) {
+      setSheetDragY(0);
+      closeSheet();
+    } else {
+      setSheetDragY(0);
+    }
   };
 
   const lastRecord = records.length > 0 ? records[records.length - 1] : null;
@@ -127,12 +197,6 @@ export function CalendarCard({
 
   return (
     <div data-testid="calendar-card" className="relative overflow-hidden">
-      {almanacOpen && selectedDate && (
-        <div className="absolute inset-0 z-10">
-          <AlmanacPage y={sy} m={sm} d={sd} onBack={() => setAlmanacOpen(false)} />
-        </div>
-      )}
-
       <CollapsibleCalendar
         value={selectedDate}
         onChange={handleSelectDate}
@@ -143,7 +207,14 @@ export function CalendarCard({
       />
 
       {selectedDate && (
-        <div className="border-t border-border/60 px-4 pb-4 pt-3">
+        <DayDetailSheet
+          open={sheetOpen}
+          dragY={sheetDragY}
+          onClose={closeSheet}
+          onPointerDown={startSheetDrag}
+          onPointerMove={moveSheetDrag}
+          onPointerUp={endSheetDrag}
+        >
           <div className="flex items-baseline justify-between gap-3">
             <div>
               <span className="text-[14px] font-medium text-foreground">
@@ -280,7 +351,11 @@ export function CalendarCard({
               </div>
             )}
           </div>
-        </div>
+        </DayDetailSheet>
+      )}
+
+      {almanacOpen && selectedDate && (
+        <AlmanacPage y={sy} m={sm} d={sd} onBack={() => setAlmanacOpen(false)} />
       )}
 
       {periodModalOpen && (
@@ -292,6 +367,80 @@ export function CalendarCard({
         />
       )}
     </div>
+  );
+}
+
+/* ---------------------------- 日期详情底部抽屉 ---------------------------- */
+
+function DayDetailSheet({
+  open,
+  dragY,
+  onClose,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  children,
+}: {
+  open: boolean;
+  dragY: number;
+  onClose: () => void;
+  onPointerDown: (event: React.PointerEvent<HTMLDivElement>) => void;
+  onPointerMove: (event: React.PointerEvent<HTMLDivElement>) => void;
+  onPointerUp: () => void;
+  children: React.ReactNode;
+}) {
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[1400]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="日期详情"
+      data-testid="date-detail-sheet"
+    >
+      <button
+        type="button"
+        aria-label="关闭日期详情"
+        onClick={onClose}
+        className={cn(
+          'absolute inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity duration-300',
+          open ? 'opacity-100' : 'opacity-0',
+        )}
+      />
+
+      <div
+        className={cn(
+          'absolute inset-x-0 bottom-0 mx-auto flex max-h-[82dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-t-[26px] border border-b-0 border-border/70 bg-surface shadow-[0_-18px_60px_rgba(0,0,0,0.22)]',
+          dragY > 0 ? 'transition-none' : 'transition-transform duration-300 ease-out',
+          !open && 'translate-y-full',
+        )}
+        style={open ? { transform: `translateY(${dragY}px)` } : undefined}
+      >
+        <div
+          className="relative shrink-0 touch-none select-none"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+        >
+          <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-muted-foreground/25" />
+          <div className="h-4" />
+          <button
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={onClose}
+            aria-label="关闭"
+            className="absolute right-3 top-2 flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition active:bg-surface-2"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-[calc(env(safe-area-inset-bottom)+20px)]">
+          {children}
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 

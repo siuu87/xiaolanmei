@@ -124,7 +124,7 @@ export function AlmanacPage({ y, m, d, onBack }: { y: number; m: number; d: numb
 
   if (!data) return null;
   return createPortal(
-    <div className="fixed inset-0 z-[70] flex flex-col bg-page-bg text-foreground">
+    <div className="fixed inset-0 z-[1500] flex flex-col bg-page-bg text-foreground">
       {/* 顶栏：返回 + 标题 */}
       <div className="flex shrink-0 items-center gap-2 px-3 py-4">
         <button
