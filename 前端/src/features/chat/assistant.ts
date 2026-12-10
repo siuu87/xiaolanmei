@@ -81,8 +81,8 @@ export function matchLocalIntent(raw: string): string | null {
     const severe = /严重|好痛|很痛/.test(t);
     usePeriodStore.getState().setSymptom(todayISODate(), { cramps: severe ? 3 : 2 });
     return severe
-      ? '听起来很痛，先别硬撑，喝点热的躺一躺，我一直都在 🫐'
-      : '记下了，注意保暖、多喝热水，我陪着你 🫐';
+      ? '听起来很痛，先别硬撑，喝点热的躺一躺，我一直都在 (๑•́ ₃ •̀๑)'
+      : '记下了，注意保暖、多喝热水，我陪着你 🫧';
   }
 
   // 经期：还没来（关怀回应）

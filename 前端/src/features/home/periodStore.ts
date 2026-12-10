@@ -69,7 +69,13 @@ export function recordFor(iso: string, records: PeriodRecord[]): PeriodRecord | 
 
 // ---------- 关怀 ----------
 
-/** 小蓝莓的经期关怀语（默认基于今天，可传指定日期） */
+/**
+ * 经期关怀语（默认基于今天，可传指定日期）。
+ *
+ * 用户 2026-12-10：经期对话不要小蓝莓的标（🫐），换成可爱的颜文字/emoji，
+ * 由语气自己挑。这里不再出现任何品牌标记；模型对话侧由 prompts.ts 的
+ * PERIOD_STYLE_NOTE 约束，让它自己设计句尾表情，最多一个。
+ */
 export function careMessage(
   state: { records: PeriodRecord[]; settings: PeriodSettings },
   date: string = todayISODate(),
@@ -83,17 +89,17 @@ export function careMessage(
       if (sym.cramps >= 2) tips.push('痛经的话别硬撑，喝点热的、好好休息');
       if (sym.mood === 'sad') tips.push('看起来有点难受，我陪着你');
     }
-    if (tips.length) return `经期第 ${idx} 天，${tips.join('，')} 🫐`;
-    return `经期第 ${idx} 天，注意保暖、别贪凉～ 🫐`;
+    if (tips.length) return `经期第 ${idx} 天，${tips.join('，')} (๑•́ ₃ •̀๑)`;
+    return `经期第 ${idx} 天，注意保暖、别贪凉～ 🌷`;
   }
   const next = predictNextStart(state.records, state.settings);
   if (next) {
     const d = diffDays(date, next);
-    if (d < 0) return `预测经期已经推迟 ${-d} 天了，来了记得告诉我 🫐`;
-    if (d === 0) return '预测经期就是这一天，来了吗？ 🫐';
-    return `距离预测经期还有 ${d} 天，提前准备好～ 🫐`;
+    if (d < 0) return `预测经期已经推迟 ${-d} 天了，来了记得告诉我 🌷`;
+    if (d === 0) return '预测经期就是这一天，来了吗？ 🫧';
+    return `距离预测经期还有 ${d} 天，提前准备好～ 🫧`;
   }
-  return '记录一次经期，我就能帮你预测下一次 🫐';
+  return '记录一次经期，我就能帮你预测下一次 🌷';
 }
 
 // ---------- store ----------

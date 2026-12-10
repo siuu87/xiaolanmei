@@ -20,6 +20,10 @@ import { getProfileInjection } from '../services/userProfile.js';
  */
 const ANNIVERSARY = PERSONA_ANNIVERSARY_FALLBACK;
 
+/** 经期/身体不适的对话：不要品牌标记，句尾可爱表情由模型自己按语境挑。 */
+const PERIOD_TALK_RE = /经期|生理期|月经|大姨妈|姨妈|痛经|例假|肚子疼|肚子痛|腰酸/;
+const PERIOD_STYLE_NOTE = `【经期对话】这轮在聊经期或身体不适：不要自称“小蓝莓”，不要出现“小蓝莓”、🫐、品牌名、署名或名字前缀；像亲近的人自然说话。可以在句尾自然带一个可爱的颜文字或 emoji（例如 ˶ᵔ ᵕ ᵔ˶、(๑•́ ₃ •̀๑)、🌷、🫧），由你根据语气自己挑，最多一个，不要每句都加，也不要堆叠。`;
+
 /** 距恋爱起点的整天数（按本地日期算，避免时区把日期算偏一天）；起点未设置/无效时返回 0 */
 function loveDaysSince(iso: string, now: Date): number {
   if (!iso) return 0;
@@ -127,6 +131,7 @@ export function buildSystemPrompt(
   );
   // 手边观察手记（2026-11-29）：只拼 1-5 节，放在静态人设之后，保护前段缓存
   const profileBlock = getProfileInjection();
+  const periodTalk = (ctx?.recentMessages ?? []).some((m) => PERIOD_TALK_RE.test(m));
   const blocks = [
     render(style.before),
     parts.slice(0, cut),
@@ -137,6 +142,7 @@ export function buildSystemPrompt(
     ...(hasDiet ? [[DIET_GRADING_BLOCK]] : []),
     [styleBlock],
     [timeSense],
+    ...(periodTalk ? [[PERIOD_STYLE_NOTE]] : []),
   ];
   return blocks
     .filter((b) => b.length)
