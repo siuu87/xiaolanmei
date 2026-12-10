@@ -18,26 +18,27 @@ import {
   Images,
   ImagePlus,
   Loader2,
+  MessageCircle,
   RefreshCw,
   Sparkles,
-  Trash2,
-  X,
 } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { PageShell } from '@/components/PageShell';
 import { ExitButton } from '@/components/ExitButton';
 import { cn } from '@/lib/utils';
-import { createPortal } from 'react-dom';
 import {
   GALLERY_CATEGORIES,
   classifyGallery,
   deleteGalleryItem,
   getRememberMeStatus,
   listGallery,
+  requestPhotoNote,
   syncChatImages,
   uploadToGallery,
   type GalleryItemDTO,
   type RememberMeStatus,
 } from '@/lib/api/gallery';
+import { PhotoAlbumViewer } from './PhotoAlbumViewer';
 
 type Tab = 'wall' | 'remember';
 type CatFilter = '全部' | '未分类' | (typeof GALLERY_CATEGORIES)[number];
@@ -105,7 +106,7 @@ function PhotoWall() {
   const [items, setItems] = useState<GalleryItemDTO[] | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadErr, setUploadErr] = useState('');
-  const [viewing, setViewing] = useState<GalleryItemDTO | null>(null);
+  const [viewIndex, setViewIndex] = useState<number | null>(null);
   const [cat, setCat] = useState<CatFilter>('全部');
   const [syncing, setSyncing] = useState(false);
   const [classifying, setClassifying] = useState(false);
@@ -241,7 +242,11 @@ function PhotoWall() {
 
   const remove = async (id: string) => {
     setItems((prev) => (prev ? prev.filter((g) => g.id !== id) : prev));
-    setViewing(null);
+    setViewIndex((prev) => {
+      if (prev == null) return null;
+      const nextLength = Math.max(0, filtered.length - 1);
+      return nextLength === 0 ? null : Math.min(prev, nextLength - 1);
+    });
     void deleteGalleryItem(id).catch(() => {});
   };
 
@@ -359,7 +364,7 @@ function PhotoWall() {
                   <button
                     key={g.id}
                     type="button"
-                    onClick={() => setViewing(g)}
+                    onClick={() => setViewIndex(filtered.findIndex((x) => x.id === g.id))}
                     data-testid="photo-cell"
                     className="group relative aspect-square overflow-hidden rounded-[10px] bg-surface-2"
                   >
@@ -379,6 +384,14 @@ function PhotoWall() {
                         待整理
                       </span>
                     )}
+                    {g.hisNote ? (
+                      <span
+                        title="有他留下的话"
+                        className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/45 text-white/90 backdrop-blur"
+                      >
+                        <MessageCircle size={10} />
+                      </span>
+                    ) : null}
                   </button>
                 ))}
               </div>
@@ -387,75 +400,24 @@ function PhotoWall() {
         </div>
       )}
 
-      {/* 大图回看：portal 到 body，z 走浮层规矩（>1200） */}
-      {viewing &&
-        createPortal(
-          <div
-            data-testid="photo-viewer"
-            className="fixed inset-0 z-[1600] flex flex-col bg-black"
-            onClick={() => setViewing(null)}
-          >
-            <div className="flex items-center justify-between p-4" style={{ paddingTop: 'calc(var(--safe-t, 0px) + 1rem)' }}>
-              <span className="text-[12px] text-white/70">
-                {dayLabel(viewing.takenAt ?? viewing.createdAt)}
-              </span>
-              <button
-                type="button"
-                aria-label="关闭"
-                onClick={() => setViewing(null)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition active:scale-95"
-              >
-                <X size={17} />
-              </button>
-            </div>
-            <div className="flex flex-1 items-center justify-center px-4 pb-4">
-              <img
-                src={viewing.url}
-                alt={viewing.name ?? ''}
-                decoding="async"
-                onClick={(e) => e.stopPropagation()}
-                className="max-h-full max-w-full rounded-lg object-contain"
-              />
-            </div>
-            <div
-              className="flex items-center justify-between gap-3 p-5"
-              style={{ paddingBottom: 'calc(var(--safe-b, 0px) + 1.25rem)' }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[12px] text-white/80">
-                  {viewing.note || viewing.name || ''}
-                </p>
-                <p className="mt-0.5 truncate text-[10.5px] text-white/45">
-                  {viewing.category ? `#${viewing.category}` : '他还没整理这张'}
-                  {viewing.tags.length ? ` · ${viewing.tags.map((t) => `#${t}`).join(' ')}` : ''}
-                </p>
-              </div>
-              {!viewing.category ? (
-                <button
-                  type="button"
-                  aria-label="让他整理这张照片"
-                  data-testid="photo-classify-one"
-                  onClick={() => void classify([viewing.id])}
-                  disabled={classifying}
-                  className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-amber-500/20 px-3 text-[11.5px] text-amber-300 transition active:scale-95 disabled:opacity-50"
-                >
-                  <Sparkles size={13} /> 让他整理
-                </button>
-              ) : null}
-              <button
-                type="button"
-                aria-label="删除这张照片"
-                data-testid="photo-delete"
-                onClick={() => void remove(viewing.id)}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-red-300 transition active:scale-95"
-              >
-                <Trash2 size={16} />
-              </button>
-            </div>
-          </div>,
-          document.body,
-        )}
+      {viewIndex != null && filtered[viewIndex]
+        ? createPortal(
+            <PhotoAlbumViewer
+              items={filtered}
+              index={viewIndex}
+              onIndex={setViewIndex}
+              onClose={() => setViewIndex(null)}
+              onDelete={(item) => void remove(item.id)}
+              onClassify={(id) => void classify([id])}
+              classifying={classifying}
+              onNoteUpdated={(id, note) =>
+                setItems((prev) => (prev ? prev.map((g) => (g.id === id ? { ...g, hisNote: note } : g)) : prev))
+              }
+              onRequestNote={requestPhotoNote}
+            />,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

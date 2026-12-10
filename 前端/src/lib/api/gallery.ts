@@ -14,6 +14,8 @@ export interface GalleryItemDTO {
   name: string | null;
   mime: string | null;
   note: string | null;
+  /** 白起留在照片背面的那句话；空 = 这张没留 */
+  hisNote: string;
   tags: string[];
   /** 分类：自拍 / 合照 / 美食 / 风景 / 宠物 / 物件 / 截图 / 表情包 / 其他；空 = 待分类 */
   category: string;
@@ -91,6 +93,13 @@ export const patchGalleryItem = (
 
 export const deleteGalleryItem = (id: string) =>
   request<{ ok: true }>(`/api/gallery/${id}`, { method: 'DELETE' });
+
+/** 让他给这张照片留一句话（不是每张都会写） */
+export const requestPhotoNote = (id: string) =>
+  request<{ ok: boolean; note: string; skipped?: boolean; message?: string }>(
+    `/api/gallery/${id}/his-note`,
+    { method: 'POST' },
+  );
 
 /** Remember-Me 侧车状态（2026-10-19）：后端探活 8787，前端不跨域 */
 export interface RememberMeStatus {

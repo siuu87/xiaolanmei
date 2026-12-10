@@ -196,6 +196,78 @@ export async function classifyIds(ids: string[]): Promise<ClassifyResult> {
   return classifyRows(pending, pending.length);
 }
 
+/** 写在照片背面的那句话：不是每张都写，让模型自己判断值不值得 */
+const HIS_NOTE_PROMPT = [
+  '你是白起，正在整理你们一起留下的照片。',
+  '看这张照片，只有当你真的被这一刻打动、或它值得被记住时，才在照片背面写一句话。',
+  '普通照片、截图、表情包、随手拍，不要硬写。',
+  '如果写：第一人称、像写在拍立得背面的短句，18 个字以内，不要解释，不要说“这张照片”。',
+  '只输出 JSON：{"his_note":"..."}；不写就输出 {"his_note":""}。',
+].join('\n');
+
+function parseHisNote(raw: string): string | null {
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    const obj = JSON.parse(raw.slice(start, end + 1)) as { his_note?: unknown };
+    return typeof obj.his_note === 'string' ? obj.his_note.trim().slice(0, 40) : '';
+  } catch {
+    return null;
+  }
+}
+
+export interface HisNoteResult {
+  ok: boolean;
+  note: string;
+  skipped?: boolean;
+  message?: string;
+}
+
+/** 给一张照片生成「他的话」；已经写过就直接返回 */
+export async function composeHisNote(id: string): Promise<HisNoteResult> {
+  const row = db.select().from(galleryItems).all().find((g) => g.id === id && g.deletedAt == null);
+  if (!row) return { ok: false, note: '', message: '照片不存在' };
+  if (row.hisNote?.trim()) return { ok: true, note: row.hisNote.trim() };
+  if (row.category === '截图' || row.category === '表情包') {
+    return { ok: true, note: '', skipped: true, message: '这张不适合留话' };
+  }
+  const vision = getVisionConfig();
+  const model = vision.model || getModelConfig().model;
+  if (!model) return { ok: true, note: '', skipped: true, message: '未配置识图模型' };
+  const dataUrl = imageDataUrl(row.url);
+  if (!dataUrl) return { ok: false, note: '', message: '图片文件读不到' };
+  const adapterCfg = vision.baseUrl
+    ? { baseUrl: vision.baseUrl, apiKey: vision.apiKey ?? '' }
+    : getAdapterConfig(vision.stationId);
+  const adapter = openaiCompatibleAdapter(adapterCfg);
+  const when = new Date(row.takenAt ?? row.createdAt).toLocaleDateString('zh-CN');
+  try {
+    const r = await adapter.complete({
+      model,
+      messages: [
+        { role: 'system', content: HIS_NOTE_PROMPT },
+        {
+          role: 'user',
+          content: `日期：${when}\n分类：${row.category || '未分类'}\n已有描述：${row.note || '无'}\n请看看这张照片。`,
+          images: [dataUrl],
+        },
+      ],
+    });
+    const note = parseHisNote(r.content ?? '');
+    if (note === null) return { ok: false, note: '', message: '模型返回格式不对' };
+    if (note) {
+      db.update(galleryItems)
+        .set({ hisNote: note, updatedAt: Date.now() })
+        .where(eq(galleryItems.id, id))
+        .run();
+    }
+    return { ok: true, note, skipped: !note };
+  } catch (err) {
+    return { ok: false, note: '', message: (err as Error).message };
+  }
+}
+
 /* ------------------------- 自动队列（进程内串行） ------------------------- */
 
 let chain: Promise<unknown> = Promise.resolve();

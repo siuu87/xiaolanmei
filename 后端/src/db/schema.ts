@@ -1050,6 +1050,8 @@ export const galleryItems = sqliteTable('gallery_items', {
   name: text('name'),
   mime: text('mime'),
   note: text('note'), // 一句话说明（用户可以写，AI 以后也能写）
+  /** 白起留在照片背面的那句话：只有值得记的照片才写，空 = 没留 */
+  hisNote: text('his_note'),
   tags: text('tags'), // JSON: string[]
   /** 分类（2026-11-24）：自拍 / 合照 / 美食 / 风景 / 宠物 / 物件 / 截图 / 表情包 / 其他；空 = 待分类 */
   category: text('category').notNull().default(''),

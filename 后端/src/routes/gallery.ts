@@ -4,7 +4,14 @@ import { db } from '../db/client.js';
 import { galleryItems } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
 import { syncChatImages } from '../services/gallerySync.js';
-import { GALLERY_CATEGORIES, classifyIds, classifyPending, hasVisionModel, queueAutoClassify } from '../services/galleryAI.js';
+import {
+  GALLERY_CATEGORIES,
+  classifyIds,
+  classifyPending,
+  composeHisNote,
+  hasVisionModel,
+  queueAutoClassify,
+} from '../services/galleryAI.js';
 
 /**
  * 相册（together → gallery）：本地优先的图片墙。
@@ -62,6 +69,7 @@ interface GalleryBody {
   name?: string;
   mime?: string;
   note?: string;
+  hisNote?: string;
   tags?: unknown;
   category?: string;
   takenAt?: number;
@@ -84,6 +92,7 @@ function toDTO(g: ReturnType<typeof liveRows>[number]) {
     name: g.name,
     mime: g.mime,
     note: g.note,
+    hisNote: g.hisNote ?? '',
     tags: readTags(g.tags),
     category: g.category,
     takenAt: g.takenAt,
@@ -144,6 +153,7 @@ export async function galleryRoutes(app: FastifyInstance): Promise<void> {
         name: body.name ?? null,
         mime: body.mime ?? null,
         note: body.note ?? null,
+        hisNote: body.hisNote?.trim() || null,
         tags: JSON.stringify(parseTags(body.tags)),
         category: normalizeCategory(body.category),
         takenAt: body.takenAt ?? ts,
@@ -162,6 +172,7 @@ export async function galleryRoutes(app: FastifyInstance): Promise<void> {
     const set: Record<string, unknown> = { updatedAt: now() };
     if (body.name !== undefined) set.name = body.name;
     if (body.note !== undefined) set.note = body.note;
+    if (body.hisNote !== undefined) set.hisNote = body.hisNote.trim() || null;
     if (body.tags !== undefined) set.tags = JSON.stringify(parseTags(body.tags));
     if (body.category !== undefined) set.category = normalizeCategory(body.category);
     if (body.takenAt !== undefined) set.takenAt = body.takenAt;
@@ -217,6 +228,15 @@ export async function galleryRoutes(app: FastifyInstance): Promise<void> {
       return;
     }
     return result;
+  });
+
+  /**
+   * 让白起给一张照片留一句话（写在拍立得背面）。
+   * 不是每张都会写：模型自己判断；截图/表情包直接跳过。
+   */
+  app.post('/gallery/:id/his-note', async (req) => {
+    const { id } = req.params as { id: string };
+    return composeHisNote(id);
   });
 
   /**

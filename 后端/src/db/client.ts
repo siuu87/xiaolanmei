@@ -117,6 +117,7 @@ CREATE TABLE IF NOT EXISTS gallery_items (
   name TEXT,
   mime TEXT,
   note TEXT,
+  his_note TEXT,
   tags TEXT,
   taken_at INTEGER,
   sort_order INTEGER NOT NULL DEFAULT 0,
@@ -1226,6 +1227,10 @@ export function initDatabase(): void {
   const galleryCols = sqlite.prepare(`PRAGMA table_info(gallery_items)`).all() as { name: string }[];
   if (!galleryCols.some((c) => c.name === 'category')) {
     sqlite.exec(`ALTER TABLE gallery_items ADD COLUMN category TEXT NOT NULL DEFAULT ''`);
+  }
+  // 照片背面的「他的话」：不是每张都有，只有值得记的照片才写
+  if (!galleryCols.some((c) => c.name === 'his_note')) {
+    sqlite.exec(`ALTER TABLE gallery_items ADD COLUMN his_note TEXT`);
   }
 
   // 世界书（2026-11-25）：按关键词 / 常驻 / 扫描深度注入，向 SillyTavern 世界书靠拢
