@@ -39,6 +39,7 @@ export function PhotoAlbumViewer({
   const [noteMsg, setNoteMsg] = useState('');
   const touch = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const suppressTap = useRef(false);
+  const autoTried = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     setNoteBusy(false);
@@ -52,6 +53,27 @@ export function PhotoAlbumViewer({
       document.body.style.overflow = prev;
     };
   }, []);
+
+  // 打开一张没写过的照片时，先让他自己看；值不值得留由模型决定。
+  // 失败/没配模型就静默停下，不打扰用户；手动按钮仍可再试。
+  useEffect(() => {
+    if (!item || item.hisNote || autoTried.current.has(item.id)) return;
+    autoTried.current.add(item.id);
+    let alive = true;
+    setNoteBusy(true);
+    void onRequestNote(item.id)
+      .then((r) => {
+        if (!alive || !r.note) return;
+        onNoteUpdated(item.id, r.note);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setNoteBusy(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [item, onNoteUpdated, onRequestNote]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -229,7 +251,9 @@ export function PhotoAlbumViewer({
                 </>
               ) : (
                 <div className="flex items-center justify-between gap-2 py-1">
-                  <span className="text-[9px] tracking-[0.12em] text-[#a59a88]">这张没有留下字</span>
+                  <span className="text-[9px] tracking-[0.12em] text-[#a59a88]">
+                    {noteBusy ? '他在看这张…' : '这张没有留下字'}
+                  </span>
                   <button
                     type="button"
                     onClick={(e) => {
