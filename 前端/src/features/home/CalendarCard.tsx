@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { periodSummary } from '@/lib/cycle';
 import { diaryDayKey, AUTHOR_LABEL } from '@/features/diary/diaryData';
 import { useDiaryStore } from '@/features/diary/diaryStore';
+import { generateDiaryFromMoments } from '@/lib/api/home';
 import {
   CollapsibleCalendar,
   type CalendarDayDecoration,
@@ -60,6 +61,8 @@ export function CalendarCard({
   const [almanacOpen, setAlmanacOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetDragY, setSheetDragY] = useState(0);
+  const [autoBusy, setAutoBusy] = useState(false);
+  const [autoHint, setAutoHint] = useState('');
   const sheetDragStart = useRef<number | null>(null);
   const sheetCloseTimer = useRef<number | null>(null);
 
@@ -75,6 +78,16 @@ export function CalendarCard({
   const diaryOfDay = selectedKey
     ? (entries.find((d) => diaryDayKey(d) === selectedKey) ?? null)
     : null;
+  /** 23:30 由「此刻」整理出来的那一页；没有就退回当天任意一篇日记 */
+  const autoDiaryOfDay = selectedKey
+    ? (entries.find(
+        (d) =>
+          diaryDayKey(d) === selectedKey &&
+          d.time === '23:30' &&
+          (d.tags ?? []).includes('此刻'),
+      ) ?? null)
+    : null;
+  const shownDiaryOfDay = autoDiaryOfDay ?? diaryOfDay;
   const selectedPeriodIdx = selectedISO ? periodDayIndexOf(selectedISO, records) : null;
   const quickOfDay = useMemo(
     () =>
@@ -186,6 +199,26 @@ export function CalendarCard({
       closeSheet();
     } else {
       setSheetDragY(0);
+    }
+  };
+
+  const generateFromMoments = async () => {
+    if (!selectedISO || autoBusy) return;
+    setAutoBusy(true);
+    setAutoHint('');
+    try {
+      const r = await generateDiaryFromMoments(selectedISO);
+      if (r.ok) {
+        await loadDiary();
+        setAutoHint(r.skipped ? '已经整理过了' : '已整理成 23:30 的日记');
+      } else {
+        setAutoHint(r.message || '这天的此刻还没法整理');
+      }
+    } catch {
+      setAutoHint('整理失败，晚点再试');
+    } finally {
+      setAutoBusy(false);
+      window.setTimeout(() => setAutoHint(''), 3200);
     }
   };
 
@@ -303,15 +336,24 @@ export function CalendarCard({
               </button>
             </div>
 
-            {diaryOfDay && (
+            {shownDiaryOfDay && (
               <button
                 type="button"
                 onClick={() => selectedKey && navigate(`/diary?date=${selectedKey}`)}
                 className="block w-full border-t border-border/50 pt-2.5 text-left"
               >
-                <span className={PANEL_TITLE}>日记 · {AUTHOR_LABEL[diaryOfDay.author]}</span>
+                <span className="flex items-center gap-1.5">
+                  <span className={PANEL_TITLE}>
+                    日记 · {AUTHOR_LABEL[shownDiaryOfDay.author]}
+                  </span>
+                  {autoDiaryOfDay && (
+                    <span className="rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-[9px] leading-none text-muted-foreground">
+                      23:30 · 由此刻整理
+                    </span>
+                  )}
+                </span>
                 <p className="mt-1 line-clamp-2 text-[11.5px] leading-5 text-foreground/70">
-                  {diaryOfDay.content}
+                  {shownDiaryOfDay.content}
                 </p>
               </button>
             )}
@@ -347,6 +389,25 @@ export function CalendarCard({
                   </div>
                 ) : (
                   <p className="mt-1 text-[10.5px] text-muted-foreground/60">这天还没有此刻</p>
+                )}
+                {quickOfDay.length > 0 && (
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      disabled={autoBusy || !!autoDiaryOfDay}
+                      onClick={() => void generateFromMoments()}
+                      className="rounded-full border border-border/70 px-2.5 py-1 text-[10px] font-medium text-foreground/70 transition disabled:opacity-55"
+                    >
+                      {autoBusy
+                        ? '整理中…'
+                        : autoDiaryOfDay
+                          ? '已整理 · 23:30'
+                          : '整理成日记 · 23:30'}
+                    </button>
+                    {autoHint && (
+                      <span className="truncate text-[9.5px] text-muted-foreground/60">{autoHint}</span>
+                    )}
+                  </div>
                 )}
               </div>
             )}

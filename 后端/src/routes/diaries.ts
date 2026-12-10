@@ -4,6 +4,7 @@ import { db } from '../db/client.js';
 import { diaries, diaryBooks, diaryPageLocks, diarySlips, diaryStickers, conversations, messages } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
 import { taSlipLine, type SlipScene } from '../services/diaryVoice.js';
+import { generateDiaryFromMoments } from '../services/diaryMomentAuto.js';
 
 /**
  * 日记路由（阶段 7 收尾）：情侣双方日记的持久化。
@@ -249,6 +250,29 @@ export async function diaryRoutes(app: FastifyInstance): Promise<void> {
     const ts = now();
     db.update(diarySlips).set({ deletedAt: ts, updatedAt: ts }).where(eq(diarySlips.id, id)).run();
     return { ok: true };
+  });
+
+  /**
+   * 此刻 → 日记：把某天的 quick 记录整理成 23:30 的一页。
+   * 默认不覆盖已整理的那条；`force: true` 才重写（前端只有「重新整理」会传）。
+   */
+  app.post('/diary/auto-moment', async (req, reply) => {
+    const body = (req.body ?? {}) as { date?: string; force?: boolean };
+    const date = body.date?.trim();
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      reply.code(400).send({ message: 'date 需要 YYYY-MM-DD' });
+      return;
+    }
+    const result = await generateDiaryFromMoments(date, { force: body.force === true });
+    if (!result.ok && result.reason === 'empty') {
+      reply.code(200).send({ ok: false, reason: 'empty', message: '这天还没有此刻' });
+      return;
+    }
+    if (!result.ok) {
+      reply.code(500).send({ ok: false, reason: 'failed', message: '整理失败' });
+      return;
+    }
+    return result;
   });
 
   // ---- 日记条目 ----

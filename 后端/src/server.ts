@@ -76,6 +76,7 @@ import { seedBuiltinSkills } from './services/skillEngine.js';
 import { seedPersonaModules } from './persona/seed.js';
 import { startMailScheduler } from './services/mailScheduler.js';
 import { startGalleryAutoClassify } from './services/galleryAI.js';
+import { startDiaryMomentScheduler } from './services/diaryMomentAuto.js';
 
 async function main(): Promise<void> {
   // 初始化数据库（建表，幂等）
@@ -110,6 +111,8 @@ async function main(): Promise<void> {
 
   // 深夜来信：AI 不定时抓取（启动后自己跑，失败静默重试）
   startMailScheduler();
+  // 23:30 把当天的「此刻」整理成日记（失败静默，第二天再来）
+  startDiaryMomentScheduler();
   await app.register(tokenStatsRoutes, { prefix: '/api' });
   await app.register(billingRoutes, { prefix: '/api' });
   await app.register(diaryRoutes, { prefix: '/api' });

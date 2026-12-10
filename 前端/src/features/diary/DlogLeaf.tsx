@@ -93,7 +93,7 @@ export function DlogLeaf({
    */
   const marks =
     entries.length > 0
-      ? `${entries.length} 个时刻${photos > 0 ? ` · ${photos} 张` : ''}`
+      ? `${entries.length} 篇${photos > 0 ? ` · ${photos} 张` : ''}`
       : stickers.length > 0 || slips.length > 0
         ? [
             stickers.length > 0 ? `贴了 ${stickers.length} 张` : '',
@@ -186,6 +186,11 @@ export function DlogLeaf({
                       <span className="inline-block -rotate-[1.2deg] bg-[#f2e8d2] px-1.5 py-[3px] text-[10px] leading-none tabular-nums text-[#6b6353] dark:bg-[#413a31] dark:text-[#c3b9a7]">
                         {(e.time && prettyTime(e.time)) || `第 ${i + 1} 条`}
                       </span>
+                      {(e.tags ?? []).includes('此刻') && (
+                        <span className="text-[9px] leading-none tracking-[0.04em] text-ink/35">
+                          由此刻整理
+                        </span>
+                      )}
                       <span className="flex-1" />
                       {canWrite && (
                         <span className="flex items-center gap-0.5">

@@ -16,6 +16,19 @@ export const patchDiary = (
 ) => request<{ ok: true }>(`/api/diaries/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
 export const deleteDiary = (id: string) =>
   request<{ ok: true }>(`/api/diaries/${id}`, { method: 'DELETE' });
+/** 把某天的「此刻」整理成 23:30 的一页日记；默认不覆盖已整理的那条 */
+export const generateDiaryFromMoments = (date: string, force = false) =>
+  request<{
+    ok: boolean;
+    reason?: 'empty' | 'exists' | 'failed';
+    entryId?: string;
+    content?: string;
+    skipped?: boolean;
+    message?: string;
+  }>('/api/diary/auto-moment', {
+    method: 'POST',
+    body: JSON.stringify({ date, force }),
+  });
 
 // ---- 日记本（封面墙）----
 export const listDiaryBooks = () => request<DiaryBook[]>('/api/diary/books');
