@@ -4,6 +4,7 @@ import type { DiaryBook, DiaryEntry, DiarySlip, DiarySticker } from './diaryData
 import { HAND_FONT, prettyTime, weekdayOf } from './diaryData';
 import type { PageBox } from './pageLayout';
 import { PaperTexture } from './InkShapes';
+import { DiaryCollage } from './DiaryCollage';
 import { PhotoViewer } from './PhotoViewer';
 import { SlipLayer } from './SlipLayer';
 import { StickerLayer } from './StickerLayer';
@@ -123,6 +124,16 @@ export function DlogLeaf({
           margin={14}
         />
       </div>
+
+      {/* 每日拼贴底：按日期稳定抽一版；TA 的日记可能纯文字或只贴一点 */}
+      <DiaryCollage
+        date={date}
+        bookId={book.id}
+        kind={book.kind}
+        w={box.w}
+        h={box.h}
+        hasContent={entries.length > 0}
+      />
 
       <div className="relative z-10 flex h-full w-full flex-col">
         {/* 页眉：大字日期 + 星期 / 右上是这天的心情和条数 */}
