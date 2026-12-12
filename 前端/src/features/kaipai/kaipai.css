@@ -1,0 +1,279 @@
+/* 开拍 · IF 小剧场（V5 沉浸式设计，2026-12-13）
+   独立于主站 token，避免影响聊天/小屋的浅色主题。 */
+
+.kp-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  overflow: hidden;
+  background: #070b0d;
+  color: #f2eadf;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.kp-bg,
+.kp-bg img,
+.kp-veil,
+.kp-grain {
+  position: absolute;
+  inset: 0;
+}
+.kp-bg { overflow: hidden; }
+.kp-bg img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 42%;
+  filter: saturate(0.72) contrast(1.06) brightness(0.72);
+  transform: scale(1.04);
+}
+.kp-veil {
+  background:
+    linear-gradient(180deg, rgba(4, 7, 9, 0.55) 0%, rgba(4, 7, 9, 0.08) 30%, rgba(4, 7, 9, 0.35) 62%, rgba(4, 7, 9, 0.96) 100%),
+    radial-gradient(ellipse at 20% 20%, rgba(216, 164, 106, 0.1), transparent 40%),
+    radial-gradient(ellipse at 80% 70%, rgba(63, 95, 105, 0.1), transparent 45%);
+}
+.kp-grain {
+  z-index: 20;
+  pointer-events: none;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.7'/%3E%3C/svg%3E");
+}
+
+.kp-nav {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(14px, env(safe-area-inset-top)) 18px 0;
+  height: 52px;
+}
+.kp-icon {
+  display: flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(242, 234, 223, 0.14);
+  border-radius: 50%;
+  background: rgba(7, 11, 13, 0.12);
+  color: #f2eadf;
+  font-size: 15px;
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+.kp-icon:active { transform: scale(0.94); }
+.kp-mark {
+  font-size: 8px;
+  letter-spacing: 0.34em;
+  color: rgba(242, 234, 223, 0.48);
+}
+.kp-mark b { font-weight: 500; color: #e6c39b; }
+
+.kp-lobby {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  height: calc(100% - 52px);
+  flex-direction: column;
+  padding: 34px 26px max(24px, env(safe-area-inset-bottom));
+}
+.kp-eyebrow {
+  font-size: 8px;
+  letter-spacing: 0.28em;
+  color: #d8a46a;
+  text-transform: uppercase;
+}
+.kp-title {
+  margin-top: 13px;
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: clamp(44px, 13vw, 58px);
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+  color: #f6efe5;
+}
+.kp-title em { font-style: normal; color: #e6c39b; }
+.kp-sub {
+  margin-top: 15px;
+  max-width: 290px;
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: 12.5px;
+  line-height: 2;
+  color: rgba(242, 234, 223, 0.62);
+}
+.kp-rule { width: 88px; height: 1px; margin-top: 22px; background: linear-gradient(90deg, #d8a46a, transparent); opacity: 0.55; }
+.kp-grow { flex: 1; }
+.kp-meta { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; font-size: 8px; letter-spacing: 0.14em; color: rgba(242, 234, 223, 0.38); }
+.kp-dot { width: 3px; height: 3px; border-radius: 50%; background: #d8a46a; opacity: 0.8; }
+.kp-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px;
+  border: 1px solid rgba(242, 234, 223, 0.14);
+  background: rgba(10, 16, 18, 0.42);
+  backdrop-filter: blur(18px);
+}
+.kp-avatar {
+  display: flex;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid rgba(216, 164, 106, 0.28);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, rgba(216, 164, 106, 0.35), transparent 55%), linear-gradient(145deg, #222b2c, #090d0f);
+  color: #e6c39b;
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: 17px;
+}
+.kp-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.kp-who { min-width: 0; flex: 1; }
+.kp-who b { display: block; font-family: "Noto Serif SC", "Songti SC", STSong, serif; font-size: 14px; font-weight: 500; letter-spacing: 0.03em; }
+.kp-who span { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8px; letter-spacing: 0.06em; color: #a69b8c; }
+.kp-statusline { flex: none; text-align: right; font-size: 7.5px; line-height: 1.5; letter-spacing: 0.08em; color: #d8a46a; }
+.kp-primary {
+  display: flex;
+  width: 100%;
+  height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding: 0 17px;
+  border: 0;
+  background: #f2eadf;
+  color: #101416;
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.kp-primary:active { opacity: 0.85; }
+.kp-primary span { font-size: 16px; line-height: 1; }
+.kp-secondary {
+  margin-top: 11px;
+  padding: 4px 0 0;
+  border: 0;
+  background: transparent;
+  color: rgba(242, 234, 223, 0.42);
+  font-family: inherit;
+  font-size: 8px;
+  letter-spacing: 0.12em;
+  text-align: center;
+  cursor: pointer;
+}
+.kp-secondary b { font-weight: 400; color: rgba(242, 234, 223, 0.72); }
+.kp-plays { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 8px; scrollbar-width: none; }
+.kp-plays::-webkit-scrollbar { display: none; }
+.kp-play-chip {
+  flex: none;
+  max-width: 150px;
+  padding: 7px 10px;
+  border: 1px solid rgba(242, 234, 223, 0.12);
+  background: rgba(10, 16, 18, 0.36);
+  color: rgba(242, 234, 223, 0.68);
+  font-family: inherit;
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  text-align: left;
+  cursor: pointer;
+}
+.kp-play-chip b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e6c39b; font-weight: 500; }
+.kp-play-chip span { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(242, 234, 223, 0.36); font-size: 7px; }
+.kp-play-chip.is-active { border-color: rgba(216, 164, 106, 0.55); background: rgba(216, 164, 106, 0.1); }
+
+/* setup */
+.kp-setup {
+  position: relative;
+  z-index: 5;
+  height: calc(100% - 52px);
+  overflow-y: auto;
+  padding: 28px 26px max(26px, env(safe-area-inset-bottom));
+  scrollbar-width: none;
+}
+.kp-setup::-webkit-scrollbar { display: none; }
+.kp-setup-hero { padding-bottom: 22px; }
+.kp-setup-hero .kp-kicker { font-size: 7.5px; letter-spacing: 0.28em; color: #d8a46a; text-transform: uppercase; }
+.kp-setup-hero h1 { margin-top: 9px; font-family: "Noto Serif SC", "Songti SC", STSong, serif; font-size: 38px; font-weight: 400; letter-spacing: -0.03em; color: #f5eee4; }
+.kp-setup-hero .kp-by { margin-top: 8px; font-size: 8.5px; letter-spacing: 0.12em; color: rgba(242, 234, 223, 0.54); }
+.kp-sheet { min-height: calc(100dvh - 252px); border-top: 1px solid rgba(242, 234, 223, 0.14); background: linear-gradient(180deg, rgba(8, 13, 16, 0.97), #070b0d 22%, #070b0d 100%); padding-top: 16px; }
+.kp-auto { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid rgba(242, 234, 223, 0.08); background: rgba(242, 234, 223, 0.025); }
+.kp-auto .kp-avatar { width: 34px; height: 34px; font-size: 14px; }
+.kp-auto .kp-txt { min-width: 0; flex: 1; }
+.kp-auto b { display: block; font-family: "Noto Serif SC", "Songti SC", STSong, serif; font-size: 12px; font-weight: 500; }
+.kp-auto small { display: block; margin-top: 2px; font-size: 7px; letter-spacing: 0.03em; color: #756c62; }
+.kp-use { flex: none; padding: 3px 6px; border: 1px solid rgba(216, 164, 106, 0.3); font-size: 7px; letter-spacing: 0.12em; color: #d8a46a; }
+.kp-field { padding: 12px 0 11px; border-bottom: 1px solid rgba(242, 234, 223, 0.08); }
+.kp-field label { display: block; font-size: 7px; letter-spacing: 0.16em; color: #756c62; text-transform: uppercase; }
+.kp-field input,
+.kp-field textarea {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: #e7ddd0;
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.kp-field textarea { min-height: 24px; }
+.kp-field .kp-hint { margin-top: 3px; font-size: 7.5px; line-height: 1.6; color: rgba(242, 234, 223, 0.32); }
+.kp-open { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding: 8px 10px; border: 1px dashed rgba(216, 164, 106, 0.25); font-size: 7.5px; color: rgba(242, 234, 223, 0.48); }
+.kp-open b { font-weight: 400; color: #e6c39b; }
+.kp-submit { display: flex; width: 100%; height: 44px; align-items: center; justify-content: center; gap: 9px; margin-top: 12px; border: 0; background: #f2eadf; color: #101416; font-family: inherit; font-size: 11px; letter-spacing: 0.12em; cursor: pointer; }
+.kp-submit:disabled { opacity: 0.5; }
+.kp-submit span { font-size: 14px; }
+.kp-foot { margin-top: 10px; text-align: center; font-size: 7px; letter-spacing: 0.08em; color: rgba(242, 234, 223, 0.24); }
+
+/* stage */
+.kp-stage { position: relative; z-index: 5; display: flex; height: calc(100% - 52px); flex-direction: column; padding: 18px 24px max(18px, env(safe-area-inset-bottom)); }
+.kp-stage-head { flex: none; text-align: center; }
+.kp-stage-head .kp-now { font-size: 7px; letter-spacing: 0.32em; color: #d8a46a; }
+.kp-stage-head h2 { margin-top: 6px; font-family: "Noto Serif SC", "Songti SC", STSong, serif; font-size: 25px; font-weight: 400; letter-spacing: 0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kp-stage-head .kp-smeta { display: flex; justify-content: center; gap: 10px; margin-top: 6px; font-size: 7px; letter-spacing: 0.08em; color: rgba(242, 234, 223, 0.38); }
+.kp-live { display: inline-flex; align-items: center; gap: 4px; color: #d8a46a; }
+.kp-live::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: #d8a46a; box-shadow: 0 0 8px #d8a46a; }
+.kp-dialogue { flex: 1; overflow-y: auto; padding: 22px 2px 8px; mask-image: linear-gradient(180deg, transparent 0, #000 8%, #000 92%, transparent 100%); }
+.kp-line { max-width: 88%; margin-bottom: 18px; }
+.kp-line.is-me { margin-left: auto; text-align: right; }
+.kp-actor { margin-bottom: 7px; font-size: 7px; letter-spacing: 0.18em; color: rgba(242, 234, 223, 0.32); }
+.kp-action { font-family: "Noto Serif SC", "Songti SC", STSong, serif; font-size: 11.5px; font-style: italic; line-height: 1.9; letter-spacing: 0.02em; color: rgba(242, 234, 223, 0.48); }
+.kp-speech { margin-top: 5px; font-family: "Noto Serif SC", "Songti SC", STSong, serif; font-size: 20px; line-height: 1.7; letter-spacing: 0.01em; color: #f5ede1; white-space: pre-wrap; }
+.kp-line.is-me .kp-speech { color: #e6c39b; }
+.kp-error { margin-top: 3px; padding: 8px 10px; border: 1px solid rgba(198, 132, 116, 0.28); background: rgba(54, 20, 18, 0.34); color: #d9a196; font-size: 10px; line-height: 1.7; letter-spacing: 0.02em; }
+.kp-stage-foot { flex: none; padding-top: 8px; }
+.kp-saved { width: max-content; margin: 0 auto 9px; padding: 6px 10px; border: 1px solid rgba(242, 234, 223, 0.08); background: rgba(10, 15, 17, 0.55); color: rgba(242, 234, 223, 0.42); font-size: 7px; letter-spacing: 0.08em; backdrop-filter: blur(8px); }
+.kp-composer { display: flex; height: 44px; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid rgba(242, 234, 223, 0.14); background: rgba(8, 13, 15, 0.72); backdrop-filter: blur(14px); }
+.kp-composer input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: #f2eadf; font-family: inherit; font-size: 10px; }
+.kp-composer input::placeholder { color: rgba(242, 234, 223, 0.28); }
+.kp-composer button { display: flex; width: 24px; height: 24px; flex: none; align-items: center; justify-content: center; border: 1px solid rgba(242, 234, 223, 0.14); border-radius: 50%; background: transparent; color: rgba(242, 234, 223, 0.55); font-size: 10px; }
+.kp-composer button.kp-send { border: 0; background: #f2eadf; color: #0b1012; font-size: 12px; }
+.kp-composer button:disabled { opacity: 0.35; }
+.kp-stage-foot .kp-small { margin-top: 8px; text-align: center; font-size: 7px; letter-spacing: 0.1em; color: rgba(242, 234, 223, 0.2); }
+.kp-typing { display: flex; align-items: center; gap: 4px; padding: 8px 0; }
+.kp-typing i { width: 4px; height: 4px; border-radius: 50%; background: #d8a46a; animation: kp-dot 1.2s infinite ease-in-out; }
+.kp-typing i:nth-child(2) { animation-delay: 0.15s; }
+.kp-typing i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes kp-dot { 0%, 60%, 100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2px); } }
+
+/* pause */
+.kp-pause-bg img { filter: saturate(0.55) brightness(0.28) blur(8px); transform: scale(1.12); }
+.kp-pause-veil { background: linear-gradient(180deg, rgba(5, 8, 10, 0.55), rgba(5, 8, 10, 0.88)); }
+.kp-pause-wrap { position: relative; z-index: 6; display: flex; height: calc(100% - 52px); align-items: center; justify-content: center; padding: 0 26px; }
+.kp-pause-card { width: 100%; padding: 25px 22px 20px; border: 1px solid rgba(242, 234, 223, 0.14); background: rgba(9, 15, 17, 0.68); box-shadow: 0 30px 80px rgba(0, 0, 0, 0.35); backdrop-filter: blur(22px); }
+.kp-pause-k { font-size: 7px; letter-spacing: 0.28em; color: #d8a46a; }
+.kp-pause-card h2 { margin-top: 8px; font-family: "Noto Serif SC", "Songti SC", STSong, serif; font-size: 30px; font-weight: 400; letter-spacing: -0.03em; }
+.kp-pause-card p { margin-top: 9px; font-family: "Noto Serif SC", "Songti SC", STSong, serif; font-size: 11px; line-height: 1.95; color: rgba(242, 234, 223, 0.55); }
+.kp-pause-meta { margin-top: 14px; padding: 8px 0; border-top: 1px solid rgba(242, 234, 223, 0.08); border-bottom: 1px solid rgba(242, 234, 223, 0.08); font-size: 7px; letter-spacing: 0.08em; color: rgba(242, 234, 223, 0.34); }
+.kp-pause-links { display: flex; justify-content: space-between; margin-top: 14px; font-size: 7.5px; letter-spacing: 0.1em; color: rgba(242, 234, 223, 0.45); }
+.kp-pause-links button { padding: 0 0 2px; border: 0; border-bottom: 1px solid rgba(242, 234, 223, 0.16); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.kp-empty { padding: 14px 0; text-align: center; font-size: 8px; line-height: 1.8; color: rgba(242, 234, 223, 0.32); }

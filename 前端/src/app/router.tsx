@@ -33,6 +33,7 @@ const SettingsPage = lazyPage(() => import('@/features/settings/SettingsPage'), 
 const DiaryPage = lazyPage(() => import('@/features/diary/DiaryPage'), 'DiaryPage');
 const DiaryStatsPage = lazyPage(() => import('@/features/diary/DiaryStatsPage'), 'DiaryStatsPage');
 const TimelinePage = lazyPage(() => import('@/features/timeline/TimelinePage'), 'TimelinePage');
+const KaipaiPage = lazyPage(() => import('@/features/kaipai/KaipaiPage'), 'KaipaiPage');
 const LedgerPage = lazyPage(() => import('@/features/life/LedgerPage'), 'LedgerPage');
 const HabitsPage = lazyPage(() => import('@/features/life/HabitsPage'), 'HabitsPage');
 const GoalsPage = lazyPage(() => import('@/features/life/GoalsPage'), 'GoalsPage');
@@ -124,6 +125,7 @@ export const router = createBrowserRouter([
       { path: 'diary', element: withSuspense(<DiaryPage />) },
       { path: 'diary/stats', element: withSuspense(<DiaryStatsPage />) },
       { path: 'timeline', element: withSuspense(<TimelinePage />) },
+      { path: 'kaipai', element: withSuspense(<KaipaiPage />) },
       { path: 'ledger', element: withSuspense(<LedgerPage />) },
       { path: 'habits', element: withSuspense(<HabitsPage />) },
       { path: 'goals', element: withSuspense(<GoalsPage />) },
