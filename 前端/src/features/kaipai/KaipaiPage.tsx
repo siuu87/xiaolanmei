@@ -231,16 +231,6 @@ export function KaipaiPage() {
     setScreen('setup');
   }, [active]);
 
-  const continueLatest = useCallback(() => {
-    const latest = [...plays].sort((a, b) => b.updatedAt - a.updatedAt)[0];
-    if (!latest) {
-      openNew();
-      return;
-    }
-    setActiveId(latest.id);
-    setScreen('stage');
-  }, [plays, openNew]);
-
   const begin = useCallback(() => {
     const title = fields.title.trim() || '未命名 IF';
     if (editing && active) {
@@ -392,7 +382,7 @@ export function KaipaiPage() {
         </button>
         <div className="kp-mark">
           {screen === 'lobby' ? (
-            <>开拍 · <b>IF 01</b></>
+            <>开拍 · <b>票夹</b></>
           ) : screen === 'setup' ? (
             <>IF SETTING · <b>02</b></>
           ) : (
@@ -409,71 +399,81 @@ export function KaipaiPage() {
       </div>
 
       {screen === 'lobby' && (
-        <main className="kp-lobby">
-          <div className="kp-eyebrow">A SMALL THEATER · OFF THE RECORD</div>
-          <h1 className="kp-title">
-            另一条街
-            <br />
-            <em>也在下雨</em>
-          </h1>
-          <p className="kp-sub">
-            不是白起的世界。
-            <br />
-            是他和你，临时走进的另一条 IF 线。
-          </p>
-          <div className="kp-rule" />
-          <div className="kp-grow" />
+        <main className="kp-lobby kp-lobby--wallet">
+          <header className="kp-wallet-head">
+            <div className="kp-eyebrow">KAIPAI · TICKET HOLDER</div>
+            <div className="kp-wallet-titlerow">
+              <h1>开拍</h1>
+              <span className="kp-wallet-count">
+                票夹 · {String(plays.length).padStart(2, '0')}
+              </span>
+            </div>
+            <p className="kp-sub">一场一张票根。选一张，接着往下演。</p>
+          </header>
 
-          {plays.length > 0 && (
-            <div className="kp-plays" aria-label="已开的场">
+          <section className="kp-holder" aria-label="开拍票夹">
+            <span className="kp-holder-stitch" aria-hidden />
+            <div className="kp-holder-head">
+              <span>IF · ADMIT ONE</span>
+              <span>{plays.length ? '按最近入场排序' : '还没有票根'}</span>
+            </div>
+
+            <div className="kp-tickets">
               {[...plays]
                 .sort((a, b) => b.updatedAt - a.updatedAt)
-                .slice(0, 6)
-                .map((p) => (
+                .map((p, i) => (
                   <button
                     key={p.id}
                     type="button"
-                    className={`kp-play-chip ${p.id === activeId ? 'is-active' : ''}`}
+                    className={`kp-ticket ${p.id === activeId ? 'is-active' : ''}`}
                     onClick={() => {
                       setActiveId(p.id);
                       setScreen('stage');
                     }}
                   >
-                    <b>{p.title}</b>
-                    <span>{fmtDate(p.updatedAt)} · 继续</span>
+                    <span className="kp-ticket-stub">
+                      <span className="kp-ticket-no">IF</span>
+                      <b>{String(i + 1).padStart(2, '0')}</b>
+                      <span className="kp-ticket-admit">ADMIT</span>
+                    </span>
+                    <span className="kp-ticket-body">
+                      <span className="kp-ticket-kicker">{p.world || '一条未命名的 IF 线'}</span>
+                      <b>{p.title}</b>
+                      <span className="kp-ticket-meta">
+                        {fmtDate(p.updatedAt)} · {p.cardName || draftCard.name} · 已入场
+                      </span>
+                    </span>
+                    <span className="kp-ticket-arrow">→</span>
                   </button>
                 ))}
-            </div>
-          )}
 
-          <div className="kp-meta">
-            <span>雨夜</span>
-            <span className="kp-dot" />
-            <span>旧书店</span>
-            <span className="kp-dot" />
-            <span>21:07</span>
-            <span className="kp-dot" />
-            <span>第 {plays.length + 1} 次进入</span>
-          </div>
+              <button type="button" className="kp-ticket kp-ticket--blank" onClick={openNew}>
+                <span className="kp-ticket-stub">
+                  <span className="kp-ticket-no">NEW</span>
+                  <b>＋</b>
+                  <span className="kp-ticket-admit">BLANK</span>
+                </span>
+                <span className="kp-ticket-body">
+                  <span className="kp-ticket-kicker">一张空白票根</span>
+                  <b>开一场</b>
+                  <span className="kp-ticket-meta">写下这个世界、你是谁，再入场</span>
+                </span>
+                <span className="kp-ticket-arrow">→</span>
+              </button>
+            </div>
 
-          <div className="kp-card">
-            <Avatar card={active ? { ...activeCard, name: active.cardName || activeCard.name, avatar: active.cardAvatar ?? activeCard.avatar, desc: active.cardDesc || activeCard.desc } : draftCard} />
-            <div className="kp-who">
-              <b>{active?.cardName || draftCard.name}</b>
-              <span>{active?.cardDesc || draftCard.desc}</span>
+            <div className="kp-holder-foot">
+              <span>开拍 · IF</span>
+              <span>不预设结局</span>
+              <span>OFF THE RECORD</span>
             </div>
-            <div className="kp-statusline">
-              在雨里
-              <br />
-              等你
-            </div>
+          </section>
+
+          <div className="kp-wallet-foot">
+            <span>票根留在本机</span>
+            <span className="kp-dot" />
+            <span>退出即保存</span>
           </div>
-          <button type="button" className="kp-primary" onClick={plays.length ? continueLatest : openNew}>
-            {plays.length ? '继续这出戏' : '开一场'} <span>→</span>
-          </button>
-          <button type="button" className="kp-secondary" onClick={openNew}>
-            新开一场 · <b>另写一个 IF</b>
-          </button>
         </main>
       )}
 

@@ -187,6 +187,127 @@
 .kp-play-chip span { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(242, 234, 223, 0.36); font-size: 7px; }
 .kp-play-chip.is-active { border-color: rgba(216, 164, 106, 0.55); background: rgba(216, 164, 106, 0.1); }
 
+/* lobby · ticket holder */
+.kp-lobby--wallet {
+  display: block;
+  overflow-y: auto;
+  padding: 26px 20px max(24px, env(safe-area-inset-bottom));
+  scrollbar-width: none;
+}
+.kp-lobby--wallet::-webkit-scrollbar { display: none; }
+.kp-wallet-head { max-width: 370px; margin: 0 auto; }
+.kp-wallet-titlerow { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.kp-wallet-titlerow h1 {
+  margin: 10px 0 0;
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: clamp(38px, 12vw, 48px);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: #f6efe5;
+}
+.kp-wallet-count { flex: none; font-size: 8px; letter-spacing: 0.14em; color: #d8a46a; }
+.kp-wallet-head .kp-sub { max-width: 300px; margin-top: 10px; }
+
+.kp-holder {
+  position: relative;
+  max-width: 370px;
+  margin: 22px auto 0;
+  padding: 8px 8px 0;
+  border: 1px solid rgba(216, 164, 106, 0.26);
+  border-radius: 7px;
+  background:
+    linear-gradient(145deg, rgba(44, 55, 51, 0.94), rgba(14, 20, 19, 0.97) 48%, rgba(8, 13, 13, 0.99));
+  box-shadow:
+    0 26px 60px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(242, 234, 223, 0.08),
+    inset 0 -18px 36px rgba(0, 0, 0, 0.24);
+}
+.kp-holder-stitch {
+  position: absolute;
+  inset: 5px;
+  z-index: 0;
+  border: 1px dashed rgba(242, 234, 223, 0.12);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.kp-holder-head,
+.kp-holder-foot { position: relative; z-index: 1; display: flex; justify-content: space-between; gap: 8px; padding: 5px 8px; font-size: 6.5px; letter-spacing: 0.16em; color: rgba(242, 234, 223, 0.3); text-transform: uppercase; }
+.kp-holder-head { padding-top: 9px; padding-bottom: 10px; }
+.kp-holder-foot { padding: 10px 8px 8px; border-top: 1px dashed rgba(242, 234, 223, 0.1); color: rgba(242, 234, 223, 0.24); }
+.kp-tickets { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 9px; }
+
+.kp-ticket {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 82px;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: #eee2d0;
+  color: #1a201e;
+  text-align: left;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.24), inset 0 0 0 1px rgba(26, 32, 30, 0.08);
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+.kp-ticket::before,
+.kp-ticket::after {
+  content: "";
+  position: absolute;
+  left: 52px;
+  z-index: 2;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #0d1312;
+}
+.kp-ticket::before { top: -6px; }
+.kp-ticket::after { bottom: -6px; }
+.kp-ticket:active { transform: scale(0.985); }
+.kp-ticket.is-active {
+  transform: translateX(2px);
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(216, 164, 106, 0.65);
+}
+.kp-ticket-stub {
+  position: relative;
+  display: flex;
+  width: 58px;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-right: 1px dashed rgba(26, 32, 30, 0.24);
+  background: rgba(26, 32, 30, 0.045);
+  color: #6f573c;
+}
+.kp-ticket-no { font-size: 6.5px; letter-spacing: 0.16em; }
+.kp-ticket-stub b { margin-top: 1px; font-family: "Noto Serif SC", "Songti SC", STSong, serif; font-size: 20px; font-weight: 400; line-height: 1.1; }
+.kp-ticket-admit { margin-top: 5px; font-size: 5.5px; letter-spacing: 0.18em; opacity: 0.55; }
+.kp-ticket-body { display: flex; min-width: 0; flex: 1; flex-direction: column; justify-content: center; padding: 11px 4px 11px 13px; }
+.kp-ticket-kicker { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 6.5px; letter-spacing: 0.1em; color: #816b50; text-transform: uppercase; }
+.kp-ticket-body > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px; font-family: "Noto Serif SC", "Songti SC", STSong, serif; font-size: 19px; font-weight: 500; line-height: 1.15; letter-spacing: -0.02em; }
+.kp-ticket-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 4px; font-size: 6.5px; letter-spacing: 0.04em; color: rgba(26, 32, 30, 0.52); }
+.kp-ticket-arrow { display: flex; width: 28px; flex: none; align-items: center; justify-content: center; padding-right: 4px; font-size: 14px; color: rgba(26, 32, 30, 0.4); }
+
+.kp-ticket--blank {
+  border: 1px dashed rgba(242, 234, 223, 0.18);
+  background: rgba(242, 234, 223, 0.035);
+  color: rgba(242, 234, 223, 0.76);
+  box-shadow: none;
+}
+.kp-ticket--blank::before,
+.kp-ticket--blank::after { display: none; }
+.kp-ticket--blank .kp-ticket-stub { border-right-color: rgba(242, 234, 223, 0.14); background: rgba(242, 234, 223, 0.02); color: #d8a46a; }
+.kp-ticket--blank .kp-ticket-kicker { color: rgba(216, 164, 106, 0.65); }
+.kp-ticket--blank .kp-ticket-meta { color: rgba(242, 234, 223, 0.32); }
+.kp-ticket--blank .kp-ticket-arrow { color: rgba(242, 234, 223, 0.5); }
+
+.kp-wallet-foot { display: flex; justify-content: center; align-items: center; gap: 8px; margin-top: 13px; font-size: 6.5px; letter-spacing: 0.12em; color: rgba(242, 234, 223, 0.25); }
+.kp-wallet-foot .kp-dot { flex: none; }
+
 /* setup */
 .kp-setup {
   position: relative;

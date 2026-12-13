@@ -209,19 +209,22 @@ export function TimelinePage() {
         type="button"
         data-testid="timeline-kaipai-entry"
         onClick={() => navigate('/kaipai')}
-        className="relative mx-4 mb-4 mt-3 block h-[112px] w-[calc(100%-2rem)] overflow-hidden rounded-2xl border border-border/60 text-left shadow-[0_16px_36px_-26px_rgba(0,0,0,0.45)]"
+        className="relative mx-4 mb-4 mt-3 flex h-[106px] w-[calc(100%-2rem)] overflow-hidden rounded-[14px] bg-[#efe4d3] text-left text-[#1b211f] shadow-[0_18px_36px_-24px_rgba(0,0,0,0.55)]"
       >
-        <img src="/kaipai/rain.jpg" alt="" className="absolute inset-0 h-full w-full object-cover object-[center_38%]" />
-        <span className="absolute inset-0 bg-gradient-to-r from-[#070b0d]/90 via-[#070b0d]/55 to-[#070b0d]/10" />
-        <span className="relative flex h-full flex-col justify-between p-4">
-          <span className="flex items-center gap-1.5 text-[8px] tracking-[0.22em] text-[#d8a46a]">
-            <Clapperboard className="h-3 w-3" /> 开拍 · IF
+        <span className="relative flex w-[62px] flex-none flex-col items-center justify-center border-r border-dashed border-[#1b211f]/25">
+          <span className="text-[7px] tracking-[0.2em] text-[#816a4d]">IF</span>
+          <span className="mt-0.5 font-serif text-[24px] leading-none">01</span>
+          <span className="mt-2 text-[5.5px] tracking-[0.18em] text-[#1b211f]/45">ADMIT ONE</span>
+          <span className="absolute -top-2 right-[-8px] h-4 w-4 rounded-full bg-[var(--page-bg)]" />
+          <span className="absolute -bottom-2 right-[-8px] h-4 w-4 rounded-full bg-[var(--page-bg)]" />
+        </span>
+        <span className="relative flex min-w-0 flex-1 flex-col justify-between px-4 py-3">
+          <span className="flex items-center gap-1.5 text-[7px] tracking-[0.2em] text-[#8a6844]">
+            <Clapperboard className="h-3 w-3" /> 开拍 · 一张票根
           </span>
-          <span>
-            <span className="block font-serif text-[20px] leading-tight text-[#f2eadf]">另一条街，也在下雨</span>
-            <span className="mt-1 block text-[8px] tracking-[0.08em] text-[#f2eadf]/50">不带新角色 · 只换世界 · 进去聊一场</span>
-          </span>
-          <span className="absolute bottom-4 right-4 flex h-7 w-7 items-center justify-center rounded-full border border-white/20 text-[12px] text-[#f2eadf]/80">
+          <span className="block truncate font-serif text-[20px] leading-tight">另一条街，也在下雨</span>
+          <span className="block truncate text-[7.5px] tracking-[0.06em] text-[#1b211f]/50">不带新角色 · 只换世界 · 进去聊一场</span>
+          <span className="absolute bottom-3 right-3 flex h-6 w-6 items-center justify-center rounded-full border border-[#1b211f]/20 text-[11px] text-[#1b211f]/55">
             →
           </span>
         </span>
