@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronDown, Loader2, Pause, Plus, Send, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Loader2, Pause, Plus, Send, Sparkles, X } from 'lucide-react';
 import { useBack } from '@/lib/navigateBack';
 import { newId } from '@/lib/id';
 import { listTavernCharacters, streamTavernChat, type TavernCharacter } from '@/lib/api/tavern';
@@ -10,8 +10,8 @@ import './kaipai.css';
 /**
  * 票夹 · 本子与小剧场
  *
- * 一个票夹，按分类收本子；点开分类，选一个本子直接进聊天。
- * 聊天页和主聊天一样是气泡流，只去掉顶部那行，左上角留本子名。
+ * 每个分类是一只票夹，票根叠在夹子里；点开可以翻页挑本子。
+ * 聊天页像酒馆/EVE 线下：只有说出口的话是正常字，动作、旁白、场景都是浅色斜体。
  * 小剧场：暂停当前对话，指定字数和剧情，生成一段可回看的剧情。
  * 数据只落在本机 localStorage。
  */
@@ -63,6 +63,7 @@ interface Fields {
 }
 
 const STORE_KEY = 'kaipai.plays.v1';
+const CATEGORY_KEY = 'kaipai.holders.v1';
 const CATEGORIES = ['都市', '古风', '校园', '奇幻', '悬疑', '其他'] as const;
 const LENGTHS = [300, 500, 800, 1200] as const;
 
@@ -83,7 +84,7 @@ const DEFAULT_FIELDS: Fields = {
   opening: '他把伞留给你，自己退回雨里',
 };
 
-type Screen = 'holder' | 'setup' | 'chat' | 'pause';
+type Screen = 'holder' | 'stack' | 'setup' | 'chat' | 'pause';
 
 function guessCategory(world: string): string {
   if (/古|朝|宫|江湖|仙|侠|王府|长安/.test(world)) return '古风';
@@ -103,7 +104,10 @@ function normalizePlay(x: unknown): Play | null {
   return {
     id: p.id,
     title: typeof p.title === 'string' ? p.title : '未命名本子',
-    category: CATEGORIES.includes(p.category as (typeof CATEGORIES)[number]) ? (p.category as string) : guessCategory(world),
+    category:
+      typeof p.category === 'string' && p.category.trim()
+        ? p.category.trim().slice(0, 12)
+        : guessCategory(world),
     world,
     you: typeof p.you === 'string' ? p.you : '',
     relation: typeof p.relation === 'string' ? p.relation : '',
@@ -116,6 +120,26 @@ function normalizePlay(x: unknown): Play | null {
     createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
     updatedAt: typeof p.updatedAt === 'number' ? p.updatedAt : Date.now(),
   };
+}
+
+function loadExtraHolders(): string[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(CATEGORY_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim().slice(0, 12));
+  } catch {
+    return [];
+  }
+}
+
+function saveExtraHolders(list: string[]) {
+  try {
+    localStorage.setItem(CATEGORY_KEY, JSON.stringify(list));
+  } catch {
+    /* ignore */
+  }
 }
 
 function loadPlays(): Play[] {
@@ -156,20 +180,59 @@ function fmtTime(ts: number) {
   }
 }
 
-/** 括号里的动作和 *星号动作* 变浅斜体，台词保持正常。 */
-function renderRich(content: string) {
-  const parts: { action: boolean; text: string }[] = [];
-  const re = /（[^）]*）|\([^)]*\)|\*[^*]+\*/g;
-  let last = 0;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(content))) {
-    if (m.index > last) parts.push({ action: false, text: content.slice(last, m.index) });
-    const raw = m[0];
-    parts.push({ action: true, text: raw.startsWith('*') ? raw.slice(1, -1) : raw.slice(1, -1) });
-    last = m.index + raw.length;
+type RichPart = { kind: 'speech' | 'action' | 'narration'; text: string };
+
+/**
+ * 只有引号里、或整句没有动作标记的话，算“说出来的话”；
+ * 括号动作、星号动作、引号外的旁白都变浅色斜体。
+ */
+function renderRich(content: string, role: Role = 'ta'): RichPart[] {
+  const source = content.replace(/\r\n/g, '\n');
+  const re = /（[^）]*）|\([^)]*\)|【[^】]*】|\*[^*]+\*|“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"/g;
+  const tokens: { kind: 'quote' | 'action' | 'speech'; text: string }[] = [];
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(source))) {
+    if (match.index > cursor) tokens.push({ kind: 'speech', text: source.slice(cursor, match.index) });
+    const raw = match[0];
+    const quote = /^[“「『"]/.test(raw);
+    tokens.push({
+      kind: quote ? 'quote' : 'action',
+      text: quote ? raw : raw.replace(/^（|^\(|^【|^\*/, '').replace(/）$|\)$|】$|\*$/, ''),
+    });
+    cursor = match.index + raw.length;
   }
-  if (last < content.length) parts.push({ action: false, text: content.slice(last) });
-  return parts.length ? parts : [{ action: false, text: content }];
+  if (cursor < source.length) tokens.push({ kind: 'speech', text: source.slice(cursor) });
+
+  const hasQuote = tokens.some((t) => t.kind === 'quote');
+  const out: RichPart[] = [];
+
+  for (const token of tokens) {
+    if (!token.text) continue;
+    if (token.kind === 'action') {
+      out.push({ kind: 'action', text: token.text });
+      continue;
+    }
+    if (token.kind === 'quote') {
+      out.push({ kind: 'speech', text: token.text });
+      continue;
+    }
+    // 有引号台词时，引号外是旁白；没有引号时，整句默认为台词。
+    out.push({ kind: hasQuote || role === 'system' ? 'narration' : 'speech', text: token.text });
+  }
+
+  if (!out.length) return [{ kind: role === 'system' ? 'narration' : 'speech', text: source }];
+  return out;
+}
+
+function RichText({ content, role = 'ta' }: { content: string; role?: Role }) {
+  return (
+    <div className="kt-rich">
+      {renderRich(content, role).map((part, i) => (
+        <span key={i} className={`kt-rich-${part.kind}`}>{part.text}</span>
+      ))}
+    </div>
+  );
 }
 
 function Avatar({ card, size = 32 }: { card: CharacterLite; size?: number }) {
@@ -188,8 +251,12 @@ export function KaipaiPage() {
   const [screen, setScreen] = useState<Screen>('holder');
   const [plays, setPlays] = useState<Play[]>(loadPlays);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [holderOpen, setHolderOpen] = useState(true);
-  const [openCategory, setOpenCategory] = useState<string>('都市');
+  const [extraHolders, setExtraHolders] = useState<string[]>(loadExtraHolders);
+  const [stackCategory, setStackCategory] = useState<string>('都市');
+  const [stackIndex, setStackIndex] = useState(0);
+  const [flipDir, setFlipDir] = useState<'next' | 'prev' | null>(null);
+  const [newHolderOpen, setNewHolderOpen] = useState(false);
+  const [newHolderName, setNewHolderName] = useState('');
   const [cards, setCards] = useState<CharacterLite[]>([]);
   const [cardsLoading, setCardsLoading] = useState(true);
   const [editing, setEditing] = useState(false);
@@ -203,6 +270,9 @@ export function KaipaiPage() {
   const [theaterBusy, setTheaterBusy] = useState(false);
   const [theaterError, setTheaterError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const flipTimerRef = useRef<number | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipeGuardRef = useRef(false);
 
   useEffect(() => {
     setImmersive(true);
@@ -224,8 +294,14 @@ export function KaipaiPage() {
   }, []);
 
   useEffect(() => savePlays(plays), [plays]);
+  useEffect(() => saveExtraHolders(extraHolders), [extraHolders]);
 
   const active = useMemo(() => plays.find((p) => p.id === activeId) ?? null, [plays, activeId]);
+
+  const allCategories = useMemo(() => {
+    const set = new Set<string>([...CATEGORIES, ...extraHolders, ...plays.map((p) => p.category)]);
+    return Array.from(set).filter(Boolean);
+  }, [extraHolders, plays]);
 
   const activeCard = useMemo<CharacterLite>(() => {
     if (active?.cardId) {
@@ -248,14 +324,18 @@ export function KaipaiPage() {
 
   const grouped = useMemo(() => {
     const map = new Map<string, Play[]>();
-    for (const cat of CATEGORIES) map.set(cat, []);
+    for (const cat of allCategories) map.set(cat, []);
     for (const p of plays) {
-      const cat = CATEGORIES.includes(p.category as (typeof CATEGORIES)[number]) ? p.category : '其他';
-      map.get(cat)?.push(p);
+      const cat = p.category || '其他';
+      if (!map.has(cat)) map.set(cat, []);
+      map.get(cat)!.push(p);
     }
     for (const list of map.values()) list.sort((a, b) => b.updatedAt - a.updatedAt);
     return map;
-  }, [plays]);
+  }, [allCategories, plays]);
+
+  const stackList = grouped.get(stackCategory) ?? [];
+  const currentTicket = stackList[stackIndex] ?? null;
 
   useEffect(() => {
     if (screen !== 'chat' || !active) return;
@@ -267,6 +347,14 @@ export function KaipaiPage() {
     setPlays((prev) => prev.map((p) => (p.id === id ? fn(p) : p)));
   }, []);
 
+  useEffect(() => {
+    setStackIndex((i) => Math.max(0, Math.min(i, Math.max(0, stackList.length - 1))));
+  }, [stackList.length]);
+
+  useEffect(() => () => {
+    if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current);
+  }, []);
+
   const openPlay = useCallback((id: string) => {
     setActiveId(id);
     setInput('');
@@ -274,11 +362,36 @@ export function KaipaiPage() {
     setScreen('chat');
   }, []);
 
-  const openNew = useCallback(() => {
+  const openStack = useCallback((category: string) => {
+    setStackCategory(category);
+    setStackIndex(0);
+    setFlipDir(null);
+    setScreen('stack');
+  }, []);
+
+  const turnPage = useCallback((dir: 'next' | 'prev') => {
+    const total = stackList.length;
+    if (!total || flipDir) return;
+    setFlipDir(dir);
+    setStackIndex((i) => (dir === 'next' ? (i + 1) % total : (i - 1 + total) % total));
+    if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current);
+    flipTimerRef.current = window.setTimeout(() => setFlipDir(null), 340);
+  }, [flipDir, stackList.length]);
+
+  const openNew = useCallback((category?: string) => {
     setEditing(false);
-    setFields({ ...DEFAULT_FIELDS, category: openCategory });
+    setFields({ ...DEFAULT_FIELDS, category: category || stackCategory || '其他' });
     setScreen('setup');
-  }, [openCategory]);
+  }, [stackCategory]);
+
+  const createHolder = useCallback(() => {
+    const name = newHolderName.trim().slice(0, 12);
+    if (!name) return;
+    setExtraHolders((prev) => (prev.includes(name) || (CATEGORIES as readonly string[]).includes(name) ? prev : [...prev, name]));
+    setNewHolderName('');
+    setNewHolderOpen(false);
+    openStack(name);
+  }, [newHolderName, openStack]);
 
   const openEdit = useCallback(() => {
     if (!active) return;
@@ -300,7 +413,7 @@ export function KaipaiPage() {
     const now = Date.now();
     if (editing && active) {
       patchPlay(active.id, (p) => ({ ...p, ...fields, title, category, updatedAt: now }));
-      setOpenCategory(category);
+      setStackCategory(category);
       setScreen('chat');
       return;
     }
@@ -320,7 +433,7 @@ export function KaipaiPage() {
     };
     setPlays((prev) => [play, ...prev]);
     setActiveId(play.id);
-    setOpenCategory(category);
+    setStackCategory(category);
     setScreen('chat');
   }, [active, draftCard, editing, fields, patchPlay]);
 
@@ -484,6 +597,10 @@ export function KaipaiPage() {
       return;
     }
     if (screen === 'chat') {
+      setScreen('stack');
+      return;
+    }
+    if (screen === 'stack') {
       setScreen('holder');
       return;
     }
@@ -512,82 +629,188 @@ export function KaipaiPage() {
             <p className="kt-sub">按分类收好。点开票夹，选一个本子。</p>
           </div>
 
-          <section className={`kt-holder ${holderOpen ? 'is-open' : ''}`} aria-label="票夹">
-            <button
-              type="button"
-              className="kt-holder-cover"
-              onClick={() => setHolderOpen((v) => !v)}
-              aria-expanded={holderOpen}
-            >
-              <span className="kt-holder-band" aria-hidden />
-              <span className="kt-holder-cover-main">
-                <span className="kt-holder-kicker">TICKET HOLDER</span>
-                <b>票夹</b>
-                <span className="kt-holder-meta">
-                  {plays.length} 个本子 · {CATEGORIES.filter((c) => (grouped.get(c)?.length ?? 0) > 0).length} 类
-                </span>
-              </span>
-              <span className={`kt-holder-chevron ${holderOpen ? 'is-up' : ''}`}>
-                <ChevronDown size={17} />
-              </span>
-            </button>
-
-            {holderOpen && (
-              <div className="kt-holder-inside">
-                {CATEGORIES.map((cat) => {
-                  const list = grouped.get(cat) ?? [];
-                  const isOpen = openCategory === cat;
-                  return (
-                    <div className={`kt-cat ${isOpen ? 'is-open' : ''}`} key={cat}>
-                      <button
-                        type="button"
-                        className="kt-cat-head"
-                        onClick={() => setOpenCategory(isOpen ? '' : cat)}
-                        aria-expanded={isOpen}
-                      >
-                        <span className="kt-cat-name">{cat}</span>
-                        <span className="kt-cat-count">{list.length ? `${list.length} 本` : '空'}</span>
-                        <ChevronDown size={14} className={`kt-cat-chev ${isOpen ? 'is-up' : ''}`} />
-                      </button>
-                      {isOpen && (
-                        <div className="kt-scripts">
-                          {list.length ? (
-                            list.map((p) => (
-                              <button type="button" key={p.id} className="kt-script" onClick={() => openPlay(p.id)}>
-                                <span className="kt-script-no">{fmtDate(p.updatedAt)}</span>
-                                <span className="kt-script-main">
-                                  <b>{p.title}</b>
-                                  <small>
-                                    {p.world} · {p.cardName}
-                                  </small>
-                                </span>
-                                <span className="kt-script-arrow">→</span>
-                              </button>
-                            ))
-                          ) : (
-                            <p className="kt-cat-empty">这一类还没有本子。</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-
-                <button type="button" className="kt-new-script" onClick={openNew}>
-                  <span className="kt-new-plus">
-                    <Plus size={15} />
+          <section className="kt-shelf" aria-label="票夹">
+            {allCategories.map((cat) => {
+              const list = grouped.get(cat) ?? [];
+              const top = list[0];
+              return (
+                <button
+                  type="button"
+                  key={cat}
+                  className={`kt-folder ${list.length ? 'has-tickets' : 'is-empty'}`}
+                  onClick={() => openStack(cat)}
+                >
+                  <span className="kt-folder-band" aria-hidden />
+                  <span className="kt-folder-slips" aria-hidden>
+                    {[2, 1].map((n) =>
+                      list[n] ? <span key={n} className="kt-folder-slip" style={{ transform: `translate(${n * 3}px, ${n * 4}px)` }} /> : null,
+                    )}
                   </span>
-                  <span>
-                    <b>新本子</b>
-                    <small>写下世界、你是谁，再开场</small>
+                  <span className="kt-folder-top">
+                    <span className="kt-folder-kicker">TICKET HOLDER</span>
+                    <span className="kt-folder-name">{cat}</span>
+                    <span className="kt-folder-count">{list.length ? `${list.length} 张票根` : '空夹子'}</span>
                   </span>
-                  <span className="kt-script-arrow">→</span>
+                  <span className="kt-folder-sample">{top ? top.title : '还没有本子'}</span>
+                  <span className="kt-folder-arrow">↗</span>
                 </button>
-              </div>
-            )}
+              );
+            })}
+            <button type="button" className="kt-folder kt-folder--new" onClick={() => setNewHolderOpen((v) => !v)}>
+              <span className="kt-folder-top">
+                <span className="kt-folder-kicker">A NEW HOLDER</span>
+                <span className="kt-folder-name">新票夹</span>
+                <span className="kt-folder-count">自己起一个分类</span>
+              </span>
+              <span className="kt-folder-sample">把另一类本子收进来</span>
+              <span className="kt-folder-plus"><Plus size={17} /></span>
+            </button>
           </section>
 
-          <p className="kt-holder-foot">票夹只在本机 · 点开本子直接聊天</p>
+          {newHolderOpen && (
+            <div className="kt-new-holder">
+              <input
+                value={newHolderName}
+                onChange={(e) => setNewHolderName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') createHolder();
+                }}
+                placeholder="比如：民国、海盗、末日…"
+                maxLength={12}
+                autoFocus
+              />
+              <button type="button" onClick={createHolder} disabled={!newHolderName.trim()}>
+                做一只
+              </button>
+            </div>
+          )}
+
+          <p className="kt-holder-foot">每一类是一只票夹 · 票根本机保存 · 点开夹子翻页</p>
+        </main>
+      )}
+
+      {screen === 'stack' && (
+        <main className="kt-holder-page kt-stack-page">
+          <header className="kt-top">
+            <button type="button" className="kt-icon" aria-label="回到票夹" onClick={() => setScreen('holder')}>
+              <ArrowLeft size={16} />
+            </button>
+            <span className="kt-top-title">{stackCategory} · 票夹</span>
+            <span className="kt-icon kt-icon--ghost" />
+          </header>
+
+          <div className="kt-holder-head kt-stack-head">
+            <p className="kt-eyebrow">TICKET HOLDER · {String(stackList.length).padStart(2, '0')}</p>
+            <h1>{stackCategory}</h1>
+            <p className="kt-sub">
+              {stackList.length ? '点票根直接进本子，也可以左右滑动翻页。' : '这只票夹还是空的。'}
+            </p>
+          </div>
+
+          {currentTicket ? (
+            <>
+              <div
+                className={`kt-deck ${flipDir ? `is-${flipDir}` : ''}`}
+                onTouchStart={(e) => {
+                  const t = e.touches[0];
+                  touchStartRef.current = { x: t.clientX, y: t.clientY };
+                  swipeGuardRef.current = false;
+                }}
+                onTouchEnd={(e) => {
+                  const start = touchStartRef.current;
+                  touchStartRef.current = null;
+                  if (!start) return;
+                  const t = e.changedTouches[0];
+                  const dx = t.clientX - start.x;
+                  const dy = t.clientY - start.y;
+                  if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+                    swipeGuardRef.current = true;
+                    turnPage(dx < 0 ? 'next' : 'prev');
+                  }
+                }}
+              >
+                <div className="kt-deck-under kt-deck-under--two" aria-hidden />
+                <div className="kt-deck-under kt-deck-under--one" aria-hidden />
+                <button
+                  type="button"
+                  key={currentTicket.id}
+                  className={`kt-deck-card ${flipDir ? `is-flipping-${flipDir}` : ''}`}
+                  onClick={() => {
+                    if (swipeGuardRef.current) return;
+                    openPlay(currentTicket.id);
+                  }}
+                >
+                  <span className="kt-deck-stub">
+                    <small>IF</small>
+                    <b>{fmtDate(currentTicket.updatedAt)}</b>
+                    <small>ADMIT ONE</small>
+                  </span>
+                  <span className="kt-deck-body">
+                    <small className="kt-deck-kicker">{stackCategory} · {currentTicket.cardName}</small>
+                    <b>{currentTicket.title}</b>
+                    <span>{currentTicket.world}</span>
+                    <em>
+                      {String(stackIndex + 1).padStart(2, '0')} / {String(stackList.length).padStart(2, '0')}
+                    </em>
+                  </span>
+                </button>
+              </div>
+
+              <div className="kt-stack-controls">
+                <button
+                  type="button"
+                  className="kt-stack-arrow"
+                  aria-label="上一张"
+                  disabled={stackList.length < 2}
+                  onClick={() => turnPage('prev')}
+                >
+                  <ChevronLeft size={17} />
+                </button>
+                <div className="kt-stack-dots" aria-hidden>
+                  {stackList.map((p, i) => (
+                    <button
+                      type="button"
+                      key={p.id}
+                      tabIndex={-1}
+                      className={`kt-stack-dot ${i === stackIndex ? 'is-on' : ''}`}
+                      onClick={() => {
+                        setStackIndex(i);
+                        setFlipDir(i > stackIndex ? 'next' : 'prev');
+                        if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current);
+                        flipTimerRef.current = window.setTimeout(() => setFlipDir(null), 340);
+                      }}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="kt-stack-arrow"
+                  aria-label="下一张"
+                  disabled={stackList.length < 2}
+                  onClick={() => turnPage('next')}
+                >
+                  <ChevronRight size={17} />
+                </button>
+              </div>
+
+              <button type="button" className="kt-primary kt-stack-enter" onClick={() => openPlay(currentTicket.id)}>
+                进入这个本子 <span>→</span>
+              </button>
+            </>
+          ) : (
+            <div className="kt-stack-empty">
+              <p>夹子里还没有票根。写下第一个本子，它就会叠在这里。</p>
+            </div>
+          )}
+
+          <button type="button" className="kt-new-script kt-stack-new" onClick={() => openNew(stackCategory)}>
+            <span className="kt-new-plus"><Plus size={15} /></span>
+            <span>
+              <b>新票根</b>
+              <small>收进「{stackCategory}」这只票夹</small>
+            </span>
+            <span className="kt-script-arrow">→</span>
+          </button>
         </main>
       )}
 
@@ -620,7 +843,7 @@ export function KaipaiPage() {
             <div className="kt-field">
               <label>分类</label>
               <div className="kt-chips">
-                {CATEGORIES.map((c) => (
+                {allCategories.map((c) => (
                   <button
                     type="button"
                     key={c}
@@ -711,15 +934,17 @@ export function KaipaiPage() {
                     ) : m.error ? (
                       <p className="kt-error-text">{m.content.replace(/^（小剧场出错了）/, '')}</p>
                     ) : (
-                      renderRich(m.content).map((part, i) =>
-                        part.action ? <p key={i} className="kt-action">{part.text}</p> : <p key={i}>{part.text}</p>,
-                      )
+                      <RichText content={m.content} role="system" />
                     )}
                   </div>
                 );
               }
               if (m.role === 'system') {
-                return <div className="kt-system" key={m.id}>{m.content}</div>;
+                return (
+                  <div className="kt-system" key={m.id}>
+                    <RichText content={m.content} role="system" />
+                  </div>
+                );
               }
               const isMe = m.role === 'me';
               return (
@@ -733,9 +958,7 @@ export function KaipaiPage() {
                       ) : m.error ? (
                         <p>{m.content.replace(/^（出错了）/, '')}</p>
                       ) : (
-                        renderRich(m.content).map((part, i) =>
-                          part.action ? <p key={i} className="kt-action">{part.text}</p> : <p key={i}>{part.text}</p>,
-                        )
+                        <RichText content={m.content} role={isMe ? 'me' : 'ta'} />
                       )}
                     </div>
                   </div>
@@ -837,7 +1060,7 @@ export function KaipaiPage() {
             <span className="kt-icon kt-icon--ghost" />
           </header>
           <div className="kt-chat-empty">
-            <button type="button" className="kt-primary" onClick={openNew}>新本子 <span>→</span></button>
+            <button type="button" className="kt-primary" onClick={() => openNew()}>新本子 <span>→</span></button>
           </div>
         </main>
       )}
