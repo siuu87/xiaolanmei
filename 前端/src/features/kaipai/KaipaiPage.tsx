@@ -69,7 +69,7 @@ const DEFAULT_FIELDS = {
   opening: '他把伞留给你，自己退回雨里',
 };
 
-type Screen = 'lobby' | 'setup' | 'stage' | 'pause';
+type Screen = 'lobby' | 'detail' | 'setup' | 'stage' | 'pause';
 
 function loadPlays(): Play[] {
   if (typeof localStorage === 'undefined') return [];
@@ -155,7 +155,10 @@ export function KaipaiPage() {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [tearing, setTearing] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const carouselRef = useRef<HTMLDivElement | null>(null);
+  const tearTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setImmersive(true);
@@ -212,6 +215,53 @@ export function KaipaiPage() {
     setPlays((prev) => prev.map((p) => (p.id === id ? fn(p) : p)));
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (tearTimerRef.current) window.clearTimeout(tearTimerRef.current);
+    };
+  }, []);
+
+  const sortedPlays = useMemo(
+    () => [...plays].sort((a, b) => b.updatedAt - a.updatedAt),
+    [plays],
+  );
+
+  const openDetail = useCallback((id: string) => {
+    setActiveId(id);
+    setScreen('detail');
+  }, []);
+
+  const tearIn = useCallback(() => {
+    if (!active || tearing) return;
+    setTearing(true);
+    tearTimerRef.current = window.setTimeout(() => {
+      setTearing(false);
+      setScreen('stage');
+    }, 920);
+  }, [active, tearing]);
+
+  const onCarouselScroll = useCallback(() => {
+    const el = carouselRef.current;
+    if (!el) return;
+    const cards = Array.from(el.querySelectorAll<HTMLElement>('[data-play-id]'));
+    if (!cards.length) return;
+    const box = el.getBoundingClientRect();
+    const center = box.left + box.width / 2;
+    let nearest = cards[0];
+    let best = Number.POSITIVE_INFINITY;
+    for (const card of cards) {
+      const rect = card.getBoundingClientRect();
+      const mid = rect.left + rect.width / 2;
+      const d = Math.abs(mid - center);
+      if (d < best) {
+        best = d;
+        nearest = card;
+      }
+    }
+    const id = nearest.dataset.playId;
+    if (id && id !== activeId) setActiveId(id);
+  }, [activeId]);
+
   const openNew = useCallback(() => {
     setEditing(false);
     setFields({ ...DEFAULT_FIELDS, title: '雨停之前' });
@@ -235,7 +285,7 @@ export function KaipaiPage() {
     const title = fields.title.trim() || '未命名 IF';
     if (editing && active) {
       patchPlay(active.id, (p) => ({ ...p, ...fields, title, updatedAt: Date.now() }));
-      setScreen('stage');
+      setScreen('detail');
       return;
     }
     const opening = fields.opening.trim() || '他站在雨里，等你先开口。';
@@ -261,7 +311,7 @@ export function KaipaiPage() {
     };
     setPlays((prev) => [play, ...prev]);
     setActiveId(play.id);
-    setScreen('stage');
+    setScreen('detail');
   }, [active, draftCard, editing, fields, patchPlay]);
 
   const send = useCallback(async () => {
@@ -353,8 +403,12 @@ export function KaipaiPage() {
   }, [active, activeCard, input, patchPlay, sending]);
 
   const onBack = () => {
-    if (screen === 'setup') {
+    if (screen === 'detail') {
       setScreen('lobby');
+      return;
+    }
+    if (screen === 'setup') {
+      setScreen(editing ? 'detail' : 'lobby');
       return;
     }
     if (screen === 'stage') {
@@ -382,11 +436,13 @@ export function KaipaiPage() {
         </button>
         <div className="kp-mark">
           {screen === 'lobby' ? (
-            <>开拍 · <b>票夹</b></>
+            <>票夹 · <b>IF</b></>
+          ) : screen === 'detail' ? (
+            <>IF · <b>票根</b></>
           ) : screen === 'setup' ? (
-            <>IF SETTING · <b>02</b></>
+            <>IF · <b>设定</b></>
           ) : (
-            <>IF · <b>03</b></>
+            <>IF · <b>演出</b></>
           )}
         </div>
         {screen === 'stage' ? (
@@ -401,53 +457,49 @@ export function KaipaiPage() {
       {screen === 'lobby' && (
         <main className="kp-lobby kp-lobby--wallet">
           <header className="kp-wallet-head">
-            <div className="kp-eyebrow">KAIPAI · TICKET HOLDER</div>
+            <div className="kp-eyebrow">TICKET HOLDER · OFF THE RECORD</div>
             <div className="kp-wallet-titlerow">
-              <h1>开拍</h1>
+              <h1>票夹</h1>
               <span className="kp-wallet-count">
-                票夹 · {String(plays.length).padStart(2, '0')}
+                {plays.length ? `${String(sortedPlays.findIndex((p) => p.id === activeId) + 1).padStart(2, '0')} / ${String(plays.length).padStart(2, '0')}` : '空白'}
               </span>
             </div>
-            <p className="kp-sub">一场一张票根。选一张，接着往下演。</p>
+            <p className="kp-sub">左右滑动选一张。点开看这场戏，再撕票根入场。</p>
           </header>
 
-          <section className="kp-holder" aria-label="开拍票夹">
+          <section className="kp-holder" aria-label="票夹">
             <span className="kp-holder-stitch" aria-hidden />
             <div className="kp-holder-head">
               <span>IF · ADMIT ONE</span>
-              <span>{plays.length ? '按最近入场排序' : '还没有票根'}</span>
+              <span>{plays.length ? '滑动选择' : '还没有票根'}</span>
             </div>
 
-            <div className="kp-tickets">
-              {[...plays]
-                .sort((a, b) => b.updatedAt - a.updatedAt)
-                .map((p, i) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`kp-ticket ${p.id === activeId ? 'is-active' : ''}`}
-                    onClick={() => {
-                      setActiveId(p.id);
-                      setScreen('stage');
-                    }}
-                  >
-                    <span className="kp-ticket-stub">
-                      <span className="kp-ticket-no">IF</span>
-                      <b>{String(i + 1).padStart(2, '0')}</b>
-                      <span className="kp-ticket-admit">ADMIT</span>
+            <div className="kp-carousel" ref={carouselRef} onScroll={onCarouselScroll}>
+              {sortedPlays.map((p, i) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  data-play-id={p.id}
+                  className={`kp-ticket kp-ticket--carousel ${p.id === activeId ? 'is-active' : ''}`}
+                  onClick={() => openDetail(p.id)}
+                >
+                  <span className="kp-ticket-stub">
+                    <span className="kp-ticket-no">IF</span>
+                    <b>{String(i + 1).padStart(2, '0')}</b>
+                    <span className="kp-ticket-admit">ADMIT</span>
+                  </span>
+                  <span className="kp-ticket-body">
+                    <span className="kp-ticket-kicker">{p.world || '一条未命名的 IF 线'}</span>
+                    <b>{p.title}</b>
+                    <span className="kp-ticket-meta">
+                      {fmtDate(p.updatedAt)} · {p.cardName || draftCard.name} · 点开
                     </span>
-                    <span className="kp-ticket-body">
-                      <span className="kp-ticket-kicker">{p.world || '一条未命名的 IF 线'}</span>
-                      <b>{p.title}</b>
-                      <span className="kp-ticket-meta">
-                        {fmtDate(p.updatedAt)} · {p.cardName || draftCard.name} · 已入场
-                      </span>
-                    </span>
-                    <span className="kp-ticket-arrow">→</span>
-                  </button>
-                ))}
+                  </span>
+                  <span className="kp-ticket-arrow">→</span>
+                </button>
+              ))}
 
-              <button type="button" className="kp-ticket kp-ticket--blank" onClick={openNew}>
+              <button type="button" className="kp-ticket kp-ticket--blank kp-ticket--carousel" onClick={openNew}>
                 <span className="kp-ticket-stub">
                   <span className="kp-ticket-no">NEW</span>
                   <b>＋</b>
@@ -463,18 +515,83 @@ export function KaipaiPage() {
             </div>
 
             <div className="kp-holder-foot">
-              <span>开拍 · IF</span>
+              <span>票夹 · IF</span>
               <span>不预设结局</span>
               <span>OFF THE RECORD</span>
             </div>
           </section>
 
           <div className="kp-wallet-foot">
-            <span>票根留在本机</span>
+            <span>左右滑动 · 点票根</span>
             <span className="kp-dot" />
-            <span>退出即保存</span>
+            <span>票根留在本机</span>
           </div>
         </main>
+      )}
+
+      {screen === 'detail' && active && (
+        <div className="kp-detail">
+          <div className="kp-detail-head">
+            <div className="kp-eyebrow">YOUR TICKET · IF</div>
+            <h1>{active.title}</h1>
+            <p>{active.world}</p>
+          </div>
+
+          <button
+            type="button"
+            className={`kp-detail-ticket ${tearing ? 'is-tearing' : ''}`}
+            onClick={tearIn}
+            aria-label="撕票根，入场"
+          >
+            <span className="kp-detail-stub">
+              <span>IF</span>
+              <b>{fmtDate(active.updatedAt)}</b>
+              <small>ADMIT ONE</small>
+            </span>
+            <span className="kp-detail-main">
+              <span className="kp-detail-kicker">{active.cardName || draftCard.name} · 基础设定不变</span>
+              <b>{active.title}</b>
+              <span>{active.relation}</span>
+            </span>
+            <span className="kp-detail-tear">撕开</span>
+          </button>
+
+          <section className="kp-detail-info">
+            <div className="kp-detail-row">
+              <span>角色卡</span>
+              <b>{active.cardName || draftCard.name}</b>
+              <small>{active.cardDesc || draftCard.desc}</small>
+            </div>
+            <div className="kp-detail-row">
+              <span>这次的世界</span>
+              <b>{active.world}</b>
+            </div>
+            <div className="kp-detail-row">
+              <span>你是谁</span>
+              <b>{active.you}</b>
+            </div>
+            <div className="kp-detail-row">
+              <span>你们的关系</span>
+              <b>{active.relation}</b>
+            </div>
+            <div className="kp-detail-row">
+              <span>从哪一刻开始</span>
+              <b>{active.opening || '从这一刻开始'}</b>
+            </div>
+            <div className="kp-detail-row kp-detail-row--plain">
+              <span>结局</span>
+              <b>不预设 · 让角色自己走</b>
+            </div>
+          </section>
+
+          <button type="button" className="kp-primary kp-detail-cta" onClick={tearIn}>
+            撕票根 · 入场 <span>→</span>
+          </button>
+          <button type="button" className="kp-secondary" onClick={openEdit}>
+            改这张票的设定 · <b>世界 / 身份 / 关系</b>
+          </button>
+          <div className="kp-foot">撕开存根，进入这条 IF 线</div>
+        </div>
       )}
 
       {screen === 'setup' && (
@@ -639,10 +756,30 @@ export function KaipaiPage() {
                 改这场设定
               </button>
               <button type="button" onClick={() => setScreen('lobby')}>
-                回到大厅
+                回到票夹
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {tearing && active && (
+        <div className="kp-tear-overlay" aria-hidden>
+          <div className="kp-tear-piece kp-tear-piece--stub">
+            <div className="kp-tear-inner">
+              <span>IF</span>
+              <b>{fmtDate(active.updatedAt)}</b>
+              <small>ADMIT ONE</small>
+            </div>
+          </div>
+          <div className="kp-tear-piece kp-tear-piece--body">
+            <div className="kp-tear-inner">
+              <span>{active.cardName || draftCard.name} · IF</span>
+              <b>{active.title}</b>
+              <small>{active.world}</small>
+            </div>
+          </div>
+          <div className="kp-tear-hint">撕票根 · 入场</div>
         </div>
       )}
 

@@ -220,7 +220,7 @@ export function TimelinePage() {
         </span>
         <span className="relative flex min-w-0 flex-1 flex-col justify-between px-4 py-3">
           <span className="flex items-center gap-1.5 text-[7px] tracking-[0.2em] text-[#8a6844]">
-            <Clapperboard className="h-3 w-3" /> 开拍 · 一张票根
+            <Clapperboard className="h-3 w-3" /> 票夹 · 一张票根
           </span>
           <span className="block truncate font-serif text-[20px] leading-tight">另一条街，也在下雨</span>
           <span className="block truncate text-[7.5px] tracking-[0.06em] text-[#1b211f]/50">不带新角色 · 只换世界 · 进去聊一场</span>
