@@ -1349,18 +1349,19 @@
 }
 .kt-folder-slips {
   position: absolute;
-  top: -7px;
-  right: 9px;
-  width: 54px;
-  height: 64px;
+  top: -10px;
+  right: 8px;
+  width: 68px;
+  height: 72px;
   z-index: 1;
+  filter: drop-shadow(0 3px 3px rgba(20, 8, 5, 0.25));
 }
 .kt-folder-slip {
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 46px;
-  height: 58px;
+  width: 54px;
+  height: 64px;
   border: 1px solid rgba(120, 90, 62, 0.35);
   border-radius: 2px;
   background: #f2e4ce;
@@ -1814,58 +1815,6 @@
   font-weight: 500;
   letter-spacing: 0.12em;
 }
-.kt-ticket-art {
-  position: relative;
-  display: flex;
-  height: 148px;
-  flex: none;
-  flex-direction: column;
-  justify-content: flex-end;
-  margin: 8px 10px 0;
-  overflow: hidden;
-  padding: 14px;
-  border: 1px solid rgba(255, 247, 232, 0.28);
-  background:
-    linear-gradient(180deg, rgba(28, 35, 34, 0.18), rgba(22, 17, 13, 0.82)),
-    url("/kaipai/rain.jpg") center 42% / cover no-repeat;
-  color: #fff4df;
-}
-.kt-ticket-art::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--ticket-tone);
-  mix-blend-mode: multiply;
-  opacity: 0.22;
-}
-.kt-ticket-art > * { position: relative; z-index: 1; }
-.kt-ticket-art-small {
-  margin-bottom: auto;
-  font-size: 7px;
-  letter-spacing: 0.16em;
-  color: rgba(255, 247, 232, 0.7);
-}
-.kt-ticket-art b {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
-  font-size: 28px;
-  font-weight: 500;
-  line-height: 1.14;
-  letter-spacing: -0.03em;
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
-}
-.kt-ticket-art > span:last-child {
-  overflow: hidden;
-  margin-top: 5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 8px;
-  letter-spacing: 0.06em;
-  color: rgba(255, 247, 232, 0.72);
-}
 .kt-ticket-data {
   display: grid;
   grid-template-columns: 1fr 1.2fr 0.8fr;
@@ -1951,6 +1900,215 @@
 .kt-stack-stage + .kt-stack-controls { margin-top: 2px; }
 .dark .kt-stack-page .kt-new-script { color: hsl(var(--foreground)); }
 .dark .kt-stack-page .kt-new-script small { color: hsl(var(--muted-foreground)); }
+
+/* ── 图三式红色老票根：无照片，纯纸色、油墨和线稿 ───────── */
+.kt-stack-stage { height: 438px; }
+.kt-stack-stage .kt-deck { height: 438px; }
+.kt-stack-pocket { top: 0; bottom: 20px; }
+.kt-ticket { top: 8px; }
+.kt-stack-controls { position: relative; z-index: 6; margin-top: 2px; }
+
+.kt-stack-page {
+  --kt-red: #b5222b;
+  --kt-red-deep: #8a171e;
+  --kt-red-ink: #fff0d6;
+  --kt-red-muted: rgba(255, 240, 214, 0.66);
+}
+.kt-ticket {
+  height: 374px;
+  border-color: #64151a;
+  background:
+    radial-gradient(circle at 18% 0%, rgba(255, 242, 213, 0.11), transparent 36%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 4px),
+    var(--kt-red);
+  color: var(--kt-red-ink);
+  box-shadow:
+    0 1px 0 rgba(255, 244, 220, 0.18) inset,
+    0 26px 48px rgba(44, 12, 14, 0.32);
+}
+.kt-ticket::before {
+  background: radial-gradient(circle at 5px 0, hsl(var(--background)) 4px, transparent 4.5px) 0 0 / 10px 9px repeat-x;
+}
+.kt-ticket::after {
+  background: radial-gradient(circle at 5px 100%, #2a1a13 4px, transparent 4.5px) 0 0 / 10px 9px repeat-x;
+}
+.kt-ticket-top {
+  height: 30px;
+  border-bottom-color: rgba(244, 228, 200, 0.28);
+  background: var(--kt-red-deep);
+  color: var(--kt-red-ink);
+}
+.kt-ticket-top small { font-size: 6.2px; letter-spacing: 0.18em; }
+.kt-ticket-top b { font-size: 6.8px; }
+.kt-ticket-illustration {
+  display: flex;
+  height: 126px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  margin: 7px 12px 0;
+  border: 1px solid rgba(255, 240, 214, 0.44);
+  box-shadow:
+    0 0 0 1px rgba(80, 8, 12, 0.4) inset,
+    0 0 0 4px rgba(255, 240, 214, 0.06) inset;
+  background:
+    radial-gradient(circle at 50% 48%, rgba(255, 241, 207, 0.1), transparent 62%),
+    rgba(74, 10, 13, 0.16);
+  color: var(--kt-red-ink);
+}
+.kt-ticket-illustration svg { width: 100%; height: 100%; }
+.kt-ticket-title {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  padding: 7px 16px 5px;
+}
+.kt-ticket-title small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 6.5px;
+  letter-spacing: 0.14em;
+  color: var(--kt-red-muted);
+}
+.kt-ticket-title b {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 4px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-family: "Arial Narrow", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.06;
+  letter-spacing: 0.01em;
+  color: var(--kt-red-ink);
+}
+.kt-ticket-title > span {
+  overflow: hidden;
+  margin-top: 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  color: var(--kt-red-muted);
+}
+.kt-ticket-title em {
+  overflow: hidden;
+  margin-top: 3px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 7.5px;
+  font-style: normal;
+  letter-spacing: 0.04em;
+  color: rgba(255, 240, 214, 0.48);
+}
+.kt-ticket-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1fr;
+  gap: 6px;
+  padding: 7px 16px 8px;
+  border-top: 1px dashed rgba(244, 228, 200, 0.3);
+  border-bottom: 1px dashed rgba(244, 228, 200, 0.3);
+}
+.kt-ticket-meta span { min-width: 0; }
+.kt-ticket-meta small {
+  display: block;
+  font-size: 5.8px;
+  letter-spacing: 0.16em;
+  color: var(--kt-red-muted);
+}
+.kt-ticket-meta b {
+  display: block;
+  overflow: hidden;
+  margin-top: 3px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--kt-red-ink);
+}
+.kt-ticket-tear {
+  height: 14px;
+  margin: 0 16px;
+  border-bottom: 1px dashed rgba(244, 228, 200, 0.34);
+}
+.kt-ticket-tear::before,
+.kt-ticket-tear::after {
+  background: hsl(var(--background));
+  box-shadow: 0 0 0 1px rgba(100, 21, 26, 0.4);
+}
+.kt-ticket-stub {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: auto;
+  padding: 7px 16px 8px;
+  border-top: 1px dashed rgba(255, 240, 214, 0.32);
+  background: rgba(85, 12, 16, 0.26);
+}
+.kt-ticket-stub > span:not(.kt-ticket-stub-rule) {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+.kt-ticket-stub > span:last-child { align-items: flex-end; }
+.kt-ticket-stub-rule {
+  flex: 1;
+  height: 1px;
+  margin-bottom: 7px;
+  background: repeating-linear-gradient(90deg, rgba(255, 240, 214, 0.36) 0 1px, transparent 1px 4px);
+}
+.kt-ticket-stub small {
+  font-size: 5.8px;
+  letter-spacing: 0.16em;
+  color: var(--kt-red-muted);
+}
+.kt-ticket-stub b {
+  margin-top: 2px;
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--kt-red-ink);
+}
+.kt-ticket-behind {
+  height: 350px;
+  border-color: #5e1519;
+  background:
+    radial-gradient(circle at 18% 0%, rgba(255, 242, 213, 0.08), transparent 36%),
+    #851e24;
+  color: var(--kt-red-muted);
+}
+.kt-ticket-behind-edge { border-bottom-color: rgba(244, 228, 200, 0.18); }
+.kt-ticket-behind-row small,
+.kt-ticket-behind-row em { color: var(--kt-red-muted); }
+.kt-ticket-behind-row b { color: var(--kt-red-ink); }
+.kt-folder-slip {
+  border-color: rgba(58, 12, 15, 0.55);
+  background:
+    linear-gradient(160deg, rgba(255, 238, 204, 0.08), transparent 45%),
+    #9d232b;
+  box-shadow: 0 4px 8px rgba(20, 8, 5, 0.3);
+}
+.kt-folder-slip::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 1px solid rgba(247, 230, 204, 0.32);
+}
+.kt-folder-slip::after {
+  content: "IF";
+  position: absolute;
+  bottom: 5px;
+  left: 6px;
+  color: rgba(247, 230, 204, 0.55);
+  font-size: 5px;
+  letter-spacing: 0.16em;
+}
+.kt-folder-arrow { z-index: 4; }
 
 @media (min-width: 560px) {
   .kt-shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); }

@@ -66,13 +66,6 @@ const STORE_KEY = 'kaipai.plays.v1';
 const CATEGORY_KEY = 'kaipai.holders.v1';
 const CATEGORIES = ['都市', '古风', '校园', '奇幻', '悬疑', '其他'] as const;
 const LENGTHS = [300, 500, 800, 1200] as const;
-const TICKET_TONES = ['rust', 'ink', 'olive', 'plum', 'forest', 'amber'] as const;
-
-function ticketToneFor(category: string): (typeof TICKET_TONES)[number] {
-  const i = (CATEGORIES as readonly string[]).indexOf(category);
-  return TICKET_TONES[i >= 0 ? i : 0];
-}
-
 const FALLBACK_CARD: CharacterLite = {
   id: '',
   name: '白起',
@@ -663,8 +656,14 @@ export function KaipaiPage() {
                 >
                   <span className="kt-folder-band" aria-hidden />
                   <span className="kt-folder-slips" aria-hidden>
-                    {[2, 1].map((n) =>
-                      list[n] ? <span key={n} className="kt-folder-slip" style={{ transform: `translate(${n * 3}px, ${n * 4}px)` }} /> : null,
+                    {[2, 1, 0].map((n) =>
+                      list[n] ? (
+                        <span
+                          key={n}
+                          className="kt-folder-slip"
+                          style={{ transform: `translate(${n * 3}px, ${n * 4}px) rotate(${n % 2 ? -1.5 : 1.5}deg)` }}
+                        />
+                      ) : null,
                     )}
                   </span>
                   <span className="kt-folder-top">
@@ -761,7 +760,7 @@ export function KaipaiPage() {
                       type="button"
                       key={ticket.id}
                       className={`kt-ticket-behind ${i === 1 ? 'is-deep' : ''}`}
-                      style={{ top: 58 + i * 16, zIndex: 2 - i }}
+                      style={{ top: 64 + i * 16, zIndex: 2 - i }}
                       aria-label={`翻到 ${ticket.title}`}
                       onClick={() => jumpToPage(index)}
                     >
@@ -776,7 +775,6 @@ export function KaipaiPage() {
                   <button
                     type="button"
                     key={currentTicket.id}
-                    data-tone={ticketToneFor(stackCategory)}
                     className={`kt-ticket ${flipDir ? `is-flipping-${flipDir}` : ''}`}
                     onClick={() => {
                       if (swipeGuardRef.current) return;
@@ -784,24 +782,50 @@ export function KaipaiPage() {
                     }}
                   >
                     <span className="kt-ticket-top">
-                      <small>IF · ADMIT ONE</small>
+                      <small>IF · PICTURES · ADMIT ONE</small>
                       <b>NO. {String(stackIndex + 1).padStart(2, '0')} / {String(stackList.length).padStart(2, '0')}</b>
                     </span>
-                    <span className="kt-ticket-art">
-                      <span className="kt-ticket-art-small">{stackCategory} · {currentTicket.cardName}</span>
+                    <span className="kt-ticket-illustration">
+                      <svg viewBox="0 0 320 150" fill="none" aria-hidden="true">
+                        <g stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M11 142V31Q11 12 30 12H290Q309 12 309 31V142" opacity=".58" />
+                          <path d="M22 142V40Q22 24 38 24H282Q298 24 298 40V142" opacity=".22" strokeDasharray="2 5" />
+                          <path d="M31 39c11 0 18 7 20 19M289 39c-11 0-18 7-20 19M31 115c11 0 18-7 20-19M289 115c-11 0-18-7-20-19" opacity=".55" />
+                          <g opacity=".32">
+                            <path d="M48 63l-8 17M71 50l-10 21M94 57l-8 17M118 47l-7 15M196 50l-8 17M221 59l-9 19M246 49l-7 15M272 62l-8 18M292 52l-6 13" />
+                          </g>
+                          <circle cx="236" cy="55" r="12" opacity=".7" />
+                          <path d="M228 48a12 12 0 0016 16" opacity=".4" />
+                          <path d="M88 105c10-29 36-47 66-47s56 18 66 47" />
+                          <path d="M88 105c11-7 22-9 32-5M120 96c9-6 19-8 28-5M196 96c9-3 19-1 28 5M210 101c10-4 21-2 32 5" opacity=".45" />
+                          <path d="M154 105v30c0 8 5 13 13 13s13-5 13-13" />
+                          <path d="M154 105v30" opacity=".28" />
+                          <path d="M54 142h70M196 142h70" opacity=".38" />
+                          <path d="M102 137v-15M111 137v-15M183 137v-15M214 137v-15" opacity=".42" />
+                          <path d="M48 137h72M180 137h84" opacity=".6" />
+                          <path d="M64 116c-5-5-12 1 0 10 12-9 5-15 0-10Z" opacity=".5" />
+                          <path d="M256 112c-4-4-10 1 0 8 10-7 4-12 0-8Z" opacity=".5" />
+                          <path d="M42 68c2-4 5-4 7 0M270 78c2-4 5-4 7 0M236 92c2-4 5-4 7 0" opacity=".5" />
+                        </g>
+                      </svg>
+                    </span>
+                    <span className="kt-ticket-title">
+                      <small>{stackCategory} · {currentTicket.cardName}</small>
                       <b>{currentTicket.title}</b>
                       <span>{currentTicket.world}</span>
+                      {currentTicket.relation ? <em>{currentTicket.relation}</em> : null}
                     </span>
-                    <span className="kt-ticket-data">
+                    <span className="kt-ticket-meta">
                       <span><small>DATE</small><b>{fmtDate(currentTicket.updatedAt)}</b></span>
+                      <span><small>HALL</small><b>{stackCategory}</b></span>
                       <span><small>SEAT</small><b>{currentTicket.cardName}</b></span>
                       <span><small>ADMIT</small><b>ONE</b></span>
                     </span>
                     <span className="kt-ticket-tear" aria-hidden />
-                    <span className="kt-ticket-code" aria-hidden />
-                    <span className="kt-ticket-foot">
-                      <small>ADMIT ONE · {currentTicket.cardName}</small>
-                      <b>{currentTicket.relation || 'IF'}</b>
+                    <span className="kt-ticket-stub">
+                      <span><small>ADMIT ONE</small><b>NO. {String(stackIndex + 1).padStart(2, '0')}</b></span>
+                      <span className="kt-ticket-stub-rule" aria-hidden />
+                      <span><small>DATE</small><b>{fmtDate(currentTicket.updatedAt)}</b></span>
                     </span>
                   </button>
                 </div>
