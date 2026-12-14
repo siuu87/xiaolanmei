@@ -2528,3 +2528,880 @@
   cursor: pointer;
 }
 .kt-window-new { margin-top: 12px; }
+
+/* ============================================================
+   2026-12-15 黑金机票票夹（参考：长钱包 + 机票 + 白色世界观副券）
+   ============================================================ */
+
+/* ---------- 票夹：一只只长钱包 ---------- */
+.kt-wallets {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-top: 58px;
+}
+.kt-wallet {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 164px;
+  align-items: stretch;
+  padding: 0;
+  border: 1px solid #3d3128;
+  border-radius: 11px 19px 19px 11px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.085), transparent 22%),
+    linear-gradient(135deg, #2c221b 0%, #1f1814 48%, #261d17 100%);
+  box-shadow:
+    0 18px 34px -18px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+  color: #efe7d8;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.kt-wallet:active { transform: scale(0.988); }
+
+.kt-wallet-spine {
+  position: relative;
+  width: 13px;
+  flex: none;
+  border-radius: 10px 0 0 10px;
+  background: linear-gradient(90deg, #17110e, #2d221a 48%, #1a1310);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.08);
+}
+.kt-wallet-spine::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 6px;
+  border-left: 1px dashed rgba(238, 226, 210, 0.28);
+}
+
+.kt-wallet-body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  padding: 21px 60px 18px 22px;
+}
+.kt-wallet-kicker {
+  font-size: 7px;
+  letter-spacing: 0.24em;
+  color: rgba(242, 232, 214, 0.55);
+}
+.kt-wallet-name {
+  margin-top: 6px;
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: 31px;
+  font-weight: 500;
+  line-height: 1.06;
+  letter-spacing: 0.02em;
+  color: #f5eee0;
+}
+.kt-wallet-count {
+  margin-top: 3px;
+  font-size: 9px;
+  letter-spacing: 0.07em;
+  color: rgba(242, 232, 214, 0.5);
+}
+.kt-wallet-sample {
+  margin-top: auto;
+  overflow: hidden;
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: 11px;
+  line-height: 1.5;
+  color: rgba(245, 238, 224, 0.82);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kt-wallet-arrow {
+  position: absolute;
+  right: 15px;
+  bottom: 13px;
+  z-index: 4;
+  font-size: 18px;
+  line-height: 1;
+  color: rgba(242, 232, 214, 0.62);
+  transform: rotate(-45deg);
+}
+
+/* 钱包口露出的白色世界观票根 */
+.kt-wallet-stack {
+  position: absolute;
+  top: -52px;
+  right: 54px;
+  z-index: 2;
+  width: 196px;
+  height: 100px;
+  pointer-events: none;
+}
+.kt-wallet-ticket {
+  position: absolute;
+  top: calc(var(--n) * 5px);
+  right: calc(var(--n) * 5px);
+  z-index: calc(5 - var(--n));
+  display: flex;
+  width: 184px;
+  height: 98px;
+  flex-direction: column;
+  padding: 11px 13px 0;
+  overflow: hidden;
+  border: 1px solid rgba(55, 45, 35, 0.16);
+  border-radius: 6px 6px 3px 3px;
+  background: #f3f0e6;
+  box-shadow: 0 7px 16px rgba(0, 0, 0, 0.32);
+  transform: rotate(calc((var(--n) - 1) * 1.6deg));
+}
+.kt-wallet-ticket i {
+  display: block;
+  height: 27px;
+  margin-top: 4px;
+  background: repeating-linear-gradient(
+    90deg,
+    #20201e 0 2px,
+    transparent 2px 5px,
+    #20201e 5px 6px,
+    transparent 6px 10px,
+    #20201e 10px 13px,
+    transparent 13px 15px
+  );
+  opacity: 0.82;
+}
+.kt-wallet-ticket b {
+  margin-top: 6px;
+  font-size: 6px;
+  font-weight: 500;
+  letter-spacing: 0.22em;
+  color: rgba(30, 28, 25, 0.58);
+}
+
+.kt-wallet--new {
+  min-height: 134px;
+  border: 1px dashed hsl(var(--border));
+  background: hsl(var(--card) / 0.36);
+  color: hsl(var(--foreground));
+  box-shadow: none;
+}
+.kt-wallet--new .kt-wallet-spine { display: none; }
+.kt-wallet--new .kt-wallet-body { padding: 18px 64px 18px 22px; }
+.kt-wallet--new .kt-wallet-kicker { color: var(--kt-accent); }
+.kt-wallet--new .kt-wallet-name {
+  margin-top: 5px;
+  font-size: 24px;
+  color: hsl(var(--foreground));
+}
+.kt-wallet--new .kt-wallet-count { color: hsl(var(--muted-foreground)); }
+.kt-wallet--new .kt-wallet-sample { color: hsl(var(--muted-foreground)); }
+.kt-wallet-plus {
+  position: absolute;
+  right: 19px;
+  bottom: 19px;
+  display: flex;
+  width: 35px;
+  height: 35px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid hsl(var(--border));
+  border-radius: 50%;
+  background: hsl(var(--card) / 0.65);
+  color: hsl(var(--foreground));
+}
+
+/* ---------- 票根：黑金机票 + 白色副券 ---------- */
+.kt-flight-stage {
+  position: relative;
+  margin: 12px -18px 0;
+}
+.kt-flight-rail {
+  position: relative;
+  overflow: hidden;
+  padding: 10px 0 6px;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.kt-flight-track {
+  display: flex;
+  width: max-content;
+  align-items: stretch;
+  gap: 12px;
+  margin-left: calc(50% - 121px);
+  transform: translate3d(calc(-1 * var(--kt-i, 0) * 254px + var(--kt-drag, 0px)), 0, 0);
+  transition: transform 0.38s cubic-bezier(0.22, 0.8, 0.24, 1);
+  will-change: transform;
+}
+.kt-flight-track.is-dragging { transition: none; }
+
+.kt-flight-ticket {
+  position: relative;
+  display: flex;
+  width: 242px;
+  height: 500px;
+  flex: none;
+  align-items: stretch;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid rgba(24, 22, 19, 0.9);
+  border-radius: 10px;
+  background: #161514;
+  box-shadow:
+    0 20px 34px -16px rgba(0, 0, 0, 0.58),
+    0 3px 8px rgba(0, 0, 0, 0.22);
+  color: #f2ede2;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.kt-flight-ticket.is-static { cursor: default; }
+.kt-flight-ticket--prev,
+.kt-flight-ticket--next {
+  opacity: 0.62;
+  filter: saturate(0.8) brightness(0.86);
+}
+.kt-flight-ticket--current:active { transform: scale(0.992); }
+
+.kt-flight-main {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  padding: 14px 10px 12px 14px;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.075), transparent 18%),
+    linear-gradient(150deg, #242220 0%, #1a1918 52%, #121211 100%);
+}
+.kt-flight-main::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(245, 239, 224, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(245, 239, 224, 0.045) 1px, transparent 1px);
+  background-size: 17px 17px;
+  mask-image: linear-gradient(180deg, #000, transparent 82%);
+  -webkit-mask-image: linear-gradient(180deg, #000, transparent 82%);
+}
+.kt-flight-top {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  color: rgba(242, 236, 223, 0.72);
+}
+.kt-flight-top small {
+  font-size: 6px;
+  letter-spacing: 0.18em;
+  white-space: nowrap;
+}
+.kt-flight-top b {
+  font-size: 7px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+.kt-flight-route {
+  position: relative;
+  z-index: 1;
+  display: block;
+  height: 42px;
+  margin: 10px 0 4px;
+  color: #f0e8d9;
+}
+.kt-flight-route svg { width: 100%; height: 100%; }
+.kt-flight-title {
+  position: relative;
+  z-index: 1;
+  display: block;
+  margin-top: 2px;
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: 25px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  color: #f7f1e4;
+  word-break: break-word;
+}
+.kt-flight-parties {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 14px;
+}
+.kt-flight-parties > span {
+  min-width: 0;
+  padding-top: 7px;
+  border-top: 1px solid rgba(245, 238, 224, 0.32);
+}
+.kt-flight-parties small {
+  display: block;
+  font-size: 5.5px;
+  letter-spacing: 0.12em;
+  color: rgba(242, 236, 223, 0.52);
+  white-space: nowrap;
+}
+.kt-flight-parties b {
+  display: block;
+  margin-top: 4px;
+  overflow: hidden;
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: 11px;
+  font-weight: 500;
+  color: #f2ecdf;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kt-flight-foot {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(245, 238, 224, 0.24);
+}
+.kt-flight-foot small {
+  font-size: 5.5px;
+  letter-spacing: 0.14em;
+  color: rgba(242, 236, 223, 0.48);
+}
+.kt-flight-foot b {
+  overflow: hidden;
+  font-size: 8px;
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  color: rgba(245, 239, 226, 0.86);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kt-flight-stub {
+  position: relative;
+  display: flex;
+  width: 62px;
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 14px 8px 11px;
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(0deg, rgba(30, 28, 25, 0.025) 0 1px, transparent 1px 4px),
+    #f2efe5;
+  color: #1c1b19;
+}
+.kt-flight-stub::before,
+.kt-flight-stub::after {
+  content: "";
+  position: absolute;
+  left: -8px;
+  z-index: 2;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: hsl(var(--background));
+}
+.kt-flight-stub::before { top: 15%; }
+.kt-flight-stub::after { bottom: 15%; }
+.kt-flight-stub-block { display: flex; flex-direction: column; gap: 2px; }
+.kt-flight-stub-block small {
+  font-size: 5.5px;
+  letter-spacing: 0.08em;
+  color: rgba(28, 27, 25, 0.56);
+  white-space: nowrap;
+}
+.kt-flight-stub-block b {
+  overflow: hidden;
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #191816;
+  word-break: break-all;
+}
+.kt-flight-bars {
+  display: block;
+  width: 100%;
+  height: 27px;
+  margin-top: 2px;
+  background: repeating-linear-gradient(
+    90deg,
+    #191816 0 2px,
+    transparent 2px 4px,
+    #191816 4px 5px,
+    transparent 5px 8px,
+    #191816 8px 11px,
+    transparent 11px 13px
+  );
+  opacity: 0.88;
+}
+.kt-flight-stub-admit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  margin-top: auto;
+}
+.kt-flight-stub-admit > small {
+  font-size: 5px;
+  letter-spacing: 0.18em;
+  color: rgba(28, 27, 25, 0.58);
+}
+.kt-flight-stamp {
+  display: flex;
+  width: 29px;
+  height: 29px;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed rgba(28, 27, 25, 0.48);
+  border-radius: 50%;
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: 11px;
+  color: rgba(28, 27, 25, 0.72);
+  transform: rotate(-12deg);
+}
+
+.kt-flight-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 9px;
+}
+.kt-flight-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+.kt-flight-detail-btn { width: 100%; }
+.kt-flight-chat-btn {
+  display: flex;
+  width: 100%;
+  height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 13px;
+  background: hsl(var(--card) / 0.55);
+  color: hsl(var(--foreground));
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.kt-flight-chat-btn:active { opacity: 0.78; }
+.kt-flight-chat-btn span { font-size: 15px; line-height: 1; }
+
+/* ---------- 票根详情：图三 + 提示词 / 世界书 ---------- */
+.kt-detail-page {
+  width: 100%;
+  max-width: 520px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 0 18px max(36px, env(safe-area-inset-bottom));
+}
+.kt-detail-head { padding: 16px 4px 6px; }
+.kt-detail-head h1 {
+  margin-top: 8px;
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: 33px;
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  word-break: break-word;
+}
+.kt-detail-stack {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding: 18px 0 8px;
+}
+.kt-detail-stack::before,
+.kt-detail-stack::after {
+  content: "";
+  position: absolute;
+  top: 34px;
+  left: 50%;
+  width: 286px;
+  height: 480px;
+  border-radius: 8px;
+  background: #f2efe5;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+}
+.kt-detail-stack::before { transform: translateX(-50%) rotate(-2.6deg); opacity: 0.7; }
+.kt-detail-stack::after { transform: translateX(-50%) rotate(2deg); opacity: 0.5; }
+.kt-detail-stack-shadow { display: none; }
+.kt-detail-stack .kt-flight-ticket {
+  z-index: 2;
+  width: 302px;
+  height: 512px;
+  box-shadow: 0 24px 46px -18px rgba(0, 0, 0, 0.62);
+}
+.kt-detail-stack .kt-flight-main { padding: 17px 12px 15px 17px; }
+.kt-detail-stack .kt-flight-stub { width: 79px; padding: 17px 10px 13px; }
+.kt-detail-stack .kt-flight-top small { font-size: 7px; }
+.kt-detail-stack .kt-flight-top b { font-size: 8px; }
+.kt-detail-stack .kt-flight-route { height: 52px; margin-top: 14px; }
+.kt-detail-stack .kt-flight-title { font-size: 33px; margin-top: 5px; }
+.kt-detail-stack .kt-flight-parties { gap: 12px; padding-top: 18px; }
+.kt-detail-stack .kt-flight-parties small { font-size: 6px; }
+.kt-detail-stack .kt-flight-parties b { font-size: 14px; }
+.kt-detail-stack .kt-flight-foot b { font-size: 10px; }
+.kt-detail-stack .kt-flight-stub-block small { font-size: 6px; }
+.kt-detail-stack .kt-flight-stub-block b { font-size: 12px; }
+.kt-detail-stack .kt-flight-bars { height: 37px; }
+.kt-detail-stack .kt-flight-stamp { width: 38px; height: 38px; font-size: 14px; }
+
+.kt-detail-sheet {
+  margin-top: 6px;
+  padding: 0 16px 18px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 20px;
+  background: hsl(var(--card) / 0.82);
+  box-shadow: 0 18px 40px -26px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.kt-detail-sec { padding: 16px 0 17px; border-bottom: 1px solid hsl(var(--border) / 0.72); }
+.kt-detail-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.kt-detail-sec-head > span {
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: hsl(var(--foreground));
+}
+.kt-detail-sec-head > small {
+  font-size: 7.5px;
+  letter-spacing: 0.06em;
+  color: hsl(var(--muted-foreground));
+  text-align: right;
+}
+.kt-detail-sec .kt-field { margin-top: 10px; }
+.kt-detail-sec .kt-field:first-of-type { margin-top: 0; }
+.kt-detail-sec .kt-field > label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  color: hsl(var(--muted-foreground));
+}
+.kt-detail-sec .kt-field > input,
+.kt-detail-sec .kt-field > textarea,
+.kt-cat-input,
+.kt-wb-import input,
+.kt-wb-import textarea,
+.kt-prompt-text {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 10px;
+  background: hsl(var(--background) / 0.62);
+  color: hsl(var(--foreground));
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  outline: none;
+}
+.kt-detail-sec .kt-field > textarea,
+.kt-prompt-text { resize: vertical; }
+.kt-detail-sec .kt-field > input:focus,
+.kt-detail-sec .kt-field > textarea:focus,
+.kt-cat-input:focus,
+.kt-wb-import input:focus,
+.kt-wb-import textarea:focus,
+.kt-prompt-text:focus {
+  border-color: var(--kt-accent);
+  box-shadow: 0 0 0 3px rgba(162, 100, 69, 0.12);
+}
+.kt-cat-input { margin-top: 7px; }
+.kt-cat-input::placeholder,
+.kt-prompt-text::placeholder,
+.kt-wb-import input::placeholder,
+.kt-wb-import textarea::placeholder { color: hsl(var(--muted-foreground) / 0.7); }
+
+.kt-cast-ai {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid hsl(var(--border) / 0.8);
+  border-radius: 12px;
+  background: hsl(var(--background) / 0.42);
+}
+.kt-cast-ai > div { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.kt-cast-ai b {
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: 12px;
+  font-weight: 500;
+}
+.kt-cast-ai small { font-size: 8px; letter-spacing: 0.03em; color: hsl(var(--muted-foreground)); }
+.kt-cast-fields { display: flex; flex-direction: column; gap: 9px; margin-top: 11px; }
+
+.kt-prompt-tools { display: flex; gap: 7px; margin-bottom: 8px; }
+.kt-tool-btn {
+  display: inline-flex;
+  height: 33px;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 11px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 9px;
+  background: hsl(var(--background) / 0.55);
+  color: hsl(var(--foreground));
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+.kt-tool-btn:active { opacity: 0.8; }
+.kt-tool-btn--accent {
+  border-color: transparent;
+  background: hsl(var(--foreground));
+  color: hsl(var(--background));
+  font-weight: 500;
+}
+.kt-tool-btn:disabled { opacity: 0.5; }
+.kt-prompt-text {
+  min-height: 168px;
+  font-size: 11px;
+  line-height: 1.85;
+}
+.kt-auto-hint {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(162, 100, 69, 0.1);
+  color: var(--kt-accent);
+  font-size: 9px;
+  line-height: 1.7;
+}
+.kt-wb-empty {
+  margin: 2px 0 8px;
+  font-size: 10px;
+  line-height: 1.7;
+  color: hsl(var(--muted-foreground));
+}
+.kt-wb-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 9px; }
+.kt-wb-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 9px;
+  border: 1px solid hsl(var(--border) / 0.8);
+  border-radius: 10px;
+  background: hsl(var(--background) / 0.4);
+  cursor: pointer;
+}
+.kt-wb-item > input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.kt-wb-check {
+  display: flex;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid hsl(var(--border));
+  border-radius: 5px;
+  background: hsl(var(--background) / 0.6);
+}
+.kt-wb-item.is-on { border-color: rgba(162, 100, 69, 0.52); background: rgba(162, 100, 69, 0.07); }
+.kt-wb-item.is-on .kt-wb-check { border-color: var(--kt-accent); background: var(--kt-accent); }
+.kt-wb-item.is-on .kt-wb-check::after {
+  content: "";
+  width: 7px;
+  height: 4px;
+  border-bottom: 1.5px solid #fff;
+  border-left: 1.5px solid #fff;
+  transform: rotate(-45deg) translateY(-1px);
+}
+.kt-wb-copy { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
+.kt-wb-copy b { overflow: hidden; font-size: 11px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.kt-wb-copy small { font-size: 8px; color: hsl(var(--muted-foreground)); }
+.kt-wb-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  color: var(--kt-accent);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.kt-wb-import {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 7px;
+  padding: 10px;
+  border: 1px dashed hsl(var(--border));
+  border-radius: 12px;
+  background: hsl(var(--background) / 0.35);
+}
+.kt-wb-import-actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; }
+.kt-wb-import-actions .kt-tool-btn { flex: none; }
+
+.kt-detail-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 15px; }
+.kt-detail-actions .kt-primary { width: 100%; }
+.kt-detail-save {
+  height: 40px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.kt-detail-save:active { opacity: 0.72; }
+.kt-detail-save:disabled { opacity: 0.45; }
+.kt-detail-page .kt-foot { text-align: center; }
+
+/* 聊天头部：剧目 + 参演人 */
+.kt-chat-title {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.kt-chat-title h1 {
+  max-width: 100%;
+  overflow: hidden;
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kt-chat-title span {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 7.5px;
+  letter-spacing: 0.07em;
+  color: hsl(var(--muted-foreground));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 窄屏 */
+@media (max-width: 360px) {
+  .kt-flight-track { margin-left: calc(50% - 119px); }
+  .kt-flight-ticket { width: 238px; height: 484px; }
+  .kt-flight-title { font-size: 23px; }
+  .kt-wallet-stack { right: 48px; }
+  .kt-detail-stack .kt-flight-ticket { width: 288px; height: 492px; }
+}
+
+/* ---------- 横版机票票根：参考图二/图三 ---------- */
+.kt-wallet-body { padding-right: 148px; }
+.kt-wallet-arrow { transform: none; }
+.kt-wallet-stack {
+  top: -38px;
+  right: 44px;
+  width: 100px;
+  height: 92px;
+}
+.kt-wallet-ticket {
+  top: calc(var(--n) * 4px);
+  right: calc(var(--n) * 4px);
+  width: 88px;
+  height: 88px;
+  padding: 9px 8px 0;
+  border-radius: 6px 6px 3px 3px;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.3);
+  transform: rotate(calc((var(--n) - 1) * 1.2deg));
+}
+.kt-wallet-ticket i { height: 24px; margin-top: 4px; }
+.kt-wallet-ticket b { margin-top: 5px; font-size: 5px; letter-spacing: 0.18em; }
+
+.kt-flight-track {
+  gap: 10px;
+  margin-left: calc(50% - 150px);
+  transform: translate3d(calc(-310px + var(--kt-drag, 0px)), 0, 0);
+}
+.kt-flight-stage.is-single .kt-flight-track { transform: translate3d(0, 0, 0); }
+.kt-flight-ticket {
+  width: 300px;
+  height: 168px;
+  border-radius: 9px;
+}
+.kt-flight-main { padding: 10px 8px 8px 12px; }
+.kt-flight-top small { font-size: 6px; }
+.kt-flight-top b { font-size: 6.5px; }
+.kt-flight-route { height: 20px; margin: 5px 0 2px; }
+.kt-flight-title { margin-top: 0; font-size: 26px; line-height: 1.05; }
+.kt-flight-parties { gap: 8px; padding-top: 8px; }
+.kt-flight-parties > span { padding-top: 5px; }
+.kt-flight-parties small { font-size: 5px; }
+.kt-flight-parties b { margin-top: 2px; font-size: 10px; }
+.kt-flight-foot { gap: 2px; margin-top: 6px; padding-top: 5px; }
+.kt-flight-foot small { font-size: 5px; }
+.kt-flight-foot b { font-size: 7.5px; }
+.kt-flight-stub { width: 74px; gap: 5px; padding: 10px 7px 8px; }
+.kt-flight-stub-block small { font-size: 5px; }
+.kt-flight-stub-block b { font-size: 8.5px; line-height: 1.28; }
+.kt-flight-bars { height: 20px; margin-top: 1px; }
+.kt-flight-stub-admit { gap: 4px; }
+.kt-flight-stub-admit > small { font-size: 4.5px; }
+.kt-flight-stamp { width: 24px; height: 24px; font-size: 9px; }
+
+.kt-detail-stack .kt-flight-ticket { width: 330px; height: 190px; }
+.kt-detail-stack .kt-flight-main { padding: 12px 9px 10px 15px; }
+.kt-detail-stack .kt-flight-stub { width: 84px; padding: 11px 8px 9px; }
+.kt-detail-stack .kt-flight-top small { font-size: 7px; }
+.kt-detail-stack .kt-flight-top b { font-size: 8px; }
+.kt-detail-stack .kt-flight-route { height: 24px; margin-top: 6px; }
+.kt-detail-stack .kt-flight-title { margin-top: 0; font-size: 31px; }
+.kt-detail-stack .kt-flight-parties { gap: 10px; padding-top: 9px; }
+.kt-detail-stack .kt-flight-parties small { font-size: 6px; }
+.kt-detail-stack .kt-flight-parties b { font-size: 12px; }
+.kt-detail-stack .kt-flight-foot b { font-size: 9px; }
+.kt-detail-stack .kt-flight-stub-block small { font-size: 6px; }
+.kt-detail-stack .kt-flight-stub-block b { font-size: 10px; }
+.kt-detail-stack .kt-flight-bars { height: 24px; }
+.kt-detail-stack .kt-flight-stamp { width: 28px; height: 28px; font-size: 10px; }
+
+@media (max-width: 360px) {
+  .kt-flight-track { margin-left: calc(50% - 150px); }
+  .kt-flight-title { font-size: 24px; }
+  .kt-wallet-stack { right: 28px; }
+  .kt-detail-stack .kt-flight-ticket { width: 304px; height: 184px; }
+}

@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { AppWindow, ArrowLeft, ChevronLeft, ChevronRight, Loader2, Pause, Plus, Send, Sparkles, X } from 'lucide-react';
+import { AppWindow, ArrowLeft, ChevronLeft, ChevronRight, FileUp, Loader2, Pause, Plus, Send, Sparkles, X } from 'lucide-react';
 import { useBack } from '@/lib/navigateBack';
 import { newId } from '@/lib/id';
-import { listTavernCharacters, streamTavernChat, type TavernCharacter } from '@/lib/api/tavern';
+import {
+  createTavernWorldbook,
+  listTavernCharacters,
+  listTavernWorldbook,
+  streamTavernChat,
+  type TavernCharacter,
+  type TavernWorldbookEntry,
+} from '@/lib/api/tavern';
 import { streamChat } from '@/lib/api/chatStream';
+import { parseWorldbookDocument } from '@/lib/api/styleRules';
 import { useImmersiveStore } from '@/stores/immersiveStore';
+import { useProfileStore } from '@/stores/profileStore';
 import './kaipai.css';
 
 /**
@@ -36,6 +45,10 @@ interface Play {
   you: string;
   relation: string;
   opening: string;
+  charRole: string;
+  userName: string;
+  prompt: string;
+  worldbookIds: string[];
   cardId: string;
   cardName: string;
   cardAvatar: string | null;
@@ -60,6 +73,10 @@ interface Fields {
   you: string;
   relation: string;
   opening: string;
+  charRole: string;
+  userName: string;
+  prompt: string;
+  worldbookIds: string[];
 }
 
 const STORE_KEY = 'kaipai.plays.v1';
@@ -81,9 +98,13 @@ const DEFAULT_FIELDS: Fields = {
   you: '下班路过的人 · 嘴硬，先动心',
   relation: '初识 · 你迟到了，他早到',
   opening: '他把伞留给你，自己退回雨里',
+  charRole: '旧书店老板 · 克制 · 记得你',
+  userName: '我',
+  prompt: '',
+  worldbookIds: [],
 };
 
-type Screen = 'holder' | 'stack' | 'window' | 'setup' | 'chat' | 'pause';
+type Screen = 'holder' | 'stack' | 'detail' | 'window' | 'chat' | 'pause';
 
 function guessCategory(world: string): string {
   if (/古|朝|宫|江湖|仙|侠|王府|长安/.test(world)) return '古风';
@@ -111,6 +132,12 @@ function normalizePlay(x: unknown): Play | null {
     you: typeof p.you === 'string' ? p.you : '',
     relation: typeof p.relation === 'string' ? p.relation : '',
     opening: typeof p.opening === 'string' ? p.opening : '',
+    charRole: typeof p.charRole === 'string' ? p.charRole : FALLBACK_CARD.desc,
+    userName: typeof p.userName === 'string' && p.userName.trim() ? p.userName.trim().slice(0, 16) : '我',
+    prompt: typeof p.prompt === 'string' ? p.prompt : '',
+    worldbookIds: Array.isArray(p.worldbookIds)
+      ? p.worldbookIds.filter((x): x is string => typeof x === 'string' && !!x)
+      : [],
     cardId: typeof p.cardId === 'string' ? p.cardId : '',
     cardName: typeof p.cardName === 'string' ? p.cardName : FALLBACK_CARD.name,
     cardAvatar: typeof p.cardAvatar === 'string' ? p.cardAvatar : null,
@@ -179,6 +206,90 @@ function fmtTime(ts: number) {
   }
 }
 
+const PROMPT_LABELS = {
+  title: ['剧目', '剧名', '标题', '本子名', '剧本名', 'title'],
+  charRole: ['char身份', '角色身份', '角色设定', 'char', '角色'],
+  userRole: ['user身份', '用户身份', '我的身份', 'user'],
+  userName: ['我的名字', '用户名字', 'userName', 'user name', '我'],
+  world: ['世界观', '世界背景', '背景设定', '背景', 'world', 'setting'],
+  category: ['分类', '类别', '类型', 'category'],
+} as const;
+
+function escapeRe(s: string) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** 从一大段提示词里抓「标签: 内容」或「## 标签」下的第一行。 */
+function pickPromptLabel(text: string, keys: readonly string[]): string {
+  const lines = text.replace(/\r/g, '').split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i].trim();
+    if (!raw) continue;
+    const plain = raw.replace(/^[-*#>\s]+/, '').trim();
+    for (const key of keys) {
+      const inline = plain.match(new RegExp(`^${escapeRe(key)}\\s*[：:]\\s*(.+)$`, 'i'));
+      if (inline && inline[1].trim()) return inline[1].trim().slice(0, 120);
+      if (new RegExp(`^${escapeRe(key)}\\s*$`, 'i').test(plain)) {
+        for (let j = i + 1; j < lines.length; j += 1) {
+          const next = lines[j].trim();
+          if (!next) continue;
+          if (/^[#>*]/.test(next)) break;
+          return next.replace(/^[-*]\s*/, '').trim().slice(0, 160);
+        }
+      }
+    }
+  }
+  return '';
+}
+
+/** 自动填写：优先读标签，没写标签时用分类猜测兜底；命中的世界书一并勾上。 */
+function autoFillFields(
+  prompt: string,
+  base: Fields,
+  cardDescText: string,
+  categories: string[],
+  worldbook: TavernWorldbookEntry[],
+) {
+  const text = prompt.trim();
+  const title = pickPromptLabel(text, PROMPT_LABELS.title);
+  const charRole = pickPromptLabel(text, PROMPT_LABELS.charRole);
+  const userRole = pickPromptLabel(text, PROMPT_LABELS.userRole);
+  const userName = pickPromptLabel(text, PROMPT_LABELS.userName);
+  const world = pickPromptLabel(text, PROMPT_LABELS.world);
+  const category = pickPromptLabel(text, PROMPT_LABELS.category);
+  const low = text.toLowerCase();
+  const matched = worldbook
+    .filter((w) => {
+      const nameHit = w.name && low.includes(w.name.toLowerCase());
+      const keyHit = (w.keywords || []).some((k) => k && low.includes(k.toLowerCase()));
+      return nameHit || keyHit;
+    })
+    .map((w) => w.id);
+  const pickedCategory = category
+    ? categories.includes(category)
+      ? category
+      : guessCategory(`${category}\n${world}\n${text}`)
+    : guessCategory(`${world}\n${text}`) || base.category;
+  const next: Fields = {
+    ...base,
+    title: title || base.title,
+    category: pickedCategory || base.category,
+    world: world || base.world,
+    you: userRole || base.you,
+    charRole: charRole || cardDescText || base.charRole,
+    userName: userName || base.userName,
+    worldbookIds: Array.from(new Set([...base.worldbookIds, ...matched])),
+  };
+  const filled: string[] = [];
+  if (title) filled.push('剧目');
+  if (charRole) filled.push('char身份');
+  if (userRole) filled.push('user身份');
+  if (userName) filled.push('名字');
+  if (world) filled.push('世界观');
+  if (category) filled.push('分类');
+  return { fields: next, filled, matched };
+}
+
 type RichPart = { kind: 'speech' | 'action' | 'narration'; text: string };
 
 /**
@@ -245,81 +356,107 @@ function Avatar({ card, size = 32 }: { card: CharacterLite; size?: number }) {
 
 type TicketState = 'prev' | 'current' | 'next';
 
-function TicketCard({
+interface TicketLike {
+  title: string;
+  world: string;
+  category: string;
+  cardName: string;
+  userName: string;
+  updatedAt: number;
+}
+
+/** 黑金机票式票根：左边黑票身，右边白色副券（世界观 / 票夹 / 分类）。 */
+function FlightTicket({
   ticket,
   index,
   total,
-  category,
   state,
   flipping,
   onActivate,
+  testId,
+  static: isStatic = false,
 }: {
-  ticket: Play;
+  ticket: TicketLike;
   index: number;
   total: number;
-  category: string;
-  state: TicketState;
-  flipping: 'next' | 'prev' | null;
-  onActivate: () => void;
+  state?: TicketState;
+  flipping?: 'next' | 'prev' | null;
+  onActivate?: () => void;
+  testId?: string;
+  static?: boolean;
 }) {
+  const stateCls = state ? `kt-flight-ticket--${state}` : '';
+  const cls = `kt-flight-ticket ${stateCls} ${state === 'current' ? `is-current ${flipping ? `is-flipping-${flipping}` : ''}` : ''} ${state === 'prev' || state === 'next' ? 'is-side' : ''} ${isStatic ? 'is-static' : ''}`;
+  const content = (
+    <>
+      <span className="kt-flight-main">
+        <span className="kt-flight-top">
+          <small>FLIGHT TICKET · ADMIT ONE</small>
+          <b>
+            NO. {String(index + 1).padStart(2, '0')}
+            {total > 1 ? ` / ${String(total).padStart(2, '0')}` : ''}
+          </b>
+        </span>
+        <span className="kt-flight-route" aria-hidden>
+          <svg viewBox="0 0 300 46" fill="none" preserveAspectRatio="none">
+            <path d="M2 34C64 4 228 4 298 34" stroke="currentColor" strokeWidth="1" strokeDasharray="1 5" opacity=".42" />
+            <path d="M242 14l17-5-7 14-6-5-7 2 3-6Z" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" opacity=".7" />
+            <path d="M254 23c8-2 15-1 21 3" stroke="currentColor" strokeWidth=".9" opacity=".3" />
+          </svg>
+        </span>
+        <span className="kt-flight-title">{ticket.title || '未命名本子'}</span>
+        <span className="kt-flight-parties">
+          <span>
+            <small>PARTY A · 参演人</small>
+            <b>{ticket.cardName || 'AI'}</b>
+          </span>
+          <span>
+            <small>PARTY B · 参演人</small>
+            <b>{ticket.userName || '我'}</b>
+          </span>
+        </span>
+        <span className="kt-flight-foot">
+          <small>WORLDVIEW · {fmtDate(ticket.updatedAt)}</small>
+          <b>{ticket.world || '未命名世界'}</b>
+        </span>
+      </span>
+      <span className="kt-flight-stub">
+        <span className="kt-flight-stub-block">
+          <small>世界观 / WORLDVIEW</small>
+          <b>{ticket.world || '未命名世界'}</b>
+        </span>
+        <span className="kt-flight-stub-block">
+          <small>票夹 / COLLECTION</small>
+          <b>{ticket.category || '其他'}</b>
+        </span>
+        <span className="kt-flight-bars" aria-hidden />
+        <span className="kt-flight-stub-admit">
+          <small>ADMIT ONE</small>
+          <span className="kt-flight-stamp" aria-hidden>
+            {ticket.cardName?.slice(0, 1) || '票'}
+          </span>
+        </span>
+      </span>
+    </>
+  );
+  const label =
+    state === 'current' ? `打开票根：${ticket.title}` : `翻到票根：${ticket.title}`;
+  if (isStatic || !onActivate) {
+    return (
+      <div className={cls} data-testid={testId ?? 'kt-flight-ticket'}>
+        {content}
+      </div>
+    );
+  }
   return (
     <button
       type="button"
-      className={`kt-ticket kt-ticket--${state} ${state === 'current' ? `is-current ${flipping ? `is-flipping-${flipping}` : ''}` : 'is-side'}`}
-      data-testid={state === 'current' ? 'kt-ticket' : 'kt-ticket-side'}
-      aria-label={state === 'current' ? `打开本子：${ticket.title}` : `翻到本子：${ticket.title}`}
+      className={cls}
+      data-testid={testId ?? (state === 'current' ? 'kt-ticket' : 'kt-ticket-side')}
+      aria-label={label}
       onClick={onActivate}
     >
-      <span className="kt-ticket-top">
-        <small>IF · PICTURES · ADMIT ONE</small>
-        <b>
-          NO. {String(index + 1).padStart(2, '0')} / {String(total).padStart(2, '0')}
-        </b>
-      </span>
-      <span className="kt-ticket-illustration">
-        <svg viewBox="0 0 320 150" fill="none" aria-hidden="true">
-          <g stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M11 142V31Q11 12 30 12H290Q309 12 309 31V142" opacity=".58" />
-            <path d="M22 142V40Q22 24 38 24H282Q298 24 298 40V142" opacity=".22" strokeDasharray="2 5" />
-            <path d="M31 39c11 0 18 7 20 19M289 39c-11 0-18 7-20 19M31 115c11 0 18-7 20-19M289 115c-11 0-18-7-20-19" opacity=".55" />
-            <g opacity=".32">
-              <path d="M48 63l-8 17M71 50l-10 21M94 57l-8 17M118 47l-7 15M196 50l-8 17M221 59l-9 19M246 49l-7 15M272 62l-8 18M292 52l-6 13" />
-            </g>
-            <circle cx="236" cy="55" r="12" opacity=".7" />
-            <path d="M228 48a12 12 0 0016 16" opacity=".4" />
-            <path d="M88 105c10-29 36-47 66-47s56 18 66 47" />
-            <path d="M88 105c11-7 22-9 32-5M120 96c9-6 19-8 28-5M196 96c9-3 19-1 28 5M210 101c10-4 21-2 32 5" opacity=".45" />
-            <path d="M154 105v30c0 8 5 13 13 13s13-5 13-13" />
-            <path d="M154 105v30" opacity=".28" />
-            <path d="M54 142h70M196 142h70" opacity=".38" />
-            <path d="M102 137v-15M111 137v-15M183 137v-15M214 137v-15" opacity=".42" />
-            <path d="M48 137h72M180 137h84" opacity=".6" />
-            <path d="M64 116c-5-5-12 1 0 10 12-9 5-15 0-10Z" opacity=".5" />
-            <path d="M256 112c-4-4-10 1 0 8 10-7 4-12 0-8Z" opacity=".5" />
-            <path d="M42 68c2-4 5-4 7 0M270 78c2-4 5-4 7 0M236 92c2-4 5-4 7 0" opacity=".5" />
-          </g>
-        </svg>
-      </span>
-      <span className="kt-ticket-title">
-        <small>
-          {category} · {ticket.cardName}
-        </small>
-        <b>{ticket.title}</b>
-        <span>{ticket.world}</span>
-        {ticket.relation ? <em>{ticket.relation}</em> : null}
-      </span>
-      <span className="kt-ticket-meta">
-        <span><small>DATE</small><b>{fmtDate(ticket.updatedAt)}</b></span>
-        <span><small>HALL</small><b>{category}</b></span>
-        <span><small>SEAT</small><b>{ticket.cardName}</b></span>
-        <span><small>ADMIT</small><b>ONE</b></span>
-      </span>
-      <span className="kt-ticket-tear" aria-hidden />
-      <span className="kt-ticket-stub">
-        <span><small>ADMIT ONE</small><b>NO. {String(index + 1).padStart(2, '0')}</b></span>
-        <span className="kt-ticket-stub-rule" aria-hidden />
-        <span><small>DATE</small><b>{fmtDate(ticket.updatedAt)}</b></span>
-      </span>
+      {content}
     </button>
   );
 }
@@ -327,14 +464,17 @@ function TicketCard({
 export function KaipaiPage() {
   const goBack = useBack();
   const setImmersive = useImmersiveStore((s) => s.setImmersive);
+  const profileName = useProfileStore((s) => s.name);
+  const myDefaultName = profileName.trim().slice(0, 12) || '我';
 
   const [screen, setScreen] = useState<Screen>('holder');
   const [plays, setPlays] = useState<Play[]>(loadPlays);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [extraHolders, setExtraHolders] = useState<string[]>(loadExtraHolders);
   const [windowCategory, setWindowCategory] = useState<string>('全部');
-  const [windowFrom, setWindowFrom] = useState<'holder' | 'stack'>('holder');
-  const [chatFrom, setChatFrom] = useState<'stack' | 'window'>('stack');
+  const [windowFrom, setWindowFrom] = useState<'holder' | 'stack' | 'detail'>('holder');
+  const [chatFrom, setChatFrom] = useState<'stack' | 'window' | 'detail'>('stack');
+  const [detailFrom, setDetailFrom] = useState<'holder' | 'stack' | 'window' | 'chat'>('stack');
   const [stackCategory, setStackCategory] = useState<string>('都市');
   const [stackIndex, setStackIndex] = useState(0);
   const [flipDir, setFlipDir] = useState<'next' | 'prev' | null>(null);
@@ -343,6 +483,16 @@ export function KaipaiPage() {
   const [newHolderName, setNewHolderName] = useState('');
   const [cards, setCards] = useState<CharacterLite[]>([]);
   const [cardsLoading, setCardsLoading] = useState(true);
+  const [worldbook, setWorldbook] = useState<TavernWorldbookEntry[]>([]);
+  const [wbLoading, setWbLoading] = useState(true);
+  const [wbImportOpen, setWbImportOpen] = useState(false);
+  const [wbName, setWbName] = useState('');
+  const [wbText, setWbText] = useState('');
+  const [wbBusy, setWbBusy] = useState(false);
+  const [wbError, setWbError] = useState('');
+  const [autoHint, setAutoHint] = useState('');
+  const [promptBusy, setPromptBusy] = useState(false);
+  const [promptError, setPromptError] = useState('');
   const [editing, setEditing] = useState(false);
   const [fields, setFields] = useState<Fields>(DEFAULT_FIELDS);
   const [input, setInput] = useState('');
@@ -357,6 +507,7 @@ export function KaipaiPage() {
   const flipTimerRef = useRef<number | null>(null);
   const dragRef = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
   const swipeGuardRef = useRef(false);
+  const promptFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setImmersive(true);
@@ -376,6 +527,24 @@ export function KaipaiPage() {
       }
     })();
   }, []);
+
+  const loadWorldbook = useCallback(async () => {
+    setWbLoading(true);
+    try {
+      const list = await listTavernWorldbook();
+      setWorldbook(list);
+      return list;
+    } catch {
+      setWorldbook([]);
+      return [] as TavernWorldbookEntry[];
+    } finally {
+      setWbLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadWorldbook();
+  }, [loadWorldbook]);
 
   useEffect(() => savePlays(plays), [plays]);
   useEffect(() => saveExtraHolders(extraHolders), [extraHolders]);
@@ -462,7 +631,7 @@ export function KaipaiPage() {
     if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current);
   }, []);
 
-  const openPlay = useCallback((id: string, from: 'stack' | 'window' = 'stack') => {
+  const openPlay = useCallback((id: string, from: 'stack' | 'window' | 'detail' = 'stack') => {
     setChatFrom(from);
     setActiveId(id);
     setInput('');
@@ -478,7 +647,7 @@ export function KaipaiPage() {
     setScreen('stack');
   }, []);
 
-  const openWindow = useCallback((from: 'holder' | 'stack') => {
+  const openWindow = useCallback((from: 'holder' | 'stack' | 'detail') => {
     setWindowFrom(from);
     setWindowCategory('全部');
     setScreen('window');
@@ -501,12 +670,50 @@ export function KaipaiPage() {
     flipTimerRef.current = window.setTimeout(() => setFlipDir(null), 500);
   }, [flipDir, stackIndex]);
 
-  const openNew = useCallback((category?: string, from: 'stack' | 'window' = 'stack') => {
-    setChatFrom(from);
-    setEditing(false);
-    setFields({ ...DEFAULT_FIELDS, category: category || stackCategory || '其他' });
-    setScreen('setup');
-  }, [stackCategory]);
+  const openDetail = useCallback(
+    (id: string, from: 'holder' | 'stack' | 'window' | 'chat' = 'stack') => {
+      const p = plays.find((x) => x.id === id);
+      if (!p) return;
+      setDetailFrom(from);
+      setActiveId(p.id);
+      setEditing(true);
+      setAutoHint('');
+      setPromptError('');
+      setFields({
+        title: p.title,
+        category: p.category,
+        world: p.world,
+        you: p.you,
+        relation: p.relation,
+        opening: p.opening,
+        charRole: p.charRole || p.cardDesc || FALLBACK_CARD.desc,
+        userName: p.userName || myDefaultName,
+        prompt: p.prompt,
+        worldbookIds: p.worldbookIds || [],
+      });
+      setScreen('detail');
+    },
+    [myDefaultName, plays],
+  );
+
+  const openNew = useCallback(
+    (category?: string, from: 'stack' | 'window' = 'stack') => {
+      setDetailFrom(from);
+      setActiveId(null);
+      setEditing(false);
+      setAutoHint('');
+      setPromptError('');
+      setFields({
+        ...DEFAULT_FIELDS,
+        category: category || stackCategory || '其他',
+        userName: myDefaultName,
+        charRole: draftCard.desc || DEFAULT_FIELDS.charRole,
+        worldbookIds: [],
+      });
+      setScreen('detail');
+    },
+    [draftCard.desc, myDefaultName, stackCategory],
+  );
 
   const createHolder = useCallback(() => {
     const name = newHolderName.trim().slice(0, 12);
@@ -517,36 +724,37 @@ export function KaipaiPage() {
     openStack(name);
   }, [newHolderName, openStack]);
 
-  const openEdit = useCallback(() => {
-    if (!active) return;
-    setEditing(true);
-    setFields({
-      title: active.title,
-      category: active.category,
-      world: active.world,
-      you: active.you,
-      relation: active.relation,
-      opening: active.opening,
-    });
-    setScreen('setup');
-  }, [active]);
-
-  const begin = useCallback(() => {
+  const saveDetail = useCallback((goChat = false) => {
     const title = fields.title.trim() || '未命名本子';
     const category = fields.category || '其他';
     const now = Date.now();
-    if (editing && active) {
-      patchPlay(active.id, (p) => ({ ...p, ...fields, title, category, updatedAt: now }));
+    const cleanFields = {
+      ...fields,
+      title,
+      category,
+      charRole: fields.charRole.trim() || draftCard.desc || FALLBACK_CARD.desc,
+      userName: fields.userName.trim().slice(0, 16) || myDefaultName,
+      worldbookIds: fields.worldbookIds,
+    };
+    if (active) {
+      patchPlay(active.id, (p) => ({ ...p, ...cleanFields, updatedAt: now }));
       setStackCategory(category);
-      setScreen('chat');
+      setEditing(true);
+      if (goChat) {
+        setChatFrom('detail');
+        setInput('');
+        setSendError(null);
+        setScreen('chat');
+      } else {
+        setAutoHint('已保存这张票根');
+      }
       return;
     }
     const opening = fields.opening.trim() || '他站在门口，等你先开口。';
     const play: Play = {
       id: newId(),
-      ...fields,
-      title,
-      category,
+      ...cleanFields,
+      opening,
       cardId: draftCard.id,
       cardName: draftCard.name,
       cardAvatar: draftCard.avatar,
@@ -557,9 +765,129 @@ export function KaipaiPage() {
     };
     setPlays((prev) => [play, ...prev]);
     setActiveId(play.id);
+    setEditing(true);
     setStackCategory(category);
-    setScreen('chat');
-  }, [active, draftCard, editing, fields, patchPlay]);
+    if (goChat) {
+      setChatFrom('detail');
+      setInput('');
+      setSendError(null);
+      setScreen('chat');
+    } else {
+      setAutoHint('已收进票夹，可以继续补充资料');
+    }
+  }, [active, draftCard, fields, myDefaultName, patchPlay]);
+
+  const buildSetupNote = useCallback(
+    (play: Play) => {
+      const parts = [
+        `（这是一条单独的本子，不是主聊天。剧目：${play.title}。` +
+          `AI 参演人：${play.cardName}。我：${play.userName}。` +
+          `角色身份：${play.charRole || '沿用角色卡'}。我的身份：${play.you}。` +
+          `世界观：${play.world}。我们的关系：${play.relation}。` +
+          `开场：${play.opening || '从这一刻开始'}。请沿用角色卡的基础设定，不要预设结局。` +
+          `动作写在括号里，台词直接写。）`,
+      ];
+      if (play.prompt.trim()) {
+        parts.push(`【本子设定 / 提示词】\n${play.prompt.trim().slice(0, 12000)}`);
+      }
+      const selected = worldbook.filter((w) => (play.worldbookIds || []).includes(w.id));
+      if (selected.length) {
+        parts.push(
+          `【本子世界书】\n${selected
+            .map((w) => `〔${w.name}〕\n${w.content}`)
+            .join('\n\n')
+            .slice(0, 9000)}`,
+        );
+      }
+      return parts.join('\n\n');
+    },
+    [worldbook],
+  );
+
+  const applyAutoFill = useCallback(() => {
+    const prompt = fields.prompt.trim();
+    if (!prompt) {
+      setAutoHint('先把提示词贴进上面的框里，再点自动填写。');
+      return;
+    }
+    const cardDescText = active?.cardDesc || activeCard.desc || draftCard.desc;
+    const result = autoFillFields(prompt, fields, cardDescText, allCategories, worldbook);
+    setFields(result.fields);
+    const filledText = result.filled.length ? `已填写：${result.filled.join('、')}` : '没识别到标签，已按内容猜了分类';
+    setAutoHint(
+      `${filledText}${result.matched.length ? `；世界书命中 ${result.matched.length} 条` : ''}。没认出来的字段保留原值，可以继续手改。`,
+    );
+  }, [active?.cardDesc, activeCard.desc, allCategories, draftCard.desc, fields, worldbook]);
+
+  const onPromptFile = useCallback(async (file: File | null) => {
+    if (!file) return;
+    setPromptBusy(true);
+    setPromptError('');
+    try {
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('读取文件失败'));
+        reader.readAsDataURL(file);
+      });
+      let text = '';
+      try {
+        const r = await parseWorldbookDocument({ name: file.name, data });
+        text = r.text;
+      } catch {
+        if (/\.(txt|md|markdown|json)$/i.test(file.name)) text = await file.text();
+        else throw new Error('文档解析失败，试试粘贴文本');
+      }
+      if (!text.trim()) throw new Error('文档里没有读到文字');
+      setFields((f) => ({ ...f, prompt: text }));
+      setAutoHint(`已导入 ${file.name}，${text.length.toLocaleString()} 字；点自动填写试试。`);
+    } catch (e) {
+      setPromptError((e as Error).message || '导入失败');
+    } finally {
+      setPromptBusy(false);
+      if (promptFileRef.current) promptFileRef.current.value = '';
+    }
+  }, []);
+
+  const toggleWorldbook = useCallback((id: string) => {
+    setFields((f) => ({
+      ...f,
+      worldbookIds: f.worldbookIds.includes(id) ? f.worldbookIds.filter((x) => x !== id) : [...f.worldbookIds, id],
+    }));
+  }, []);
+
+  const importWorldbook = useCallback(async () => {
+    const name = (wbName.trim() || `开拍世界书 · ${fields.title.trim() || '未命名'}`).slice(0, 32);
+    const content = wbText.trim();
+    if (!content) {
+      setWbError('先把世界书内容贴进来');
+      return;
+    }
+    setWbBusy(true);
+    setWbError('');
+    try {
+      const r = await createTavernWorldbook({
+        name,
+        content: content.slice(0, 20000),
+        keywords: [],
+        enabled: true,
+        position: 'after',
+        priority: 10,
+      });
+      const list = await loadWorldbook();
+      const hit = list.find((w) => w.id === r.id) ?? list.find((w) => w.name === name);
+      const id = hit?.id ?? r.id;
+      setFields((f) => ({ ...f, worldbookIds: Array.from(new Set([...f.worldbookIds, id])) }));
+      setWbName('');
+      setWbText('');
+      setWbImportOpen(false);
+      setAutoHint(`已导入世界书「${name}」并勾选`);
+    } catch (e) {
+      setWbError((e as Error).message || '导入世界书失败');
+    } finally {
+      setWbBusy(false);
+    }
+  }, [fields.title, loadWorldbook, wbName, wbText]);
 
   const send = useCallback(async () => {
     const text = input.trim();
@@ -573,10 +901,7 @@ export function KaipaiPage() {
     setSendError(null);
     setSending(true);
 
-    const setupNote =
-      `（这是一条单独的本子，不是主聊天。世界：${play.world}。我是：${play.you}。我们的关系：${play.relation}。` +
-      `开场：${play.opening || '从这一刻开始'}。请沿用角色卡的基础设定，不要预设结局。` +
-      `动作写在括号里，台词直接写。）`;
+    const setupNote = buildSetupNote(play);
     const history = play.messages
       .filter((m) => !m.streaming && m.content.trim() && !m.theater)
       .slice(-24)
@@ -636,7 +961,7 @@ export function KaipaiPage() {
     } finally {
       setSending(false);
     }
-  }, [active, activeCard, input, patchPlay, sending, theaterBusy]);
+  }, [active, activeCard, buildSetupNote, input, patchPlay, sending, theaterBusy]);
 
   const runTheater = useCallback(async () => {
     if (!active || theaterBusy || sending) return;
@@ -651,6 +976,7 @@ export function KaipaiPage() {
       .filter((m) => !m.streaming && m.content.trim() && !m.theater)
       .slice(-16)
       .map((m) => ({ role: m.role === 'me' ? ('user' as const) : ('assistant' as const), content: m.content }));
+    history.unshift({ role: 'user' as const, content: buildSetupNote(play) });
     history.push({ role: 'user' as const, content: instruction });
 
     const theaterId = newId();
@@ -713,11 +1039,11 @@ export function KaipaiPage() {
     } finally {
       setTheaterBusy(false);
     }
-  }, [active, activeCard, patchPlay, sending, theaterBusy, theaterLength, theaterPrompt]);
+  }, [active, activeCard, buildSetupNote, patchPlay, sending, theaterBusy, theaterLength, theaterPrompt]);
 
   const onBack = () => {
-    if (screen === 'setup') {
-      setScreen(active ? 'chat' : chatFrom);
+    if (screen === 'detail') {
+      setScreen(detailFrom);
       return;
     }
     if (screen === 'window') {
@@ -738,6 +1064,18 @@ export function KaipaiPage() {
     }
     goBack();
   };
+
+  const myName = fields.userName.trim() || myDefaultName;
+  const detailCardName = active?.cardName || draftCard.name;
+  const previewTicket: TicketLike = {
+    title: fields.title.trim() || '未命名本子',
+    world: fields.world.trim() || '还没写世界观',
+    category: fields.category || '其他',
+    cardName: detailCardName,
+    userName: myName,
+    updatedAt: active?.updatedAt || Date.now(),
+  };
+  const selectedWbCount = fields.worldbookIds.length;
 
   return (
     <div className="kp-root kt-root" data-testid="kaipai-page">
@@ -763,10 +1101,10 @@ export function KaipaiPage() {
           <div className="kt-holder-head">
             <p className="kt-eyebrow">SCRIPTS, KEPT TOGETHER</p>
             <h1>票夹</h1>
-            <p className="kt-sub">每一只都是长钱包。票根插在夹子里，点开抽出来。</p>
+            <p className="kt-sub">一只长钱包夹着一摞票根。点开抽出来。</p>
           </div>
 
-          <section className="kt-shelf" aria-label="票夹">
+          <section className="kt-wallets" aria-label="票夹">
             {allCategories.map((cat) => {
               const list = grouped.get(cat) ?? [];
               const top = list[0];
@@ -774,40 +1112,40 @@ export function KaipaiPage() {
                 <button
                   type="button"
                   key={cat}
-                  className={`kt-folder ${list.length ? 'has-tickets' : 'is-empty'}`}
+                  className={`kt-wallet ${list.length ? 'has-tickets' : 'is-empty'}`}
                   onClick={() => openStack(cat)}
+                  data-testid={`kt-wallet-${cat}`}
                 >
-                  <span className="kt-folder-band" aria-hidden />
-                  <span className="kt-folder-slips" aria-hidden>
+                  <span className="kt-wallet-spine" aria-hidden />
+                  <span className="kt-wallet-body">
+                    <span className="kt-wallet-kicker">TRAVEL TICKET HOLDER</span>
+                    <span className="kt-wallet-name">{cat}</span>
+                    <span className="kt-wallet-count">{list.length ? `${list.length} 张票根` : '空夹子'}</span>
+                    <span className="kt-wallet-sample">{top ? top.title : '还没有本子'}</span>
+                  </span>
+                  <span className="kt-wallet-stack" aria-hidden>
                     {[2, 1, 0].map((n) =>
                       list[n] ? (
-                        <span
-                          key={n}
-                          className="kt-folder-slip"
-                          style={{ transform: `translate(${n * 3}px, ${n * 4}px) rotate(${n % 2 ? -1.5 : 1.5}deg)` }}
-                        />
+                        <span key={n} className="kt-wallet-ticket" style={{ '--n': n } as CSSProperties}>
+                          <i />
+                          <b>WORLDVIEW</b>
+                        </span>
                       ) : null,
                     )}
                   </span>
-                  <span className="kt-folder-lip" aria-hidden />
-                  <span className="kt-folder-top">
-                    <span className="kt-folder-kicker">TICKET HOLDER</span>
-                    <span className="kt-folder-name">{cat}</span>
-                    <span className="kt-folder-count">{list.length ? `${list.length} 张票根` : '空夹子'}</span>
-                  </span>
-                  <span className="kt-folder-sample">{top ? top.title : '还没有本子'}</span>
-                  <span className="kt-folder-arrow">↗</span>
+                  <span className="kt-wallet-arrow">↗</span>
                 </button>
               );
             })}
-            <button type="button" className="kt-folder kt-folder--new" onClick={() => setNewHolderOpen((v) => !v)}>
-              <span className="kt-folder-top">
-                <span className="kt-folder-kicker">A NEW HOLDER</span>
-                <span className="kt-folder-name">新票夹</span>
-                <span className="kt-folder-count">自己起一个分类</span>
+            <button type="button" className="kt-wallet kt-wallet--new" onClick={() => setNewHolderOpen((v) => !v)}>
+              <span className="kt-wallet-spine" aria-hidden />
+              <span className="kt-wallet-body">
+                <span className="kt-wallet-kicker">A NEW HOLDER</span>
+                <span className="kt-wallet-name">新票夹</span>
+                <span className="kt-wallet-count">自己起一个分类</span>
+                <span className="kt-wallet-sample">把另一类本子收进来</span>
               </span>
-              <span className="kt-folder-sample">把另一类本子收进来</span>
-              <span className="kt-folder-plus"><Plus size={17} /></span>
+              <span className="kt-wallet-plus"><Plus size={17} /></span>
             </button>
           </section>
 
@@ -829,7 +1167,7 @@ export function KaipaiPage() {
             </div>
           )}
 
-          <p className="kt-holder-foot">每一类是一只长票夹 · 票根插在夹里 · 点开抽出来翻页</p>
+          <p className="kt-holder-foot">每一类是一只长票夹 · 票根叠着 · 点开抽出来</p>
         </main>
       )}
 
@@ -861,12 +1199,9 @@ export function KaipaiPage() {
 
           {currentTicket ? (
             <>
-              <div className="kt-stack-stage">
-                <div className="kt-stack-pocket" aria-hidden>
-                  <span className="kt-stack-pocket-stitch" />
-                </div>
+              <div className={`kt-flight-stage ${stackList.length === 1 ? 'is-single' : ''}`}>
                 <div
-                  className="kt-rail"
+                  className="kt-flight-rail"
                   data-testid="kt-rail"
                   onPointerDown={(e) => {
                     if (stackList.length < 2) return;
@@ -888,7 +1223,7 @@ export function KaipaiPage() {
                       swipeGuardRef.current = true;
                       e.currentTarget.setPointerCapture?.(e.pointerId);
                     }
-                    setDragX(Math.max(-110, Math.min(110, dx)));
+                    setDragX(Math.max(-120, Math.min(120, dx)));
                   }}
                   onPointerUp={(e) => {
                     const start = dragRef.current;
@@ -904,34 +1239,37 @@ export function KaipaiPage() {
                   }}
                 >
                   <div
-                    className={`kt-track ${stackList.length === 1 ? 'is-single' : ''} ${dragX ? 'is-dragging' : ''}`}
-                    style={{ '--kt-drag': `${dragX}px` } as CSSProperties}
+                    className={`kt-flight-track ${dragX ? 'is-dragging' : ''}`}
+                    style={{ '--kt-drag': `${dragX}px`, '--kt-i': stackIndex } as CSSProperties}
                   >
                     {carousel.map(({ ticket, index, state }) => (
-                      <TicketCard
+                      <FlightTicket
                         key={`${state}-${ticket.id}`}
-                        ticket={ticket}
+                        ticket={{
+                          title: ticket.title,
+                          world: ticket.world,
+                          category: ticket.category || stackCategory,
+                          cardName: ticket.cardName,
+                          userName: ticket.userName || '我',
+                          updatedAt: ticket.updatedAt,
+                        }}
                         index={index}
                         total={stackList.length}
-                        category={ticket.category || stackCategory}
                         state={state}
                         flipping={state === 'current' ? flipDir : null}
+                        testId={`kt-flight-${state}-${index}`}
                         onActivate={() => {
                           if (swipeGuardRef.current) return;
-                          if (state === 'current') openPlay(ticket.id, 'stack');
+                          if (state === 'current') openDetail(ticket.id, 'stack');
                           else jumpToPage(index);
                         }}
                       />
                     ))}
                   </div>
                 </div>
-                <div className="kt-wallet-lip" aria-hidden>
-                  <span className="kt-wallet-lip-label">IF · TICKET HOLDER</span>
-                  <span className="kt-wallet-lip-count">{stackList.length} 张</span>
-                </div>
               </div>
 
-              <div className="kt-stack-controls">
+              <div className="kt-flight-controls">
                 <button
                   type="button"
                   className="kt-stack-arrow"
@@ -968,9 +1306,24 @@ export function KaipaiPage() {
                 </button>
               </div>
 
-              <button type="button" className="kt-primary kt-stack-enter" onClick={() => openPlay(currentTicket.id, 'stack')}>
-                进入这个本子 <span>→</span>
-              </button>
+              <div className="kt-flight-actions">
+                <button
+                  type="button"
+                  className="kt-primary kt-flight-detail-btn"
+                  data-testid="kt-stack-detail"
+                  onClick={() => openDetail(currentTicket.id, 'stack')}
+                >
+                  看票根资料 <span>→</span>
+                </button>
+                <button
+                  type="button"
+                  className="kt-flight-chat-btn"
+                  data-testid="kt-stack-enter"
+                  onClick={() => openPlay(currentTicket.id, 'stack')}
+                >
+                  直接进入聊天 <span>→</span>
+                </button>
+              </div>
             </>
           ) : (
             <div className="kt-stack-empty">
@@ -1093,94 +1446,287 @@ export function KaipaiPage() {
         </main>
       )}
 
-      {screen === 'setup' && (
-        <main className="kt-setup-page">
+      {screen === 'detail' && (
+        <main className="kt-detail-page" data-testid="kaipai-detail">
           <header className="kt-top">
             <button type="button" className="kt-icon" aria-label="返回" onClick={onBack}>
               <ArrowLeft size={16} />
             </button>
-            <span className="kt-top-title">{editing ? '改本子' : '新本子'}</span>
-            <span className="kt-icon kt-icon--ghost" />
+            <span className="kt-top-title">{editing ? '票根资料' : '新票根'}</span>
+            <button
+              type="button"
+              className="kt-window-btn"
+              aria-label="打开窗口"
+              onClick={() => openWindow('detail')}
+            >
+              <AppWindow size={13} />
+              <span>窗口</span>
+            </button>
           </header>
 
-          <div className="kt-setup-head">
-            <p className="kt-eyebrow">A NEW SCRIPT</p>
-            <h1>{fields.title || '未命名本子'}</h1>
-            <p className="kt-sub">{draftCard.name} · {draftCard.desc} · 基础设定不变</p>
+          <div className="kt-detail-head">
+            <p className="kt-eyebrow">TICKET DETAIL · {editing ? 'SAVED' : 'DRAFT'}</p>
+            <h1>{fields.title.trim() || '未命名本子'}</h1>
+            <p className="kt-sub">
+              {detailCardName} × {myName} · 参演人
+            </p>
           </div>
 
-          <div className="kt-sheet">
-            <div className="kt-card-line">
-              <Avatar card={draftCard} size={38} />
-              <div className="kt-card-copy">
-                <b>角色卡 · {draftCard.name}</b>
-                <small>{cardsLoading ? '正在读取角色卡…' : '性格、说话方式、底线自动带入'}</small>
+          <div className="kt-detail-stack" aria-label="票根预览">
+            <span className="kt-detail-stack-shadow" aria-hidden />
+            <FlightTicket
+              ticket={previewTicket}
+              index={0}
+              total={1}
+              state="current"
+              testId="kt-detail-ticket"
+              static
+            />
+          </div>
+
+          <div className="kt-detail-sheet">
+            <div className="kt-detail-sec">
+              <div className="kt-detail-sec-head">
+                <span>票面信息</span>
+                <small>点开票根看到的就是这些</small>
               </div>
-              <span className="kt-use">沿用</span>
+              <div className="kt-field">
+                <label>剧目名</label>
+                <input
+                  data-testid="kt-title-input"
+                  value={fields.title}
+                  onChange={(e) => setFields((f) => ({ ...f, title: e.target.value }))}
+                  placeholder="给这个本子起个名字"
+                  maxLength={18}
+                />
+              </div>
+              <div className="kt-field">
+                <label>票夹 / 分类</label>
+                <div className="kt-chips">
+                  {allCategories.map((c) => (
+                    <button
+                      type="button"
+                      key={c}
+                      className={`kt-chip ${fields.category === c ? 'is-on' : ''}`}
+                      onClick={() => setFields((f) => ({ ...f, category: c }))}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  className="kt-cat-input"
+                  value={fields.category}
+                  onChange={(e) => setFields((f) => ({ ...f, category: e.target.value }))}
+                  placeholder="也可以直接写新分类"
+                  maxLength={8}
+                  aria-label="分类"
+                />
+              </div>
+              <div className="kt-field">
+                <label>世界观</label>
+                <input
+                  value={fields.world}
+                  onChange={(e) => setFields((f) => ({ ...f, world: e.target.value }))}
+                  placeholder="现代都市 · 雨夜旧书店"
+                />
+              </div>
+              <div className="kt-field">
+                <label>你们的关系</label>
+                <input
+                  value={fields.relation}
+                  onChange={(e) => setFields((f) => ({ ...f, relation: e.target.value }))}
+                  placeholder="初识 · 你迟到了，他早到"
+                />
+              </div>
+              <div className="kt-field">
+                <label>从哪一刻开始</label>
+                <textarea
+                  rows={2}
+                  value={fields.opening}
+                  onChange={(e) => setFields((f) => ({ ...f, opening: e.target.value }))}
+                  placeholder="他把伞留给你，自己退回雨里"
+                />
+              </div>
             </div>
 
-            <div className="kt-field">
-              <label>分类</label>
-              <div className="kt-chips">
-                {allCategories.map((c) => (
-                  <button
-                    type="button"
-                    key={c}
-                    className={`kt-chip ${fields.category === c ? 'is-on' : ''}`}
-                    onClick={() => setFields((f) => ({ ...f, category: c }))}
-                  >
-                    {c}
-                  </button>
-                ))}
+            <div className="kt-detail-sec">
+              <div className="kt-detail-sec-head">
+                <span>参演人</span>
+                <small>AI 和我的名字会印在票面上</small>
+              </div>
+              <div className="kt-cast">
+                <div className="kt-cast-ai">
+                  <Avatar card={activeCard} size={36} />
+                  <div>
+                    <b>{detailCardName}</b>
+                    <small>{cardsLoading ? '正在读取角色卡…' : '沿用角色卡 · 基础设定不变'}</small>
+                  </div>
+                </div>
+                <div className="kt-cast-fields">
+                  <div className="kt-field">
+                    <label>char身份 · {detailCardName}</label>
+                    <input
+                      value={fields.charRole}
+                      onChange={(e) => setFields((f) => ({ ...f, charRole: e.target.value }))}
+                      placeholder="角色在这个本子里的身份"
+                    />
+                  </div>
+                  <div className="kt-field">
+                    <label>user · 我的名字</label>
+                    <input
+                      value={fields.userName}
+                      onChange={(e) => setFields((f) => ({ ...f, userName: e.target.value }))}
+                      placeholder={myDefaultName}
+                      maxLength={16}
+                    />
+                  </div>
+                  <div className="kt-field">
+                    <label>user身份 · 我</label>
+                    <input
+                      value={fields.you}
+                      onChange={(e) => setFields((f) => ({ ...f, you: e.target.value }))}
+                      placeholder="下班路过的人 · 嘴硬，先动心"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div className="kt-field">
-              <label>本子名</label>
-              <input
-                value={fields.title}
-                onChange={(e) => setFields((f) => ({ ...f, title: e.target.value }))}
-                placeholder="给这个本子起个名字"
-              />
-            </div>
-            <div className="kt-field">
-              <label>这次的世界</label>
-              <input
-                value={fields.world}
-                onChange={(e) => setFields((f) => ({ ...f, world: e.target.value }))}
-                placeholder="现代都市 · 雨夜旧书店"
-              />
-            </div>
-            <div className="kt-field">
-              <label>你是谁</label>
-              <input
-                value={fields.you}
-                onChange={(e) => setFields((f) => ({ ...f, you: e.target.value }))}
-                placeholder="下班路过的人 · 嘴硬，先动心"
-              />
-            </div>
-            <div className="kt-field">
-              <label>你们的关系</label>
-              <input
-                value={fields.relation}
-                onChange={(e) => setFields((f) => ({ ...f, relation: e.target.value }))}
-                placeholder="初识 · 你迟到了，他早到"
-              />
-            </div>
-            <div className="kt-field">
-              <label>从哪一刻开始</label>
+            <div className="kt-detail-sec kt-prompt-sec">
+              <div className="kt-detail-sec-head">
+                <span>本子资料 · 提示词</span>
+                <small>导入或粘贴，点自动填写</small>
+              </div>
+              <div className="kt-prompt-tools">
+                <input
+                  ref={promptFileRef}
+                  type="file"
+                  className="sr-only"
+                  accept=".txt,.md,.markdown,.json,.pdf,.docx,.doc,image/*"
+                  onChange={(e) => void onPromptFile(e.target.files?.[0] ?? null)}
+                />
+                <button
+                  type="button"
+                  className="kt-tool-btn"
+                  onClick={() => promptFileRef.current?.click()}
+                  disabled={promptBusy}
+                >
+                  {promptBusy ? <Loader2 size={13} className="animate-spin" /> : <FileUp size={13} />}
+                  导入文档
+                </button>
+                <button
+                  type="button"
+                  className="kt-tool-btn kt-tool-btn--accent"
+                  data-testid="kt-autofill"
+                  onClick={applyAutoFill}
+                >
+                  <Sparkles size={13} /> 自动填写
+                </button>
+              </div>
               <textarea
-                rows={2}
-                value={fields.opening}
-                onChange={(e) => setFields((f) => ({ ...f, opening: e.target.value }))}
-                placeholder="他把伞留给你，自己退回雨里"
+                className="kt-prompt-text"
+                data-testid="kt-prompt"
+                rows={8}
+                value={fields.prompt}
+                onChange={(e) => {
+                  setAutoHint('');
+                  setFields((f) => ({ ...f, prompt: e.target.value }));
+                }}
+                placeholder="把整段设定/提示词贴进来，或点「导入文档」。点「自动填写」会识别 char身份、user身份、世界观、分类、世界书。"
               />
+              {promptError && <p className="kt-error-text">{promptError}</p>}
+              {autoHint && <p className="kt-auto-hint">{autoHint}</p>}
             </div>
 
-            <button type="button" className="kt-primary" disabled={cardsLoading} onClick={begin}>
-              {editing ? '保存，回到本子' : '翻开第一页'} <span>→</span>
-            </button>
-            <p className="kt-foot">退出即保存 · 不预设结局</p>
+            <div className="kt-detail-sec">
+              <div className="kt-detail-sec-head">
+                <span>世界书</span>
+                <small>{selectedWbCount ? `已选 ${selectedWbCount} 条` : '可启用已有或单独导入'}</small>
+              </div>
+              {wbLoading ? (
+                <p className="kt-wb-empty">正在读取世界书…</p>
+              ) : worldbook.length ? (
+                <div className="kt-wb-list">
+                  {worldbook.map((w) => (
+                    <label className={`kt-wb-item ${fields.worldbookIds.includes(w.id) ? 'is-on' : ''}`} key={w.id}>
+                      <input
+                        type="checkbox"
+                        checked={fields.worldbookIds.includes(w.id)}
+                        onChange={() => toggleWorldbook(w.id)}
+                      />
+                      <span className="kt-wb-check" aria-hidden />
+                      <span className="kt-wb-copy">
+                        <b>{w.name}</b>
+                        <small>
+                          {w.keywords?.length ? `关键词 ${w.keywords.length}` : '整条注入'} · {w.enabled ? '已启用' : '已停用'}
+                        </small>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <p className="kt-wb-empty">还没有世界书。可以点下面单独导入一条，只给这个本子用。</p>
+              )}
+              <button
+                type="button"
+                className="kt-wb-toggle"
+                onClick={() => {
+                  setWbError('');
+                  setWbImportOpen((v) => !v);
+                }}
+              >
+                <Plus size={13} /> {wbImportOpen ? '收起' : '导入新世界书'}
+              </button>
+              {wbImportOpen && (
+                <div className="kt-wb-import">
+                  <input
+                    value={wbName}
+                    onChange={(e) => setWbName(e.target.value)}
+                    placeholder="世界书名（比如：雨夜书店）"
+                    maxLength={32}
+                  />
+                  <textarea
+                    rows={4}
+                    value={wbText}
+                    onChange={(e) => setWbText(e.target.value)}
+                    placeholder="贴世界书内容，只在这个本子启用。"
+                  />
+                  {wbError && <p className="kt-error-text">{wbError}</p>}
+                  <div className="kt-wb-import-actions">
+                    <button type="button" className="kt-detail-save" onClick={() => setWbImportOpen(false)}>
+                      取消
+                    </button>
+                    <button type="button" className="kt-tool-btn kt-tool-btn--accent" onClick={() => void importWorldbook()} disabled={wbBusy}>
+                      {wbBusy ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
+                      保存并勾选
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="kt-detail-actions">
+              <button
+                type="button"
+                className="kt-primary"
+                data-testid="kt-detail-chat"
+                disabled={cardsLoading || promptBusy || wbBusy}
+                onClick={() => saveDetail(true)}
+              >
+                {editing ? '保存并进入聊天' : '收进票夹并进入聊天'} <span>→</span>
+              </button>
+              <button
+                type="button"
+                className="kt-detail-save"
+                data-testid="kt-detail-save"
+                disabled={cardsLoading || promptBusy || wbBusy}
+                onClick={() => saveDetail(false)}
+              >
+                {editing ? '只保存修改' : '只保存票根'}
+              </button>
+            </div>
+            <p className="kt-foot">退出即保存 · 不预设结局 · 提示词和世界书只用于这个本子</p>
           </div>
         </main>
       )}
@@ -1191,7 +1737,12 @@ export function KaipaiPage() {
             <button type="button" className="kt-icon" aria-label="回到票夹" onClick={onBack}>
               <ArrowLeft size={16} />
             </button>
-            <h1>{active.title}</h1>
+            <div className="kt-chat-title">
+              <h1>{active.title}</h1>
+              <span>
+                {active.userName || myDefaultName} × {active.cardName}
+              </span>
+            </div>
             <button type="button" className="kt-icon" aria-label="暂停" onClick={() => setScreen('pause')}>
               <Pause size={15} />
             </button>
@@ -1353,7 +1904,7 @@ export function KaipaiPage() {
             <div className="kt-pause-meta">{active?.title ?? '未命名本子'} · {active?.category ?? '未分类'}</div>
             <button type="button" className="kt-primary" onClick={() => setScreen('chat')}>继续 <span>→</span></button>
             <div className="kt-pause-links">
-              <button type="button" onClick={openEdit}>改本子设定</button>
+              <button type="button" onClick={() => active && openDetail(active.id, 'chat')}>改本子设定</button>
               <button type="button" onClick={() => setScreen('holder')}>回到票夹</button>
             </div>
           </div>
