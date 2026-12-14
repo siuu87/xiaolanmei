@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Loader2, Pause, Plus, Send, Sparkles, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { AppWindow, ArrowLeft, ChevronLeft, ChevronRight, Loader2, Pause, Plus, Send, Sparkles, X } from 'lucide-react';
 import { useBack } from '@/lib/navigateBack';
 import { newId } from '@/lib/id';
 import { listTavernCharacters, streamTavernChat, type TavernCharacter } from '@/lib/api/tavern';
@@ -83,7 +83,7 @@ const DEFAULT_FIELDS: Fields = {
   opening: '他把伞留给你，自己退回雨里',
 };
 
-type Screen = 'holder' | 'stack' | 'setup' | 'chat' | 'pause';
+type Screen = 'holder' | 'stack' | 'window' | 'setup' | 'chat' | 'pause';
 
 function guessCategory(world: string): string {
   if (/古|朝|宫|江湖|仙|侠|王府|长安/.test(world)) return '古风';
@@ -243,6 +243,87 @@ function Avatar({ card, size = 32 }: { card: CharacterLite; size?: number }) {
   );
 }
 
+type TicketState = 'prev' | 'current' | 'next';
+
+function TicketCard({
+  ticket,
+  index,
+  total,
+  category,
+  state,
+  flipping,
+  onActivate,
+}: {
+  ticket: Play;
+  index: number;
+  total: number;
+  category: string;
+  state: TicketState;
+  flipping: 'next' | 'prev' | null;
+  onActivate: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`kt-ticket kt-ticket--${state} ${state === 'current' ? `is-current ${flipping ? `is-flipping-${flipping}` : ''}` : 'is-side'}`}
+      data-testid={state === 'current' ? 'kt-ticket' : 'kt-ticket-side'}
+      aria-label={state === 'current' ? `打开本子：${ticket.title}` : `翻到本子：${ticket.title}`}
+      onClick={onActivate}
+    >
+      <span className="kt-ticket-top">
+        <small>IF · PICTURES · ADMIT ONE</small>
+        <b>
+          NO. {String(index + 1).padStart(2, '0')} / {String(total).padStart(2, '0')}
+        </b>
+      </span>
+      <span className="kt-ticket-illustration">
+        <svg viewBox="0 0 320 150" fill="none" aria-hidden="true">
+          <g stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M11 142V31Q11 12 30 12H290Q309 12 309 31V142" opacity=".58" />
+            <path d="M22 142V40Q22 24 38 24H282Q298 24 298 40V142" opacity=".22" strokeDasharray="2 5" />
+            <path d="M31 39c11 0 18 7 20 19M289 39c-11 0-18 7-20 19M31 115c11 0 18-7 20-19M289 115c-11 0-18-7-20-19" opacity=".55" />
+            <g opacity=".32">
+              <path d="M48 63l-8 17M71 50l-10 21M94 57l-8 17M118 47l-7 15M196 50l-8 17M221 59l-9 19M246 49l-7 15M272 62l-8 18M292 52l-6 13" />
+            </g>
+            <circle cx="236" cy="55" r="12" opacity=".7" />
+            <path d="M228 48a12 12 0 0016 16" opacity=".4" />
+            <path d="M88 105c10-29 36-47 66-47s56 18 66 47" />
+            <path d="M88 105c11-7 22-9 32-5M120 96c9-6 19-8 28-5M196 96c9-3 19-1 28 5M210 101c10-4 21-2 32 5" opacity=".45" />
+            <path d="M154 105v30c0 8 5 13 13 13s13-5 13-13" />
+            <path d="M154 105v30" opacity=".28" />
+            <path d="M54 142h70M196 142h70" opacity=".38" />
+            <path d="M102 137v-15M111 137v-15M183 137v-15M214 137v-15" opacity=".42" />
+            <path d="M48 137h72M180 137h84" opacity=".6" />
+            <path d="M64 116c-5-5-12 1 0 10 12-9 5-15 0-10Z" opacity=".5" />
+            <path d="M256 112c-4-4-10 1 0 8 10-7 4-12 0-8Z" opacity=".5" />
+            <path d="M42 68c2-4 5-4 7 0M270 78c2-4 5-4 7 0M236 92c2-4 5-4 7 0" opacity=".5" />
+          </g>
+        </svg>
+      </span>
+      <span className="kt-ticket-title">
+        <small>
+          {category} · {ticket.cardName}
+        </small>
+        <b>{ticket.title}</b>
+        <span>{ticket.world}</span>
+        {ticket.relation ? <em>{ticket.relation}</em> : null}
+      </span>
+      <span className="kt-ticket-meta">
+        <span><small>DATE</small><b>{fmtDate(ticket.updatedAt)}</b></span>
+        <span><small>HALL</small><b>{category}</b></span>
+        <span><small>SEAT</small><b>{ticket.cardName}</b></span>
+        <span><small>ADMIT</small><b>ONE</b></span>
+      </span>
+      <span className="kt-ticket-tear" aria-hidden />
+      <span className="kt-ticket-stub">
+        <span><small>ADMIT ONE</small><b>NO. {String(index + 1).padStart(2, '0')}</b></span>
+        <span className="kt-ticket-stub-rule" aria-hidden />
+        <span><small>DATE</small><b>{fmtDate(ticket.updatedAt)}</b></span>
+      </span>
+    </button>
+  );
+}
+
 export function KaipaiPage() {
   const goBack = useBack();
   const setImmersive = useImmersiveStore((s) => s.setImmersive);
@@ -251,9 +332,13 @@ export function KaipaiPage() {
   const [plays, setPlays] = useState<Play[]>(loadPlays);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [extraHolders, setExtraHolders] = useState<string[]>(loadExtraHolders);
+  const [windowCategory, setWindowCategory] = useState<string>('全部');
+  const [windowFrom, setWindowFrom] = useState<'holder' | 'stack'>('holder');
+  const [chatFrom, setChatFrom] = useState<'stack' | 'window'>('stack');
   const [stackCategory, setStackCategory] = useState<string>('都市');
   const [stackIndex, setStackIndex] = useState(0);
   const [flipDir, setFlipDir] = useState<'next' | 'prev' | null>(null);
+  const [dragX, setDragX] = useState(0);
   const [newHolderOpen, setNewHolderOpen] = useState(false);
   const [newHolderName, setNewHolderName] = useState('');
   const [cards, setCards] = useState<CharacterLite[]>([]);
@@ -270,7 +355,7 @@ export function KaipaiPage() {
   const [theaterError, setTheaterError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const flipTimerRef = useRef<number | null>(null);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const dragRef = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
   const swipeGuardRef = useRef(false);
 
   useEffect(() => {
@@ -335,13 +420,29 @@ export function KaipaiPage() {
 
   const stackList = grouped.get(stackCategory) ?? [];
   const currentTicket = stackList[stackIndex] ?? null;
-  const behindTickets = useMemo(() => {
-    if (stackList.length < 2) return [] as { ticket: Play; index: number }[];
-    return Array.from({ length: Math.min(2, stackList.length - 1) }, (_, i) => {
-      const index = (stackIndex + i + 1) % stackList.length;
-      return { ticket: stackList[index], index };
-    });
+  const carousel = useMemo(() => {
+    const total = stackList.length;
+    if (!total) return [] as { ticket: Play; index: number; state: TicketState }[];
+    if (total === 1) return [{ ticket: stackList[0], index: 0, state: 'current' as TicketState }];
+    return [
+      { ticket: stackList[(stackIndex - 1 + total) % total], index: (stackIndex - 1 + total) % total, state: 'prev' as TicketState },
+      { ticket: stackList[stackIndex], index: stackIndex, state: 'current' as TicketState },
+      { ticket: stackList[(stackIndex + 1) % total], index: (stackIndex + 1) % total, state: 'next' as TicketState },
+    ];
   }, [stackIndex, stackList]);
+
+  const windowCats = useMemo(
+    () => [
+      { name: '全部', count: plays.length },
+      ...allCategories.map((name) => ({ name, count: grouped.get(name)?.length ?? 0 })),
+    ],
+    [allCategories, grouped, plays.length],
+  );
+
+  const windowList = useMemo(() => {
+    const list = windowCategory === '全部' ? Array.from(grouped.values()).flat() : (grouped.get(windowCategory) ?? []);
+    return [...list].sort((a, b) => b.updatedAt - a.updatedAt);
+  }, [grouped, windowCategory]);
 
   useEffect(() => {
     if (screen !== 'chat' || !active) return;
@@ -361,7 +462,8 @@ export function KaipaiPage() {
     if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current);
   }, []);
 
-  const openPlay = useCallback((id: string) => {
+  const openPlay = useCallback((id: string, from: 'stack' | 'window' = 'stack') => {
+    setChatFrom(from);
     setActiveId(id);
     setInput('');
     setSendError(null);
@@ -372,7 +474,14 @@ export function KaipaiPage() {
     setStackCategory(category);
     setStackIndex(0);
     setFlipDir(null);
+    setDragX(0);
     setScreen('stack');
+  }, []);
+
+  const openWindow = useCallback((from: 'holder' | 'stack') => {
+    setWindowFrom(from);
+    setWindowCategory('全部');
+    setScreen('window');
   }, []);
 
   const turnPage = useCallback((dir: 'next' | 'prev') => {
@@ -392,7 +501,8 @@ export function KaipaiPage() {
     flipTimerRef.current = window.setTimeout(() => setFlipDir(null), 500);
   }, [flipDir, stackIndex]);
 
-  const openNew = useCallback((category?: string) => {
+  const openNew = useCallback((category?: string, from: 'stack' | 'window' = 'stack') => {
+    setChatFrom(from);
     setEditing(false);
     setFields({ ...DEFAULT_FIELDS, category: category || stackCategory || '其他' });
     setScreen('setup');
@@ -607,11 +717,15 @@ export function KaipaiPage() {
 
   const onBack = () => {
     if (screen === 'setup') {
-      setScreen(active ? 'chat' : 'holder');
+      setScreen(active ? 'chat' : chatFrom);
+      return;
+    }
+    if (screen === 'window') {
+      setScreen(windowFrom);
       return;
     }
     if (screen === 'chat') {
-      setScreen('stack');
+      setScreen(chatFrom);
       return;
     }
     if (screen === 'stack') {
@@ -634,13 +748,22 @@ export function KaipaiPage() {
               <ArrowLeft size={16} />
             </button>
             <span className="kt-top-title">票夹</span>
-            <span className="kt-icon kt-icon--ghost" />
+            <button
+              type="button"
+              className="kt-window-btn"
+              aria-label="打开窗口"
+              data-testid="kt-window-btn"
+              onClick={() => openWindow('holder')}
+            >
+              <AppWindow size={13} />
+              <span>窗口</span>
+            </button>
           </header>
 
           <div className="kt-holder-head">
             <p className="kt-eyebrow">SCRIPTS, KEPT TOGETHER</p>
             <h1>票夹</h1>
-            <p className="kt-sub">按分类收好。点开票夹，选一个本子。</p>
+            <p className="kt-sub">每一只都是长钱包。票根插在夹子里，点开抽出来。</p>
           </div>
 
           <section className="kt-shelf" aria-label="票夹">
@@ -666,6 +789,7 @@ export function KaipaiPage() {
                       ) : null,
                     )}
                   </span>
+                  <span className="kt-folder-lip" aria-hidden />
                   <span className="kt-folder-top">
                     <span className="kt-folder-kicker">TICKET HOLDER</span>
                     <span className="kt-folder-name">{cat}</span>
@@ -705,7 +829,7 @@ export function KaipaiPage() {
             </div>
           )}
 
-          <p className="kt-holder-foot">每一类是一只票夹 · 票根本机保存 · 点开夹子翻页</p>
+          <p className="kt-holder-foot">每一类是一只长票夹 · 票根插在夹里 · 点开抽出来翻页</p>
         </main>
       )}
 
@@ -716,14 +840,22 @@ export function KaipaiPage() {
               <ArrowLeft size={16} />
             </button>
             <span className="kt-top-title">{stackCategory} · 票夹</span>
-            <span className="kt-icon kt-icon--ghost" />
+            <button
+              type="button"
+              className="kt-window-btn"
+              aria-label="打开窗口"
+              onClick={() => openWindow('stack')}
+            >
+              <AppWindow size={13} />
+              <span>窗口</span>
+            </button>
           </header>
 
           <div className="kt-holder-head kt-stack-head">
             <p className="kt-eyebrow">TICKET HOLDER · {String(stackList.length).padStart(2, '0')}</p>
             <h1>{stackCategory}</h1>
             <p className="kt-sub">
-              {stackList.length ? '点票根直接进本子，也可以左右滑动翻页。' : '这只票夹还是空的。'}
+              {stackList.length ? '左右滑着挑一张，旁边露出来的就是下一张。点票根直接进本子。' : '这只票夹还是空的。'}
             </p>
           </div>
 
@@ -732,102 +864,70 @@ export function KaipaiPage() {
               <div className="kt-stack-stage">
                 <div className="kt-stack-pocket" aria-hidden>
                   <span className="kt-stack-pocket-stitch" />
-                  <span className="kt-stack-pocket-label">IF · TICKET HOLDER</span>
-                  <span className="kt-stack-pocket-count">{stackList.length} 张</span>
                 </div>
                 <div
-                  className={`kt-deck ${flipDir ? `is-${flipDir}` : ''}`}
-                  onTouchStart={(e) => {
-                    const t = e.touches[0];
-                    touchStartRef.current = { x: t.clientX, y: t.clientY };
+                  className="kt-rail"
+                  data-testid="kt-rail"
+                  onPointerDown={(e) => {
+                    if (stackList.length < 2) return;
+                    dragRef.current = { x: e.clientX, y: e.clientY, dragging: false };
                     swipeGuardRef.current = false;
                   }}
-                  onTouchEnd={(e) => {
-                    const start = touchStartRef.current;
-                    touchStartRef.current = null;
+                  onPointerMove={(e) => {
+                    const start = dragRef.current;
                     if (!start) return;
-                    const t = e.changedTouches[0];
-                    const dx = t.clientX - start.x;
-                    const dy = t.clientY - start.y;
-                    if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+                    const dx = e.clientX - start.x;
+                    const dy = e.clientY - start.y;
+                    if (!start.dragging) {
+                      if (Math.abs(dx) < 7) return;
+                      if (Math.abs(dy) > Math.abs(dx) * 1.1) {
+                        dragRef.current = null;
+                        return;
+                      }
+                      start.dragging = true;
                       swipeGuardRef.current = true;
-                      turnPage(dx < 0 ? 'next' : 'prev');
+                      e.currentTarget.setPointerCapture?.(e.pointerId);
                     }
+                    setDragX(Math.max(-110, Math.min(110, dx)));
+                  }}
+                  onPointerUp={(e) => {
+                    const start = dragRef.current;
+                    dragRef.current = null;
+                    if (!start || !start.dragging) return;
+                    const dx = e.clientX - start.x;
+                    setDragX(0);
+                    if (Math.abs(dx) > 36) turnPage(dx < 0 ? 'next' : 'prev');
+                  }}
+                  onPointerCancel={() => {
+                    dragRef.current = null;
+                    setDragX(0);
                   }}
                 >
-                  {behindTickets.map(({ ticket, index }, i) => (
-                    <button
-                      type="button"
-                      key={ticket.id}
-                      className={`kt-ticket-behind ${i === 1 ? 'is-deep' : ''}`}
-                      style={{ top: 64 + i * 16, zIndex: 2 - i }}
-                      aria-label={`翻到 ${ticket.title}`}
-                      onClick={() => jumpToPage(index)}
-                    >
-                      <span className="kt-ticket-behind-edge" aria-hidden />
-                      <span className="kt-ticket-behind-row">
-                        <small>{fmtDate(ticket.updatedAt)}</small>
-                        <b>{ticket.title}</b>
-                        <em>NO. {String(index + 1).padStart(2, '0')}</em>
-                      </span>
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    key={currentTicket.id}
-                    className={`kt-ticket ${flipDir ? `is-flipping-${flipDir}` : ''}`}
-                    onClick={() => {
-                      if (swipeGuardRef.current) return;
-                      openPlay(currentTicket.id);
-                    }}
+                  <div
+                    className={`kt-track ${stackList.length === 1 ? 'is-single' : ''} ${dragX ? 'is-dragging' : ''}`}
+                    style={{ '--kt-drag': `${dragX}px` } as CSSProperties}
                   >
-                    <span className="kt-ticket-top">
-                      <small>IF · PICTURES · ADMIT ONE</small>
-                      <b>NO. {String(stackIndex + 1).padStart(2, '0')} / {String(stackList.length).padStart(2, '0')}</b>
-                    </span>
-                    <span className="kt-ticket-illustration">
-                      <svg viewBox="0 0 320 150" fill="none" aria-hidden="true">
-                        <g stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M11 142V31Q11 12 30 12H290Q309 12 309 31V142" opacity=".58" />
-                          <path d="M22 142V40Q22 24 38 24H282Q298 24 298 40V142" opacity=".22" strokeDasharray="2 5" />
-                          <path d="M31 39c11 0 18 7 20 19M289 39c-11 0-18 7-20 19M31 115c11 0 18-7 20-19M289 115c-11 0-18-7-20-19" opacity=".55" />
-                          <g opacity=".32">
-                            <path d="M48 63l-8 17M71 50l-10 21M94 57l-8 17M118 47l-7 15M196 50l-8 17M221 59l-9 19M246 49l-7 15M272 62l-8 18M292 52l-6 13" />
-                          </g>
-                          <circle cx="236" cy="55" r="12" opacity=".7" />
-                          <path d="M228 48a12 12 0 0016 16" opacity=".4" />
-                          <path d="M88 105c10-29 36-47 66-47s56 18 66 47" />
-                          <path d="M88 105c11-7 22-9 32-5M120 96c9-6 19-8 28-5M196 96c9-3 19-1 28 5M210 101c10-4 21-2 32 5" opacity=".45" />
-                          <path d="M154 105v30c0 8 5 13 13 13s13-5 13-13" />
-                          <path d="M154 105v30" opacity=".28" />
-                          <path d="M54 142h70M196 142h70" opacity=".38" />
-                          <path d="M102 137v-15M111 137v-15M183 137v-15M214 137v-15" opacity=".42" />
-                          <path d="M48 137h72M180 137h84" opacity=".6" />
-                          <path d="M64 116c-5-5-12 1 0 10 12-9 5-15 0-10Z" opacity=".5" />
-                          <path d="M256 112c-4-4-10 1 0 8 10-7 4-12 0-8Z" opacity=".5" />
-                          <path d="M42 68c2-4 5-4 7 0M270 78c2-4 5-4 7 0M236 92c2-4 5-4 7 0" opacity=".5" />
-                        </g>
-                      </svg>
-                    </span>
-                    <span className="kt-ticket-title">
-                      <small>{stackCategory} · {currentTicket.cardName}</small>
-                      <b>{currentTicket.title}</b>
-                      <span>{currentTicket.world}</span>
-                      {currentTicket.relation ? <em>{currentTicket.relation}</em> : null}
-                    </span>
-                    <span className="kt-ticket-meta">
-                      <span><small>DATE</small><b>{fmtDate(currentTicket.updatedAt)}</b></span>
-                      <span><small>HALL</small><b>{stackCategory}</b></span>
-                      <span><small>SEAT</small><b>{currentTicket.cardName}</b></span>
-                      <span><small>ADMIT</small><b>ONE</b></span>
-                    </span>
-                    <span className="kt-ticket-tear" aria-hidden />
-                    <span className="kt-ticket-stub">
-                      <span><small>ADMIT ONE</small><b>NO. {String(stackIndex + 1).padStart(2, '0')}</b></span>
-                      <span className="kt-ticket-stub-rule" aria-hidden />
-                      <span><small>DATE</small><b>{fmtDate(currentTicket.updatedAt)}</b></span>
-                    </span>
-                  </button>
+                    {carousel.map(({ ticket, index, state }) => (
+                      <TicketCard
+                        key={`${state}-${ticket.id}`}
+                        ticket={ticket}
+                        index={index}
+                        total={stackList.length}
+                        category={ticket.category || stackCategory}
+                        state={state}
+                        flipping={state === 'current' ? flipDir : null}
+                        onActivate={() => {
+                          if (swipeGuardRef.current) return;
+                          if (state === 'current') openPlay(ticket.id, 'stack');
+                          else jumpToPage(index);
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div className="kt-wallet-lip" aria-hidden>
+                  <span className="kt-wallet-lip-label">IF · TICKET HOLDER</span>
+                  <span className="kt-wallet-lip-count">{stackList.length} 张</span>
                 </div>
               </div>
 
@@ -868,7 +968,7 @@ export function KaipaiPage() {
                 </button>
               </div>
 
-              <button type="button" className="kt-primary kt-stack-enter" onClick={() => openPlay(currentTicket.id)}>
+              <button type="button" className="kt-primary kt-stack-enter" onClick={() => openPlay(currentTicket.id, 'stack')}>
                 进入这个本子 <span>→</span>
               </button>
             </>
@@ -878,7 +978,7 @@ export function KaipaiPage() {
             </div>
           )}
 
-          <button type="button" className="kt-new-script kt-stack-new" onClick={() => openNew(stackCategory)}>
+          <button type="button" className="kt-new-script kt-stack-new" onClick={() => openNew(stackCategory, 'stack')}>
             <span className="kt-new-plus"><Plus size={15} /></span>
             <span>
               <b>新票根</b>
@@ -886,6 +986,110 @@ export function KaipaiPage() {
             </span>
             <span className="kt-script-arrow">→</span>
           </button>
+        </main>
+      )}
+
+      {screen === 'window' && (
+        <main className="kt-holder-page kt-window-page" data-testid="kaipai-window">
+          <header className="kt-top">
+            <button type="button" className="kt-icon" aria-label="回到票夹" onClick={() => setScreen(windowFrom)}>
+              <ArrowLeft size={16} />
+            </button>
+            <span className="kt-top-title">窗口</span>
+            <span className="kt-icon kt-icon--ghost" />
+          </header>
+
+          <div className="kt-holder-head">
+            <p className="kt-eyebrow">A SMALL WINDOW</p>
+            <h1>窗口</h1>
+            <p className="kt-sub">按分类找本子。点名字下面那条长按键，直接进去聊天。</p>
+          </div>
+
+          <section className="kt-window" aria-label="本子窗口">
+            <div className="kt-window-bar">
+              <span className="kt-window-dots" aria-hidden>
+                <i />
+                <i />
+                <i />
+              </span>
+              <span className="kt-window-bar-title">IF · SCRIPT WINDOW</span>
+              <button
+                type="button"
+                className="kt-window-close"
+                aria-label="关闭窗口"
+                onClick={() => setScreen(windowFrom)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div className="kt-window-body">
+              <div className="kt-window-tabs" role="group" aria-label="分类">
+                {windowCats.map(({ name, count }) => (
+                  <button
+                    type="button"
+                    key={name}
+                    className={`kt-window-tab ${windowCategory === name ? 'is-on' : ''}`}
+                    aria-pressed={windowCategory === name}
+                    onClick={() => setWindowCategory(name)}
+                  >
+                    {name}
+                    <small>{count}</small>
+                  </button>
+                ))}
+              </div>
+
+              {windowList.length ? (
+                <div className="kt-window-list">
+                  {windowList.map((p) => (
+                    <article className="kt-window-item" key={p.id}>
+                      <div className="kt-window-item-head">
+                        <span className="kt-window-item-name">{p.title}</span>
+                        <span className="kt-window-item-meta">
+                          {p.category} · {p.cardName}
+                        </span>
+                      </div>
+                      {p.world ? <p className="kt-window-item-world">{p.world}</p> : null}
+                      <button
+                        type="button"
+                        className="kt-window-enter"
+                        data-testid="kt-window-enter"
+                        onClick={() => openPlay(p.id, 'window')}
+                      >
+                        <span>进入这个本子</span>
+                        <span>→</span>
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="kt-window-empty">
+                  <p>这个分类还没有本子。</p>
+                  <button
+                    type="button"
+                    className="kt-window-empty-btn"
+                    onClick={() => openNew(windowCategory === '全部' ? '其他' : windowCategory, 'window')}
+                  >
+                    写一个新本子 <span>→</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {windowList.length ? (
+            <button
+              type="button"
+              className="kt-new-script kt-window-new"
+              onClick={() => openNew(windowCategory === '全部' ? '其他' : windowCategory, 'window')}
+            >
+              <span className="kt-new-plus"><Plus size={15} /></span>
+              <span>
+                <b>新本子</b>
+                <small>写好后会出现在这个窗口里</small>
+              </span>
+              <span className="kt-script-arrow">→</span>
+            </button>
+          ) : null}
         </main>
       )}
 
