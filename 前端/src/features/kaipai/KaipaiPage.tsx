@@ -66,6 +66,12 @@ const STORE_KEY = 'kaipai.plays.v1';
 const CATEGORY_KEY = 'kaipai.holders.v1';
 const CATEGORIES = ['都市', '古风', '校园', '奇幻', '悬疑', '其他'] as const;
 const LENGTHS = [300, 500, 800, 1200] as const;
+const TICKET_TONES = ['rust', 'ink', 'olive', 'plum', 'forest', 'amber'] as const;
+
+function ticketToneFor(category: string): (typeof TICKET_TONES)[number] {
+  const i = (CATEGORIES as readonly string[]).indexOf(category);
+  return TICKET_TONES[i >= 0 ? i : 0];
+}
 
 const FALLBACK_CARD: CharacterLite = {
   id: '',
@@ -336,6 +342,13 @@ export function KaipaiPage() {
 
   const stackList = grouped.get(stackCategory) ?? [];
   const currentTicket = stackList[stackIndex] ?? null;
+  const behindTickets = useMemo(() => {
+    if (stackList.length < 2) return [] as { ticket: Play; index: number }[];
+    return Array.from({ length: Math.min(2, stackList.length - 1) }, (_, i) => {
+      const index = (stackIndex + i + 1) % stackList.length;
+      return { ticket: stackList[index], index };
+    });
+  }, [stackIndex, stackList]);
 
   useEffect(() => {
     if (screen !== 'chat' || !active) return;
@@ -375,8 +388,16 @@ export function KaipaiPage() {
     setFlipDir(dir);
     setStackIndex((i) => (dir === 'next' ? (i + 1) % total : (i - 1 + total) % total));
     if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current);
-    flipTimerRef.current = window.setTimeout(() => setFlipDir(null), 340);
+    flipTimerRef.current = window.setTimeout(() => setFlipDir(null), 500);
   }, [flipDir, stackList.length]);
+
+  const jumpToPage = useCallback((index: number) => {
+    if (index === stackIndex || flipDir) return;
+    setFlipDir(index > stackIndex ? 'next' : 'prev');
+    setStackIndex(index);
+    if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current);
+    flipTimerRef.current = window.setTimeout(() => setFlipDir(null), 500);
+  }, [flipDir, stackIndex]);
 
   const openNew = useCallback((category?: string) => {
     setEditing(false);
@@ -709,51 +730,81 @@ export function KaipaiPage() {
 
           {currentTicket ? (
             <>
-              <div
-                className={`kt-deck ${flipDir ? `is-${flipDir}` : ''}`}
-                onTouchStart={(e) => {
-                  const t = e.touches[0];
-                  touchStartRef.current = { x: t.clientX, y: t.clientY };
-                  swipeGuardRef.current = false;
-                }}
-                onTouchEnd={(e) => {
-                  const start = touchStartRef.current;
-                  touchStartRef.current = null;
-                  if (!start) return;
-                  const t = e.changedTouches[0];
-                  const dx = t.clientX - start.x;
-                  const dy = t.clientY - start.y;
-                  if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-                    swipeGuardRef.current = true;
-                    turnPage(dx < 0 ? 'next' : 'prev');
-                  }
-                }}
-              >
-                <div className="kt-deck-under kt-deck-under--two" aria-hidden />
-                <div className="kt-deck-under kt-deck-under--one" aria-hidden />
-                <button
-                  type="button"
-                  key={currentTicket.id}
-                  className={`kt-deck-card ${flipDir ? `is-flipping-${flipDir}` : ''}`}
-                  onClick={() => {
-                    if (swipeGuardRef.current) return;
-                    openPlay(currentTicket.id);
+              <div className="kt-stack-stage">
+                <div className="kt-stack-pocket" aria-hidden>
+                  <span className="kt-stack-pocket-stitch" />
+                  <span className="kt-stack-pocket-label">IF · TICKET HOLDER</span>
+                  <span className="kt-stack-pocket-count">{stackList.length} 张</span>
+                </div>
+                <div
+                  className={`kt-deck ${flipDir ? `is-${flipDir}` : ''}`}
+                  onTouchStart={(e) => {
+                    const t = e.touches[0];
+                    touchStartRef.current = { x: t.clientX, y: t.clientY };
+                    swipeGuardRef.current = false;
+                  }}
+                  onTouchEnd={(e) => {
+                    const start = touchStartRef.current;
+                    touchStartRef.current = null;
+                    if (!start) return;
+                    const t = e.changedTouches[0];
+                    const dx = t.clientX - start.x;
+                    const dy = t.clientY - start.y;
+                    if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+                      swipeGuardRef.current = true;
+                      turnPage(dx < 0 ? 'next' : 'prev');
+                    }
                   }}
                 >
-                  <span className="kt-deck-stub">
-                    <small>IF</small>
-                    <b>{fmtDate(currentTicket.updatedAt)}</b>
-                    <small>ADMIT ONE</small>
-                  </span>
-                  <span className="kt-deck-body">
-                    <small className="kt-deck-kicker">{stackCategory} · {currentTicket.cardName}</small>
-                    <b>{currentTicket.title}</b>
-                    <span>{currentTicket.world}</span>
-                    <em>
-                      {String(stackIndex + 1).padStart(2, '0')} / {String(stackList.length).padStart(2, '0')}
-                    </em>
-                  </span>
-                </button>
+                  {behindTickets.map(({ ticket, index }, i) => (
+                    <button
+                      type="button"
+                      key={ticket.id}
+                      className={`kt-ticket-behind ${i === 1 ? 'is-deep' : ''}`}
+                      style={{ top: 58 + i * 16, zIndex: 2 - i }}
+                      aria-label={`翻到 ${ticket.title}`}
+                      onClick={() => jumpToPage(index)}
+                    >
+                      <span className="kt-ticket-behind-edge" aria-hidden />
+                      <span className="kt-ticket-behind-row">
+                        <small>{fmtDate(ticket.updatedAt)}</small>
+                        <b>{ticket.title}</b>
+                        <em>NO. {String(index + 1).padStart(2, '0')}</em>
+                      </span>
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    key={currentTicket.id}
+                    data-tone={ticketToneFor(stackCategory)}
+                    className={`kt-ticket ${flipDir ? `is-flipping-${flipDir}` : ''}`}
+                    onClick={() => {
+                      if (swipeGuardRef.current) return;
+                      openPlay(currentTicket.id);
+                    }}
+                  >
+                    <span className="kt-ticket-top">
+                      <small>IF · ADMIT ONE</small>
+                      <b>NO. {String(stackIndex + 1).padStart(2, '0')} / {String(stackList.length).padStart(2, '0')}</b>
+                    </span>
+                    <span className="kt-ticket-art">
+                      <span className="kt-ticket-art-small">{stackCategory} · {currentTicket.cardName}</span>
+                      <b>{currentTicket.title}</b>
+                      <span>{currentTicket.world}</span>
+                    </span>
+                    <span className="kt-ticket-data">
+                      <span><small>DATE</small><b>{fmtDate(currentTicket.updatedAt)}</b></span>
+                      <span><small>SEAT</small><b>{currentTicket.cardName}</b></span>
+                      <span><small>ADMIT</small><b>ONE</b></span>
+                    </span>
+                    <span className="kt-ticket-tear" aria-hidden />
+                    <span className="kt-ticket-code" aria-hidden />
+                    <span className="kt-ticket-foot">
+                      <small>ADMIT ONE · {currentTicket.cardName}</small>
+                      <b>{currentTicket.relation || 'IF'}</b>
+                    </span>
+                  </button>
+                </div>
               </div>
 
               <div className="kt-stack-controls">
@@ -777,7 +828,7 @@ export function KaipaiPage() {
                         setStackIndex(i);
                         setFlipDir(i > stackIndex ? 'next' : 'prev');
                         if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current);
-                        flipTimerRef.current = window.setTimeout(() => setFlipDir(null), 340);
+                        flipTimerRef.current = window.setTimeout(() => setFlipDir(null), 500);
                       }}
                     />
                   ))}
