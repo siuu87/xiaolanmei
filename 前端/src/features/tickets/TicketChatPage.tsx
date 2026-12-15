@@ -213,14 +213,22 @@ export function TicketChatPage() {
     };
     const history = [...messages, optimistic];
     setMessages(history);
+    // 退出页面即暂停：controller 必须在保存用户消息前就挂上，
+    // 否则刚点发送就离开时，POST 完成后仍会在后台继续开始生成。
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
       await postTicketMessage(id, 'user', content);
     } catch {
       /* 落库失败不打断这一轮对话，下一条仍会继续 */
     }
+    if (controller.signal.aborted) {
+      setStreaming('');
+      setBusy(false);
+      if (abortRef.current === controller) abortRef.current = null;
+      return;
+    }
 
-    const controller = new AbortController();
-    abortRef.current = controller;
     let acc = '';
     setStreaming('');
     try {
@@ -245,6 +253,17 @@ export function TicketChatPage() {
         ]);
       }
     } catch (e) {
+      if (controller.signal.aborted) {
+        // 暂停时保留已经生成的那半句，再点开还能接着看；不会丢成“只有我问、没有回答”。
+        if (acc.trim()) {
+          try {
+            await postTicketMessage(id, 'assistant', acc);
+          } catch {
+            /* 保存半句失败就让它随这一轮一起结束，不打断退出 */
+          }
+        }
+        return;
+      }
       setErr((e as Error).message || '这一轮没发出去');
     } finally {
       setStreaming('');
