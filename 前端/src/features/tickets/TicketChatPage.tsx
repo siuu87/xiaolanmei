@@ -219,8 +219,23 @@ export function TicketChatPage() {
     abortRef.current = controller;
     try {
       await postTicketMessage(id, 'user', content);
-    } catch {
-      /* 落库失败不打断这一轮对话，下一条仍会继续 */
+    } catch (e) {
+      if (controller.signal.aborted) {
+        setStreaming('');
+        setBusy(false);
+        if (abortRef.current === controller) abortRef.current = null;
+        return;
+      }
+      // 发消息都没落库就不要再让 AI 接着演：否则退出后这句会丢，回来只剩半截对话。
+      // 撤回本地乐观气泡、把文字放回输入框，用户点发送即可重试。
+      setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
+      setText((prev) => prev || content);
+      const reason = (e as Error).message || '';
+      setErr(reason ? `这条消息没发出去（${reason}），已放回输入框，请重试` : '这条消息没发出去，已放回输入框，请重试');
+      setStreaming('');
+      setBusy(false);
+      if (abortRef.current === controller) abortRef.current = null;
+      return;
     }
     if (controller.signal.aborted) {
       setStreaming('');
