@@ -11,7 +11,7 @@ import type { TicketDTO } from '@/lib/api/tickets';
  * 与参考图的三处差别是需求定死的：
  * 1. 中间那行最大的衬线大字不再是 FLIGHT TICKEN，而是**剧目名**；
  * 2. PARTY A / PARTY B 的「姓名 / NAME」位置写 **AI 的名字 / 我的名字**（两位参演人）；
- * 3. 白票根上写**世界观与分类**，点它能回到票夹按世界观归类查看。
+ * 3. 白票根上写**世界观与分类**，点它能回到开拍按世界观筛选查看。
  */
 export type TicketFace = Pick<
   TicketDTO,
@@ -23,7 +23,7 @@ interface TicketArtProps {
   /** 票根用的 id（生成条码用；列表里传票的 id） */
   seed?: string;
   className?: string;
-  /** 点白票根：去票夹按世界观归类 */
+  /** 点白票根：回开拍按世界观筛选 */
   onStubClick?: () => void;
 }
 
@@ -77,6 +77,9 @@ export function TicketArt({ ticket, seed, className, onStubClick }: TicketArtPro
   const teeth = useMemo(scallops, []);
   const titleUnits = units(ticket.title || '未命名剧目');
   const titleSize = Math.max(24, Math.min(62, 440 / Math.max(1, titleUnits)));
+  const wv = ticket.worldview || '未归类';
+  const wvMid = Math.ceil(wv.length / 2);
+  const wvLines = wv.length > 8 ? [wv.slice(0, wvMid), wv.slice(wvMid)] : [wv];
 
   return (
     <svg
@@ -196,12 +199,11 @@ export function TicketArt({ ticket, seed, className, onStubClick }: TicketArtPro
           WORLDVIEW
         </text>
         <path d="M800 84H940" stroke="#202124" strokeOpacity="0.55" strokeWidth="1" />
-        <text x="800" y="104" fontSize="12" letterSpacing="1.4" fillOpacity="0.72">
-          票夹 / COLLECTION
-        </text>
-        <text x="800" y="124" fontSize="15" fontFamily="'Songti SC', Georgia, serif">
-          {clip(ticket.worldview || '未归类', 9)}
-        </text>
+        {wvLines.map((line, i) => (
+          <text key={i} x="800" y={104 + i * 19} fontSize="15" fontFamily="'Songti SC', Georgia, serif">
+            {line}
+          </text>
+        ))}
         <path d="M800 134H940" stroke="#202124" strokeOpacity="0.55" strokeWidth="1" />
         <text x="800" y="153" fontSize="12" letterSpacing="1.4" fillOpacity="0.72">
           分类 / CATEGORY

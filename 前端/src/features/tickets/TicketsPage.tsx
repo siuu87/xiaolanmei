@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { MessageCircle, Plus, Ticket as TicketIcon, Layers3 } from 'lucide-react';
+import { MessageCircle, Plus, Ticket as TicketIcon } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
 import { cn } from '@/lib/utils';
 import { createTicket, listTickets, type TicketDTO } from '@/lib/api/tickets';
@@ -12,7 +12,7 @@ import { defaultCast } from './cast';
  *
  * 这里不是钱包，也不是票夹陈列，是「开拍」里的剧本票根：
  *   直接摊开一摞剧本票根（图四 / 图二）→ 点一张进单票详情（图三）→ 进去写设定、进聊天。
- * 票根上写世界观归类，点票根就回到这一页并只显示该世界观，实现「后续点进去再分」。
+ * 票根上写世界观与分类；顶部直接按世界观分 chip，点一个就只看这一类，没有额外的票夹分组。
  * 右上角「窗口」是聊天联系人窗口，按分类挑一个剧本直接进聊天。
  */
 export function TicketsPage() {
@@ -20,7 +20,6 @@ export function TicketsPage() {
   const [params, setParams] = useSearchParams();
   const worldview = params.get('worldview') || '';
   const [tickets, setTickets] = useState<TicketDTO[]>([]);
-  const [groupBy, setGroupBy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -40,15 +39,6 @@ export function TicketsPage() {
     () => (worldview ? tickets.filter((t) => (t.worldview || '未归类') === worldview) : tickets),
     [tickets, worldview],
   );
-
-  const groups = useMemo(() => {
-    const map = new Map<string, TicketDTO[]>();
-    for (const t of shown) {
-      const k = t.worldview || '未归类';
-      map.set(k, [...(map.get(k) ?? []), t]);
-    }
-    return [...map.entries()];
-  }, [shown]);
 
   const worldviews = useMemo(() => [...new Set(tickets.map((t) => t.worldview || '未归类'))], [tickets]);
 
@@ -111,7 +101,7 @@ export function TicketsPage() {
           <div>
             <h2 className="display text-[20px] font-semibold tracking-tight text-foreground">剧本票根</h2>
             <p className="mt-1 text-[11.5px] text-muted-foreground">
-              {worldview ? `世界观「${worldview}」· ` : ''}共 {shown.length} 张 · 点票身写设定，点右边票根按世界观归类
+              {worldview ? `世界观「${worldview}」· ` : ''}共 {shown.length} 张 · 点票身写设定，点右边白票根筛选同一世界观
             </p>
           </div>
         </div>
@@ -119,14 +109,14 @@ export function TicketsPage() {
         <div className="mb-3 flex flex-wrap gap-1.5">
           <button
             type="button"
-            onClick={() => setGroupBy((v) => !v)}
-            data-testid="tickets-groupby"
+            onClick={() => goWorldview('')}
+            data-testid="tickets-all"
             className={cn(
               'flex items-center gap-1.5 rounded-full border border-chat-line px-3 py-1.5 text-[11.5px] transition',
-              groupBy ? 'bg-foreground text-background' : 'bg-surface text-muted-foreground',
+              !worldview ? 'bg-foreground text-background' : 'bg-surface text-muted-foreground',
             )}
           >
-            <Layers3 className="h-3.5 w-3.5" /> 按世界观归类
+            全部
           </button>
           {worldviews.map((w) => (
             <button
@@ -161,23 +151,6 @@ export function TicketsPage() {
             >
               新建一个剧本
             </button>
-          </div>
-        ) : groupBy ? (
-          <div className="space-y-5">
-            {groups.map(([w, items]) => (
-              <section key={w}>
-                <div className="mb-2 flex items-center gap-2">
-                  <span className="text-[12px] font-medium text-foreground">{w}</span>
-                  <span className="h-px flex-1 bg-border/70" aria-hidden />
-                  <span className="text-[10.5px] text-muted-foreground">{items.length} 张</span>
-                </div>
-                <TicketStack
-                  items={items}
-                  onOpen={(id) => navigate(`/tickets/${id}`)}
-                  onStub={(w) => goWorldview(w)}
-                />
-              </section>
-            ))}
           </div>
         ) : (
           <TicketStack

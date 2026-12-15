@@ -264,7 +264,7 @@ export function TicketDetailPage() {
           onStubClick={() => navigate(`/tickets?worldview=${encodeURIComponent(draft.worldview || '未归类')}`)}
         />
       </div>
-      <p className="mt-2 text-center text-[11px] text-muted-foreground">点右边白色票根，回开拍按世界观归类</p>
+      <p className="mt-2 text-center text-[11px] text-muted-foreground">点右边白色票根，回开拍看同一世界观</p>
 
       {(note || err) && (
         <p className={cn('mt-3 text-center text-[11.5px]', err ? 'text-destructive' : 'text-muted-foreground')}>
