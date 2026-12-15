@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, ChevronDown, Layers3, MessageCircle, Plus, Ticket as TicketIcon } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
@@ -21,6 +21,7 @@ export function TicketsPage() {
   const worldview = params.get('worldview') || '';
   const [tickets, setTickets] = useState<TicketDTO[]>([]);
   const [catOpen, setCatOpen] = useState(false);
+  const catRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -41,9 +42,14 @@ export function TicketsPage() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setCatOpen(false);
     };
+    const onDown = (e: PointerEvent) => {
+      if (catRef.current && !catRef.current.contains(e.target as Node)) setCatOpen(false);
+    };
     document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onDown);
     return () => {
       document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onDown);
     };
   }, [catOpen]);
 
@@ -129,56 +135,58 @@ export function TicketsPage() {
           </div>
         </div>
 
-        <div className="mb-3 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setCatOpen((v) => !v)}
-            data-testid="tickets-category"
-            aria-expanded={catOpen}
-            className="inline-flex items-center gap-1 rounded-full border border-chat-line bg-surface px-2 py-1 text-[11px] text-foreground shadow-sm transition active:scale-[0.98]"
-          >
-            <Layers3 className="h-3 w-3 text-muted-foreground" />
-            <span className="text-muted-foreground">分类</span>
-            <span className="font-medium">{worldview || '全部'}</span>
-            <ChevronDown
-              className={cn('h-3 w-3 text-muted-foreground transition-transform', catOpen && 'rotate-180')}
-            />
-          </button>
-        </div>
-
-        {catOpen && (
-          <div
-            data-testid="ticket-category-panel"
-            className="mb-3 w-[200px] rounded-[12px] border border-chat-line bg-surface p-1 shadow-[0_8px_20px_-14px_rgba(0,0,0,0.35)]"
-          >
-            <div className="space-y-0.5">
-              {categories.map((item) => {
-                const active = (worldview || '') === item.value;
-                return (
-                  <button
-                    key={item.value || '__all'}
-                    type="button"
-                    onClick={() => {
-                      goWorldview(item.value);
-                      setCatOpen(false);
-                    }}
-                    data-testid={`ticket-category-${item.value || 'all'}`}
-                    className={cn(
-                      'flex w-full items-center justify-between gap-1.5 rounded-[9px] px-2.5 py-1.5 text-left text-[11.5px] transition',
-                      active ? 'bg-foreground text-background' : 'bg-surface-2 text-foreground active:opacity-80',
-                    )}
-                  >
-                    <span className="min-w-0 truncate">{item.label}</span>
-                    <span className="flex shrink-0 items-center gap-1.5 text-[10px] opacity-65">
-                      {item.count} 张
-                      {active && <Check className="h-2.5 w-2.5 opacity-100" />}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+        <div ref={catRef} className="relative mb-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCatOpen((v) => !v)}
+              data-testid="tickets-category"
+              aria-expanded={catOpen}
+              className="inline-flex items-center gap-1 rounded-full border border-chat-line bg-surface px-2 py-1 text-[11px] text-foreground shadow-sm transition active:scale-[0.98]"
+            >
+              <Layers3 className="h-3 w-3 text-muted-foreground" />
+              <span className="text-muted-foreground">分类</span>
+              <span className="font-medium">{worldview || '全部'}</span>
+              <ChevronDown
+                className={cn('h-3 w-3 text-muted-foreground transition-transform', catOpen && 'rotate-180')}
+              />
+            </button>
           </div>
-        )}
+
+          {catOpen && (
+            <div
+              data-testid="ticket-category-panel"
+              className="absolute left-0 top-full z-40 mt-1.5 w-[200px] rounded-[12px] border border-chat-line bg-surface p-1 shadow-[0_14px_30px_-14px_rgba(0,0,0,0.5)]"
+            >
+              <div className="space-y-0.5">
+                {categories.map((item) => {
+                  const active = (worldview || '') === item.value;
+                  return (
+                    <button
+                      key={item.value || '__all'}
+                      type="button"
+                      onClick={() => {
+                        goWorldview(item.value);
+                        setCatOpen(false);
+                      }}
+                      data-testid={`ticket-category-${item.value || 'all'}`}
+                      className={cn(
+                        'flex w-full items-center justify-between gap-1.5 rounded-[9px] px-2.5 py-1.5 text-left text-[11.5px] transition',
+                        active ? 'bg-foreground text-background' : 'bg-surface-2 text-foreground active:opacity-80',
+                      )}
+                    >
+                      <span className="min-w-0 truncate">{item.label}</span>
+                      <span className="flex shrink-0 items-center gap-1.5 text-[10px] opacity-65">
+                        {item.count} 张
+                        {active && <Check className="h-2.5 w-2.5 opacity-100" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
 
         {err && <p className="mb-2 text-[11.5px] text-destructive">{err}</p>}
 
