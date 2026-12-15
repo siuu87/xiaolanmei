@@ -29,8 +29,10 @@ interface LifeState {
   records: LifeRecord[];
   loaded: boolean;
   load: () => Promise<void>;
-  add: (input: LifeRecordInput) => Promise<LifeRecord>;
-  patch: (id: string, patch: Partial<LifeRecordInput>) => void;
+  /** strict=true 时后端失败会回滚并抛错（预算/账本等不能悄悄丢的记录用） */
+  add: (input: LifeRecordInput, opts?: { strict?: boolean }) => Promise<LifeRecord>;
+  /** 成功返回 true；失败会回滚本地并返回 false，界面可提示 */
+  patch: (id: string, patch: Partial<LifeRecordInput>) => Promise<boolean>;
   remove: (id: string) => void;
 }
 
@@ -46,7 +48,7 @@ export const useLifeStore = create<LifeState>((set) => ({
     }
   },
 
-  add: async (input) => {
+  add: async (input, opts) => {
     const record: LifeRecord = {
       id: input.id ?? newId(),
       kind: input.kind,
@@ -61,6 +63,11 @@ export const useLifeStore = create<LifeState>((set) => ({
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
+    if (opts?.strict) {
+      await createLife(record);
+      set((s) => ({ records: [record, ...s.records] }));
+      return record;
+    }
     set((s) => ({ records: [record, ...s.records] }));
     try {
       await createLife(record);
@@ -70,11 +77,20 @@ export const useLifeStore = create<LifeState>((set) => ({
     return record;
   },
 
-  patch: (id, patch) => {
+  patch: async (id, patch) => {
+    const prev = useLifeStore.getState().records.find((r) => r.id === id);
     set((s) => ({
       records: s.records.map((r) => (r.id === id ? { ...r, ...patch, updatedAt: Date.now() } : r)),
     }));
-    void patchLife(id, patch).catch(() => {});
+    try {
+      await patchLife(id, patch);
+      return true;
+    } catch {
+      if (prev) {
+        set((s) => ({ records: s.records.map((r) => (r.id === id ? prev : r)) }));
+      }
+      return false;
+    }
   },
 
   remove: (id) => {

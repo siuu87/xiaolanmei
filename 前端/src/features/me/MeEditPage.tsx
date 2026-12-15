@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Camera, Check, ChevronLeft } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
 import { AvatarContent } from '@/components/AvatarContent';
 import { useCroppedUploader } from '@/components/ImageCrop';
 import { useProfileStore } from '@/stores/profileStore';
 import { useBack } from '@/lib/navigateBack';
 import { UserProfileEditor } from '@/features/profile/UserProfileEditor';
+import { updateSettings } from '@/lib/api/settings';
 
 const field =
   'w-full rounded-2xl border border-[var(--cal-line)] bg-[var(--cal-panel)] px-4 py-3 text-[14px] text-foreground outline-none placeholder:text-muted-foreground/50 focus:border-foreground/25';
@@ -28,6 +30,8 @@ export function MeEditPage() {
   const [draftName, setDraftName] = useState(name);
   const [draftSignature, setDraftSignature] = useState(signature);
   const [draftDescription, setDraftDescription] = useState(description);
+  const [saving, setSaving] = useState(false);
+  const [saveErr, setSaveErr] = useState('');
 
   // 资料是 localStorage 异步 hydrate 的：直达编辑页时首帧可能还是空，
   // 等 store 值补上来后同步一次。输入过程中 store 不变，因此不会覆盖正在输入的内容。
@@ -52,11 +56,27 @@ export function MeEditPage() {
     onUploaded: setCover,
   });
 
-  const save = () => {
-    setName(draftName.trim());
-    setSignature(draftSignature.trim());
-    setDescription(draftDescription.trim());
-    navigate('/me', { replace: true });
+  const save = async () => {
+    if (saving) return;
+    const next = {
+      name: draftName.trim(),
+      signature: draftSignature.trim(),
+      description: draftDescription.trim(),
+    };
+    setSaving(true);
+    setSaveErr('');
+    setName(next.name);
+    setSignature(next.signature);
+    setDescription(next.description);
+    try {
+      // 资料同时写后端 settings；只存本机的话，换设备/清缓存就丢了
+      await updateSettings({ userProfile: { ...next, avatar, cover } });
+      navigate('/me', { replace: true });
+    } catch {
+      setSaveErr('已保存到本机，但云端同步失败；请检查网络后再点一次保存');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -136,11 +156,17 @@ export function MeEditPage() {
 
         <button
           type="button"
-          onClick={save}
-          className="flex w-full items-center justify-center gap-2 rounded-full bg-foreground py-3 text-[13px] font-medium text-background active:scale-[0.99]"
+          onClick={() => void save()}
+          disabled={saving}
+          className="flex w-full items-center justify-center gap-2 rounded-full bg-foreground py-3 text-[13px] font-medium text-background active:scale-[0.99] disabled:opacity-50"
         >
-          <Check className="h-4 w-4" /> 保存资料
+          <Check className="h-4 w-4" /> {saving ? '保存中…' : '保存资料'}
         </button>
+        {saveErr && (
+          <p className="flex items-start gap-1.5 rounded-2xl border border-rose-500/25 bg-rose-500/[0.06] px-3.5 py-2.5 text-[11px] leading-relaxed text-rose-500">
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {saveErr}
+          </p>
+        )}
 
         <div className="rounded-[22px] border border-[var(--cal-line)] bg-[var(--cal-panel)] p-4">
           <p className="mb-2 text-[11px] uppercase tracking-[0.2em] text-muted-foreground">

@@ -25,6 +25,18 @@ export interface AppSettingsDTO {
    * `null` = 从没设过（前端保留本地值）；`''` = 用户主动清空。
    */
   partnerRemark?: string | null;
+  /** 我的资料：名字/签名/简介/头像/封面，跨设备同步 */
+  userProfile?: UserProfileCloud | null;
+  /** 已拆过的来信 id */
+  notesRead?: string[];
+}
+
+export interface UserProfileCloud {
+  name?: string;
+  signature?: string;
+  description?: string;
+  avatar?: string;
+  cover?: string;
 }
 
 export interface AppSettingsInput {
@@ -36,6 +48,8 @@ export interface AppSettingsInput {
   viaPhone?: boolean;
   chatStyleMode?: ChatStyleMode;
   partnerRemark?: string;
+  userProfile?: UserProfileCloud;
+  notesRead?: string[];
 }
 
 export const getSettings = () => request<AppSettingsDTO>('/api/settings');

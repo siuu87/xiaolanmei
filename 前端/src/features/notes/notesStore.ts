@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { listNotes, createNote, deleteNote, patchNoteLook } from '@/lib/api/home';
+import { updateSettings } from '@/lib/api/settings';
 import { newId } from '@/lib/id';
 import { encodeLook, normalizeLetterTheme, parseLook } from './notesData';
 import type { InspirationNote, LetterTheme } from './notesData';
@@ -15,13 +16,15 @@ interface NotesState {
   addNote: (content: string, letterTheme?: LetterTheme) => Promise<void>;
   removeNote: (id: string) => void;
   markRead: (id: string) => void;
+  /** 启动时合并后端已读（与本地取并集）；之后只回写本地 */
+  syncReadIds: (ids: string[]) => void;
   /** 给某一封信换信封颜色：本地先换，再推后端；失败就退回原色 */
   setLetterTheme: (id: string, theme: LetterTheme) => Promise<void>;
   openLetter: (id: string) => void;
   dismissLetter: () => void;
 }
 
-/** 已读只跟这台设备有关，不值得上后端——localStorage 够了 */
+/** 本地缓存一份；同时回写 settings.notesRead，换设备也能保持已读 */
 const READ_KEY = 'blueberry.notes.read';
 
 function loadReadIds(): string[] {
@@ -91,6 +94,17 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     const next = [id, ...cur];
     set({ readIds: next });
     saveReadIds(next);
+    void updateSettings({ notesRead: next }).catch(() => {});
+  },
+
+  syncReadIds: (ids) => {
+    const cur = get().readIds;
+    const merged = Array.from(new Set([...ids, ...cur]));
+    if (merged.length === cur.length && merged.every((x, i) => x === cur[i])) return;
+    set({ readIds: merged });
+    saveReadIds(merged);
+    // 本机多出来的（离线读过）也补回云端；失败就下次再说
+    if (merged.length > ids.length) void updateSettings({ notesRead: merged }).catch(() => {});
   },
 
   setLetterTheme: async (id, theme) => {

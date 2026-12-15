@@ -44,6 +44,8 @@ interface ProfileState {
   setVoiceId: (v: string) => void;
   setVoiceSpeed: (v: number) => void;
   setVoiceLanguage: (v: string) => void;
+  /** 启动时用后端 `profile.user` 覆盖本机资料；缺的字段保持本机值 */
+  hydrateFromCloud: (p: Partial<Record<'name' | 'signature' | 'description' | 'avatar' | 'cover', string>>) => void;
 }
 
 /** 用户与伴侣的资料 / 人设 / 语音设置，localStorage 持久化 */
@@ -80,6 +82,14 @@ export const useProfileStore = create<ProfileState>()(
       setVoiceId: (voiceId) => set({ voiceId }),
       setVoiceSpeed: (voiceSpeed) => set({ voiceSpeed }),
       setVoiceLanguage: (voiceLanguage) => set({ voiceLanguage }),
+      hydrateFromCloud: (p) =>
+        set((s) => ({
+          name: typeof p.name === 'string' ? p.name : s.name,
+          signature: typeof p.signature === 'string' ? p.signature : s.signature,
+          description: typeof p.description === 'string' ? p.description : s.description,
+          avatar: typeof p.avatar === 'string' ? p.avatar : s.avatar,
+          cover: typeof p.cover === 'string' ? p.cover : s.cover,
+        })),
     }),
     { name: 'blueberry.profile' },
   ),

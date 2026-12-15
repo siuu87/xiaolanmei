@@ -135,7 +135,7 @@ function TicketMessageRow({
         <div
           ref={textRef}
           className={cn(
-            'mt-2 max-w-full whitespace-pre-wrap text-[14px] leading-[1.95] text-foreground',
+            'mt-2 max-w-full whitespace-pre-wrap break-words text-[14px] leading-[1.95] text-foreground [overflow-wrap:anywhere]',
             isUser && 'text-right',
           )}
         >
@@ -167,6 +167,7 @@ export function TicketChatPage() {
   const [err, setErr] = useState('');
   const [loaded, setLoaded] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
@@ -189,6 +190,14 @@ export function TicketChatPage() {
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, streaming]);
+
+  // 输入框随内容长高（小米上固定单行很难写长句），到上限后内部滚动。
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
+  }, [text]);
 
   const send = async () => {
     const content = text.trim();
@@ -336,6 +345,7 @@ export function TicketChatPage() {
       {/* 输入栏 */}
       <div className="flex shrink-0 items-end gap-2 border-t bg-page-bg px-3 py-2.5">
         <textarea
+          ref={inputRef}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {

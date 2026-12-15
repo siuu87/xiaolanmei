@@ -23,6 +23,10 @@ const KEYS = {
    * 未设置时返回 `null`（有意区别于空串：空串 = 用户主动清空，null = 从没设过）。
    */
   partnerRemark: 'profile.partnerRemark',
+  /** 我的资料（名字/签名/简介/头像/封面）：跨设备同步，不能只放 localStorage */
+  userProfile: 'profile.user',
+  /** 来信已读 id：换设备后已拆过的信仍保持已读 */
+  notesRead: 'notes.read',
 } as const;
 
 function getSetting(key: string): string | null {
@@ -79,6 +83,8 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     viaPhone: getSettingValue<boolean>(KEYS.viaPhone, false),
     chatStyleMode: getChatStyleMode(),
     partnerRemark: getSettingValue<string | null>(KEYS.partnerRemark, null),
+    userProfile: getSettingValue<Record<string, string> | null>(KEYS.userProfile, null),
+    notesRead: getSettingValue<string[]>(KEYS.notesRead, []),
   }));
 
   app.put('/settings', async (req, reply) => {
@@ -91,6 +97,8 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
       viaPhone?: boolean;
       chatStyleMode?: string;
       partnerRemark?: string;
+      userProfile?: { name?: string; signature?: string; description?: string; avatar?: string; cover?: string } | null;
+      notesRead?: string[];
     };
     // 显式校验：只认白名单里的值（兼容旧值 improv），避免前端传错把提示词切成空档
     if (
@@ -115,6 +123,28 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     // 备注：去首尾空格、限 12 字（顶栏放得下），允许用空串清空
     if (body.partnerRemark !== undefined) {
       setSetting(KEYS.partnerRemark, String(body.partnerRemark).trim().slice(0, 12));
+    }
+    if (body.userProfile !== undefined) {
+      // null = 清空云端档案（测试/重置用）；正常保存传对象
+      if (body.userProfile === null) {
+        setSetting(KEYS.userProfile, null);
+      } else {
+      const p = body.userProfile ?? {};
+      const clean = {
+        name: String(p.name ?? '').trim().slice(0, 20),
+        signature: String(p.signature ?? '').trim().slice(0, 60),
+        description: String(p.description ?? '').trim().slice(0, 800),
+        avatar: String(p.avatar ?? '').trim().slice(0, 500),
+        cover: String(p.cover ?? '').trim().slice(0, 500),
+      };
+      setSetting(KEYS.userProfile, clean);
+      }
+    }
+    if (body.notesRead !== undefined) {
+      const ids = Array.isArray(body.notesRead)
+        ? body.notesRead.filter((x): x is string => typeof x === 'string').slice(0, 1000)
+        : [];
+      setSetting(KEYS.notesRead, ids);
     }
     return { ok: true };
   });

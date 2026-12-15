@@ -636,6 +636,15 @@
     border-color: hsl(var(--border));
     box-shadow: none;
   }
+  /* 移动端（小米）触控目标：36px 偏小，这里只放大开拍模块的头像/返回/窗口按钮 */
+  .tickets-page .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+  /* 深色聊天里错误/删除提示用更亮的红，避免在深底上看不清 */
+  .tickets-page.tickets-chat-dark {
+    --destructive: 0 72% 68%;
+  }
   /* 页面环境光：顶部一圈暖光，给留白一点呼吸 */
   .page-wash {
     background:

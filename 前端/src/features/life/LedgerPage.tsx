@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Wallet } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ChevronLeft, ChevronRight, Plus, Wallet } from 'lucide-react';
 import { useBack } from '@/lib/navigateBack';
 import { useLifeStore, money, nowTime, todayKey } from './lifeStore';
 
@@ -39,6 +39,7 @@ export function LedgerPage() {
   const [budgetOpen, setBudgetOpen] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState('');
   const [busyBudget, setBusyBudget] = useState(false);
+  const [err, setErr] = useState('');
   const [amount, setAmount] = useState('');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('餐饮');
@@ -64,11 +65,21 @@ export function LedgerPage() {
     const n = Number(budgetDraft);
     if (!Number.isFinite(n) || n <= 0 || busyBudget) return;
     setBusyBudget(true);
+    setErr('');
     try {
-      if (budgetRec) await patch(budgetRec.id, { amount: n });
-      else await add({ kind: 'budget', title: `${monthLabel(month)}预算`, amount: n, date: `${month}-01`, category: '预算' });
+      if (budgetRec) {
+        const ok = await patch(budgetRec.id, { amount: n });
+        if (!ok) throw new Error('预算保存失败，已恢复原值');
+      } else {
+        await add(
+          { kind: 'budget', title: `${monthLabel(month)}预算`, amount: n, date: `${month}-01`, category: '预算' },
+          { strict: true },
+        );
+      }
       setBudgetOpen(false);
       setBudgetDraft('');
+    } catch {
+      setErr('预算保存失败，请检查网络后重试');
     } finally {
       setBusyBudget(false);
     }
@@ -88,6 +99,7 @@ export function LedgerPage() {
     const n = Number(amount);
     if (!title.trim() || !Number.isFinite(n) || n <= 0 || busy) return;
     setBusy(true);
+    setErr('');
     try {
       await add({
         kind: 'ledger',
@@ -97,10 +109,12 @@ export function LedgerPage() {
         status: income ? 'income' : 'expense',
         date: todayKey(),
         time: nowTime(),
-      });
+      }, { strict: true });
       setTitle('');
       setAmount('');
       setOpen(false);
+    } catch {
+      setErr('这一笔记账没有保存成功，请检查网络后重试');
     } finally {
       setBusy(false);
     }
@@ -208,6 +222,11 @@ export function LedgerPage() {
                 {busyBudget ? '保存中' : '保存'}
               </button>
             </div>
+          )}
+          {err && (
+            <p className="mt-2 flex items-center gap-1.5 text-[10.5px] text-rose-500">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" /> {err}
+            </p>
           )}
         </div>
 

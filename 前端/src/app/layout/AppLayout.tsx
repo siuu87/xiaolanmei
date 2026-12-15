@@ -152,13 +152,20 @@ export function AppLayout() {
    * 所以每次启动都拉一次同步过来。`null`（从没设过）不动本地值，`''` 才是用户主动清空。
    */
   const setPartnerRemark = useProfileStore((s) => s.setPartnerRemark);
+  const hydrateProfile = useProfileStore((s) => s.hydrateFromCloud);
+  const syncReadIds = useNotesStore((s) => s.syncReadIds);
   useEffect(() => {
     getSettings()
       .then((s) => {
         if (typeof s.partnerRemark === 'string') setPartnerRemark(s.partnerRemark);
+        // 旧版本/尚未保存过时后端可能返回空档案；空档案不要拿空串覆盖本机已有资料
+        if (s.userProfile && Object.values(s.userProfile).some((v) => typeof v === 'string' && v.trim())) {
+          hydrateProfile(s.userProfile);
+        }
+        if (Array.isArray(s.notesRead)) syncReadIds(s.notesRead);
       })
       .catch(() => {});
-  }, [setPartnerRemark]);
+  }, [setPartnerRemark, hydrateProfile, syncReadIds]);
 
   return (
     <div
@@ -166,7 +173,8 @@ export function AppLayout() {
       // 有 --app-h 时以它为准（键盘/地址栏变化），没有就退回 h-dvh
       // 2026-11-24：用户手机是「系统侧滑返回」手势，不再用 overscroll-behavior-x:none
       // 去挡它——屏幕最左缘那一划交给系统原路返回，抽屉改从最左缘往里一点起手（见 useEdgeSwipe）
-      style={{ height: 'var(--app-h, 100dvh)' }}
+      // 旧 WebView/小米浏览器不支持 100dvh 时退回 100vh；useAppHeight 会优先写 --app-h
+      style={{ height: 'var(--app-h, 100vh)' }}
     >
       {/* 桌面常驻侧栏已移除；主抽屉仍可从左侧滑出，底部是导航栏 */}
       {/* 主区：底座 + 覆盖层 */}
