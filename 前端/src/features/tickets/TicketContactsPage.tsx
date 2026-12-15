@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, MessageCircle, Search, Ticket as TicketIcon, X } from 'lucide-react';
+import { MessageCircle, Search, Ticket as TicketIcon, X } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
-import { AvatarContent } from '@/components/AvatarContent';
-import { useProfileStore } from '@/stores/profileStore';
 import { listTicketMessages, listTickets, type TicketDTO } from '@/lib/api/tickets';
 
 /**
@@ -11,11 +9,10 @@ import { listTicketMessages, listTickets, type TicketDTO } from '@/lib/api/ticke
  *
  * 照聊天通讯录的样子：居中标题 + 搜索框 + 一整张圆角卡片列表，
  * 每个剧目是一行「联系人」，副标题写世界观 · 分类和这出剧最近一句话；
- * 点一行直接进**这个剧目自己的聊天页**。最上面固定一行主聊天快捷入口。
+ * 点一行直接进**这个剧目自己的聊天页**。这里只列剧目，不放主聊天入口。
  */
 export function TicketContactsPage() {
   const navigate = useNavigate();
-  const { partnerAvatar, partnerRemark, partnerName } = useProfileStore();
   const [tickets, setTickets] = useState<TicketDTO[]>([]);
   const [lastLines, setLastLines] = useState<Record<string, string>>({});
   const [query, setQuery] = useState('');
@@ -76,26 +73,7 @@ export function TicketContactsPage() {
 
       {err && <p className="mt-2 text-[11.5px] text-destructive">{err}</p>}
 
-      {/* 主聊天快捷入口：剧目是支线，主对话仍然一键可达 */}
-      <button
-        type="button"
-        onClick={() => navigate('/chat')}
-        data-testid="contacts-main-chat"
-        className="mt-3 flex w-full items-center gap-3 rounded-[14px] bg-surface px-3.5 py-2.5 text-left shadow-sm"
-      >
-        <span className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-foreground/10 text-xl">
-          <AvatarContent value={partnerAvatar || ''} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14px] font-medium text-foreground">
-            {partnerRemark || partnerName || '小蓝莓'}
-          </span>
-          <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">主聊天 · 日常对话与共同记忆</span>
-        </span>
-        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-      </button>
-
-      <div className="mb-2 mt-4 flex items-center gap-2 px-0.5">
+      <div className="mb-2 mt-3 flex items-center gap-2 px-0.5">
         <span className="text-[10.5px] tracking-[0.18em] text-muted-foreground">剧目 · TICKETS</span>
         <span className="h-px flex-1 bg-border/70" aria-hidden />
         <span className="text-[10.5px] text-muted-foreground">{list.length} 出</span>
