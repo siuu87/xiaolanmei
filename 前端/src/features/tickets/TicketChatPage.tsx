@@ -225,7 +225,8 @@ export function TicketChatPage() {
     setStreaming('');
     try {
       await streamChat(
-        history.map((m) => ({ role: m.role, content: m.content })),
+        // 长线小剧场：只带最近 80 条给模型，避免请求体无限增长；完整记录仍在 ticket_messages
+        history.slice(-80).map((m) => ({ role: m.role, content: m.content })),
         {
           ticketId: id,
           signal: controller.signal,

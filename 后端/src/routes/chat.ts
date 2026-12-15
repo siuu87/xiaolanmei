@@ -489,9 +489,12 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     ]
       .filter(Boolean)
       .join('\n\n');
+    // 剧目聊天是长线小剧场：上下文只带最近 80 条，避免几百轮后请求无限膨胀/超时；
+    // 更早的对白仍完整留在 ticket_messages 里，长期记忆由 memo 工具负责。
+    const contextMessages = ticketId ? messages.slice(-80) : messages;
     const finalMessages: ChatMessage[] = systemPrompt
-      ? [{ role: 'system', content: systemPrompt }, ...messages]
-      : messages;
+      ? [{ role: 'system', content: systemPrompt }, ...contextMessages]
+      : contextMessages;
     /**
      * 时间戳 patch（2026-10-19）：**只在这一步**给消息加 `[时间 · 间隔]` 前缀。
      * - 存档（DB）里的 content 保持干净，永远不带前缀；
