@@ -909,6 +909,37 @@ CREATE TABLE IF NOT EXISTS thought_notes (
   updated_at INTEGER NOT NULL,
   deleted_at INTEGER
 );
+
+-- 剧目票（票夹）：一张票 = 一个剧目；票根写世界观/分类，票背存导入的整段提示词。
+-- worldbook_ids 是 JSON 数组，指向 style_rules.id，只在本剧目聊天时注入。
+CREATE TABLE IF NOT EXISTS tickets (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL DEFAULT '',
+  no TEXT NOT NULL DEFAULT '',
+  char_name TEXT NOT NULL DEFAULT '',
+  user_name TEXT NOT NULL DEFAULT '',
+  char_identity TEXT NOT NULL DEFAULT '',
+  user_identity TEXT NOT NULL DEFAULT '',
+  worldview TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  raw_prompt TEXT NOT NULL DEFAULT '',
+  worldbook_ids TEXT NOT NULL DEFAULT '[]',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+
+-- 剧目独立聊天记录：与主聊天 messages 分表，记忆仍走主 AI 那套（不分家）。
+CREATE TABLE IF NOT EXISTS ticket_messages (
+  id TEXT PRIMARY KEY,
+  ticket_id TEXT NOT NULL,
+  role TEXT NOT NULL,
+  content TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket ON ticket_messages(ticket_id);
 `;
 
 /**

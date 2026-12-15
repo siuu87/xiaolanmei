@@ -1,0 +1,229 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { MessageCircle, Plus, Ticket as TicketIcon, Layers3 } from 'lucide-react';
+import { PageShell } from '@/components/PageShell';
+import { cn } from '@/lib/utils';
+import { createTicket, listTickets, type TicketDTO } from '@/lib/api/tickets';
+import { TicketArt } from './TicketArt';
+import { defaultCast } from './cast';
+
+/**
+ * 开拍主页 `/tickets`（2026-12-15）。
+ *
+ * 这里不是钱包，也不是票夹陈列，是「开拍」里的剧本票根：
+ *   直接摊开一摞剧本票根（图四 / 图二）→ 点一张进单票详情（图三）→ 进去写设定、进聊天。
+ * 票根上写世界观归类，点票根就回到这一页并只显示该世界观，实现「后续点进去再分」。
+ * 右上角「窗口」是聊天联系人窗口，按分类挑一个剧本直接进聊天。
+ */
+export function TicketsPage() {
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const worldview = params.get('worldview') || '';
+  const [tickets, setTickets] = useState<TicketDTO[]>([]);
+  const [groupBy, setGroupBy] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      setTickets(await listTickets());
+    } catch (e) {
+      setErr((e as Error).message || '剧本读不出来');
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const shown = useMemo(
+    () => (worldview ? tickets.filter((t) => (t.worldview || '未归类') === worldview) : tickets),
+    [tickets, worldview],
+  );
+
+  const groups = useMemo(() => {
+    const map = new Map<string, TicketDTO[]>();
+    for (const t of shown) {
+      const k = t.worldview || '未归类';
+      map.set(k, [...(map.get(k) ?? []), t]);
+    }
+    return [...map.entries()];
+  }, [shown]);
+
+  const worldviews = useMemo(() => [...new Set(tickets.map((t) => t.worldview || '未归类'))], [tickets]);
+
+  const onNew = async () => {
+    if (busy) return;
+    setBusy(true);
+    setErr('');
+    try {
+      const cast = defaultCast();
+      const { id } = await createTicket({
+        title: '未命名剧本',
+        no: String(tickets.length + 1).padStart(3, '0'),
+        ...cast,
+      });
+      navigate(`/tickets/${id}`);
+    } catch (e) {
+      setErr((e as Error).message || '新建失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const goWorldview = (w: string) => {
+    setParams(w ? { worldview: w } : {}, { replace: false });
+  };
+
+  return (
+    <PageShell
+      title="开拍"
+      eyebrow="SCRIPT TICKETS"
+      className="tickets-page"
+      right={
+        <>
+          <button
+            type="button"
+            onClick={() => navigate('/tickets/chat')}
+            aria-label="打开窗口"
+            title="打开窗口"
+            data-testid="tickets-to-chat"
+            className="flex h-8 items-center gap-1.5 rounded-full border border-chat-line px-3 text-[11px] text-muted-foreground transition active:scale-[0.98]"
+          >
+            <MessageCircle className="h-3.5 w-3.5" /> 窗口
+          </button>
+          <button
+            type="button"
+            onClick={() => void onNew()}
+            disabled={busy}
+            aria-label="新建剧本"
+            title="新建剧本"
+            data-testid="tickets-new"
+            className="icon-btn h-8 w-8"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+        </>
+      }
+    >
+      <div data-testid="tickets-open">
+        <div className="mb-3 flex items-end justify-between gap-2">
+          <div>
+            <h2 className="display text-[20px] font-semibold tracking-tight text-foreground">剧本票根</h2>
+            <p className="mt-1 text-[11.5px] text-muted-foreground">
+              {worldview ? `世界观「${worldview}」· ` : ''}共 {shown.length} 张 · 点票身写设定，点右边票根按世界观归类
+            </p>
+          </div>
+        </div>
+
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => setGroupBy((v) => !v)}
+            data-testid="tickets-groupby"
+            className={cn(
+              'flex items-center gap-1.5 rounded-full border border-chat-line px-3 py-1.5 text-[11.5px] transition',
+              groupBy ? 'bg-foreground text-background' : 'bg-surface text-muted-foreground',
+            )}
+          >
+            <Layers3 className="h-3.5 w-3.5" /> 按世界观归类
+          </button>
+          {worldviews.map((w) => (
+            <button
+              key={w}
+              type="button"
+              onClick={() => goWorldview(worldview === w ? '' : w)}
+              className={cn(
+                'rounded-full border border-chat-line px-3 py-1.5 text-[11.5px] transition',
+                worldview === w ? 'bg-foreground text-background' : 'bg-surface text-muted-foreground',
+              )}
+            >
+              {w.length > 12 ? `${w.slice(0, 10)}…` : w}
+            </button>
+          ))}
+        </div>
+
+        {err && <p className="mb-2 text-[11.5px] text-destructive">{err}</p>}
+
+        {shown.length === 0 ? (
+          <div className="rounded-[16px] border border-chat-line bg-surface px-6 py-10 text-center shadow-sm">
+            <TicketIcon className="mx-auto h-7 w-7 text-muted-foreground" strokeWidth={1.6} />
+            <p className="mt-3 text-[14px] font-medium text-foreground">
+              {worldview ? '这个世界观里还没有剧本' : '还没有剧本'}
+            </p>
+            <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
+              新建一个剧本，进去把整段提示词粘进来，一键填好身份和世界观。
+            </p>
+            <button
+              type="button"
+              onClick={() => void onNew()}
+              className="mt-4 rounded-full bg-foreground px-4 py-2 text-[12px] text-background"
+            >
+              新建一个剧本
+            </button>
+          </div>
+        ) : groupBy ? (
+          <div className="space-y-5">
+            {groups.map(([w, items]) => (
+              <section key={w}>
+                <div className="mb-2 flex items-center gap-2">
+                  <span className="text-[12px] font-medium text-foreground">{w}</span>
+                  <span className="h-px flex-1 bg-border/70" aria-hidden />
+                  <span className="text-[10.5px] text-muted-foreground">{items.length} 张</span>
+                </div>
+                <TicketStack
+                  items={items}
+                  onOpen={(id) => navigate(`/tickets/${id}`)}
+                  onStub={(w) => goWorldview(w)}
+                />
+              </section>
+            ))}
+          </div>
+        ) : (
+          <TicketStack
+            items={shown}
+            onOpen={(id) => navigate(`/tickets/${id}`)}
+            onStub={(w) => goWorldview(w)}
+          />
+        )}
+      </div>
+    </PageShell>
+  );
+}
+
+/** 一摞错叠的剧本票（图四 / 图二）：负 margin + 交错角度，票身进详情、票根进归类 */
+function TicketStack({
+  items,
+  onOpen,
+  onStub,
+}: {
+  items: TicketDTO[];
+  onOpen: (id: string) => void;
+  onStub: (worldview: string) => void;
+}) {
+  return (
+    <div className="pt-1" data-testid="ticket-stack">
+      {items.map((t, i) => (
+        <div
+          key={t.id}
+          className="relative -mb-[9%] last:mb-0"
+          style={{
+            zIndex: items.length - i,
+            transform: `rotate(${i % 2 === 0 ? -0.6 : 0.7}deg) translateX(${(i % 3) * 4 - 4}px)`,
+          }}
+        >
+          <div className="overflow-visible rounded-[12px] shadow-[0_10px_22px_-14px_rgba(0,0,0,0.55)]">
+            <TicketArt ticket={t} seed={t.id} onStubClick={() => onStub(t.worldview || '未归类')} />
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpen(t.id)}
+            aria-label={`打开剧本 ${t.title}`}
+            data-testid={`ticket-open-${t.id}`}
+            className="absolute inset-y-0 left-0 w-[79%] cursor-pointer rounded-l-[12px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          />
+        </div>
+      ))}
+    </div>
+  );
+}

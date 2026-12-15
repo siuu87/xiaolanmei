@@ -1,0 +1,237 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Loader2, Send, Trash2, FileText } from 'lucide-react';
+import { AvatarContent } from '@/components/AvatarContent';
+import { useBack } from '@/lib/navigateBack';
+import { useProfileStore } from '@/stores/profileStore';
+import { streamChat } from '@/lib/api/chatStream';
+import {
+  clearTicketMessages,
+  getTicket,
+  listTicketMessages,
+  postTicketMessage,
+  type TicketDTO,
+  type TicketMessage,
+} from '@/lib/api/tickets';
+import { cn } from '@/lib/utils';
+
+/**
+ * 剧目独立聊天页 `/tickets/chat/:id`（2026-12-15）。
+ *
+ * 聊天窗口形态，跟主聊天 ChatPage 一样不套 PageShell（要整屏定高 + 输入框贴底）。
+ * 消息存 `ticket_messages`，不混进 /chat 的消息流；但**记忆不分家**：
+ * 仍走 /api/chat/stream（带 ticketId），后端把这张票的设定 + 选中的世界书注入 system，
+ * 长期记忆（memories / memo 工具）与主 AI 共用一套，所以这里聊出来的事会进主 AI 的记忆里。
+ */
+export function TicketChatPage() {
+  const { id = '' } = useParams();
+  const navigate = useNavigate();
+  const back = useBack();
+  const { partnerAvatar } = useProfileStore();
+  const [ticket, setTicket] = useState<TicketDTO | null>(null);
+  const [messages, setMessages] = useState<TicketMessage[]>([]);
+  const [text, setText] = useState('');
+  const [streaming, setStreaming] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [t, ms] = await Promise.all([getTicket(id), listTicketMessages(id)]);
+      setTicket(t);
+      setMessages(ms);
+    } catch (e) {
+      setErr((e as Error).message || '这出剧打不开');
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void load();
+    return () => abortRef.current?.abort();
+  }, [load]);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+  }, [messages, streaming]);
+
+  const send = async () => {
+    const content = text.trim();
+    if (!content || busy || !ticket) return;
+    setText('');
+    setErr('');
+    setBusy(true);
+    const optimistic: TicketMessage = {
+      id: `local-${Date.now()}`,
+      role: 'user',
+      content,
+      createdAt: Date.now(),
+    };
+    const history = [...messages, optimistic];
+    setMessages(history);
+    try {
+      await postTicketMessage(id, 'user', content);
+    } catch {
+      /* 落库失败不打断这一轮对话，下一条仍会继续 */
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let acc = '';
+    setStreaming('');
+    try {
+      await streamChat(
+        history.map((m) => ({ role: m.role, content: m.content })),
+        {
+          ticketId: id,
+          signal: controller.signal,
+          onDelta: (delta) => {
+            acc += delta;
+            setStreaming(acc);
+          },
+          onError: (message) => setErr(message),
+        },
+      );
+      if (acc.trim()) {
+        const saved = await postTicketMessage(id, 'assistant', acc);
+        setMessages((prev) => [
+          ...prev,
+          { id: saved.id, role: 'assistant', content: acc, createdAt: saved.createdAt },
+        ]);
+      }
+    } catch (e) {
+      setErr((e as Error).message || '这一轮没发出去');
+    } finally {
+      setStreaming('');
+      setBusy(false);
+      abortRef.current = null;
+    }
+  };
+
+  const onClear = async () => {
+    if (!window.confirm('清空这出剧的聊天记录？主 AI 的共同记忆不受影响。')) return;
+    try {
+      await clearTicketMessages(id);
+      setMessages([]);
+    } catch (e) {
+      setErr((e as Error).message || '清空失败');
+    }
+  };
+
+  return (
+    <div
+      className="tickets-page flex h-full flex-col bg-page-bg text-foreground"
+      data-testid="ticket-chat"
+    >
+      {/* 顶栏：像聊天窗口，不透明实底 */}
+      <header className="flex shrink-0 items-center gap-2.5 border-b bg-page-bg px-3 pb-2.5"
+        style={{ paddingTop: 'calc(var(--safe-t, 0px) + 0.625rem)' }}>
+        <button type="button" onClick={back} aria-label="返回" className="icon-btn h-8 w-8">
+          <ArrowLeft className="h-4 w-4" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[15px] font-semibold leading-tight">{ticket?.title || '剧目聊天'}</p>
+          <p className="mt-0.5 truncate text-[10.5px] text-muted-foreground">
+            {[ticket?.worldview || '未归类', ticket?.category].filter(Boolean).join(' · ')}
+            {ticket ? ` · ${ticket.charName || 'AI'} / ${ticket.userName || '我'}` : ''}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClear}
+          aria-label="清空记录"
+          title="清空记录"
+          className="icon-btn h-8 w-8"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate(`/tickets/${id}`)}
+          aria-label="看剧目资料"
+          title="看剧目资料"
+          className="icon-btn h-8 w-8"
+        >
+          <FileText className="h-3.5 w-3.5" />
+        </button>
+      </header>
+
+      {/* 消息流 */}
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4">
+        {messages.length === 0 && !streaming && (
+          <div className="mx-auto mt-16 max-w-[260px] text-center">
+            <p className="display text-[17px] text-foreground">{ticket?.title || '这出剧'}</p>
+            <p className="mt-2 text-[11.5px] leading-relaxed text-muted-foreground">
+              {ticket?.charIdentity
+                ? ticket.charIdentity.replace(/\s+/g, ' ').slice(0, 90)
+                : '发第一句话，这出剧就开演了。'}
+            </p>
+            <p className="mt-3 text-[10.5px] text-muted-foreground">设定与选中的世界书会自动带上</p>
+          </div>
+        )}
+        <div className="space-y-3">
+          {messages.map((m) => (
+            <div key={m.id} className={cn('flex items-end gap-2', m.role === 'user' && 'justify-end')}>
+              {m.role === 'assistant' && (
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-sm">
+                  <AvatarContent value={partnerAvatar || ''} />
+                </span>
+              )}
+              <div
+                data-bubble
+                className={cn(
+                  'max-w-[78%] whitespace-pre-wrap rounded-[16px] px-3.5 py-2.5 text-[13.5px] leading-relaxed shadow-sm',
+                  m.role === 'user'
+                    ? 'rounded-br-[5px] bg-foreground text-background'
+                    : 'rounded-bl-[5px] bg-surface text-foreground',
+                )}
+              >
+                {m.content}
+              </div>
+            </div>
+          ))}
+          {(streaming || busy) && (
+            <div className="flex items-end gap-2">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-sm">
+                <AvatarContent value={partnerAvatar || ''} />
+              </span>
+              <div className="max-w-[78%] whitespace-pre-wrap rounded-[16px] rounded-bl-[5px] bg-surface px-3.5 py-2.5 text-[13.5px] leading-relaxed shadow-sm">
+                {streaming || <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {err && <p className="shrink-0 px-3 pb-1 text-center text-[11px] text-destructive">{err}</p>}
+
+      {/* 输入栏 */}
+      <div className="flex shrink-0 items-end gap-2 border-t bg-page-bg px-3 py-2.5">
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+          rows={1}
+          placeholder="说点什么…"
+          className="max-h-28 flex-1 resize-none rounded-[18px] border border-chat-line bg-surface px-3.5 py-2.5 text-[13.5px] leading-relaxed outline-none shadow-sm focus:border-primary"
+        />
+        <button
+          type="button"
+          onClick={() => void send()}
+          disabled={busy || !text.trim()}
+          aria-label="发送"
+          data-testid="ticket-chat-send"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-foreground text-background shadow-sm transition active:scale-95 disabled:opacity-45"
+        >
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+        </button>
+      </div>
+    </div>
+  );
+}

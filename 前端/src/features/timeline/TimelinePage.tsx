@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { ArrowLeft, BookOpen, CheckSquare, Clapperboard, CloudSun, HeartPulse, Sparkles, Timer, Wallet } from 'lucide-react';
+import { ArrowLeft, BookOpen, CheckSquare, CloudSun, HeartPulse, Sparkles, Timer, Wallet } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useBack } from '@/lib/navigateBack';
 import { useDiaryStore } from '@/features/diary/diaryStore';
@@ -204,31 +204,6 @@ export function TimelinePage() {
           <h1 className="text-[22px] font-semibold tracking-tight text-foreground">时间线</h1>
         </div>
       </header>
-
-      <button
-        type="button"
-        data-testid="timeline-kaipai-entry"
-        onClick={() => navigate('/kaipai')}
-        className="relative mx-4 mb-4 mt-3 flex h-[106px] w-[calc(100%-2rem)] overflow-hidden rounded-[14px] bg-[#efe4d3] text-left text-[#1b211f] shadow-[0_18px_36px_-24px_rgba(0,0,0,0.55)]"
-      >
-        <span className="relative flex w-[62px] flex-none flex-col items-center justify-center border-r border-dashed border-[#1b211f]/25">
-          <span className="text-[7px] tracking-[0.2em] text-[#816a4d]">IF</span>
-          <span className="mt-0.5 font-serif text-[24px] leading-none">01</span>
-          <span className="mt-2 text-[5.5px] tracking-[0.18em] text-[#1b211f]/45">ADMIT ONE</span>
-          <span className="absolute -top-2 right-[-8px] h-4 w-4 rounded-full bg-[var(--page-bg)]" />
-          <span className="absolute -bottom-2 right-[-8px] h-4 w-4 rounded-full bg-[var(--page-bg)]" />
-        </span>
-        <span className="relative flex min-w-0 flex-1 flex-col justify-between px-4 py-3">
-          <span className="flex items-center gap-1.5 text-[7px] tracking-[0.2em] text-[#8a6844]">
-            <Clapperboard className="h-3 w-3" /> 票夹 · 一张票根
-          </span>
-          <span className="block truncate font-serif text-[20px] leading-tight">另一条街，也在下雨</span>
-          <span className="block truncate text-[7.5px] tracking-[0.06em] text-[#1b211f]/50">不带新角色 · 只换世界 · 进去聊一场</span>
-          <span className="absolute bottom-3 right-3 flex h-6 w-6 items-center justify-center rounded-full border border-[#1b211f]/20 text-[11px] text-[#1b211f]/55">
-            →
-          </span>
-        </span>
-      </button>
 
       <div className="relative px-4 pt-4">
 

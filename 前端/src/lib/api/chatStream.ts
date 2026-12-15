@@ -34,6 +34,8 @@ export interface StreamChatOptions {
   research?: boolean;
   /** 本轮附带的文档（原文 + 页码/工作表），由后端注入系统上下文 */
   documents?: ChatDocument[];
+  /** 剧目票聊天页：后端据此注入该票的设定与选中的世界书（记忆仍归主 AI） */
+  ticketId?: string;
   onDelta?: (text: string) => void;
   onReasoning?: (text: string) => void;
   onToolCall?: (name: string) => void;
@@ -55,7 +57,7 @@ export interface StreamChatOptions {
  */
 export async function streamChat(
   messages: ChatPayloadMessage[],
-  { signal, conversationId, userMessageId, model, stationId, web, chatStyle, chatMode, longChat, collectionId, research, documents, onDelta, onReasoning, onToolCall, onNeedsConfirm, onMemoAdded, onIncomingCall, onGiftSent, onTaskSent, onDone, onError }: StreamChatOptions = {},
+  { signal, conversationId, userMessageId, model, stationId, web, chatStyle, chatMode, longChat, collectionId, research, documents, ticketId, onDelta, onReasoning, onToolCall, onNeedsConfirm, onMemoAdded, onIncomingCall, onGiftSent, onTaskSent, onDone, onError }: StreamChatOptions = {},
 ): Promise<void> {
   let res: Response;
   try {
@@ -75,6 +77,7 @@ export async function streamChat(
         ...(collectionId ? { collectionId } : {}),
         ...(research ? { research: true } : {}),
         ...(documents && documents.length ? { documents } : {}),
+        ...(ticketId ? { ticketId } : {}),
       }),
       signal,
     });

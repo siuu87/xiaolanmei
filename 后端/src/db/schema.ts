@@ -1107,3 +1107,47 @@ export const thoughtNotes = sqliteTable('thought_notes', {
   updatedAt: integer('updated_at').notNull(),
   deletedAt: integer('deleted_at'),
 });
+
+/**
+ * 剧目票（票夹 / 纪念票根，2026-12-15）。
+ *
+ * 一张票 = 一个剧目：票面大字是剧目名，PARTY A/B 是 AI 与「我」两位参演人，
+ * 右侧白色票根写世界观与分类。票背后是导入的一整段提示词，以及从这段提示词里
+ * 拆出来的结构化字段（char 身份 / user 身份 / 世界观 / 分类 / 要用的世界书）。
+ *
+ * `worldbookIds` 存 JSON 数组，指向 `style_rules.id`：剧目聊天时只把这些世界书
+ * 条目喂进提示词，不动全局世界书的启用状态（用户可「启用有的」或「单独导入」）。
+ */
+export const tickets = sqliteTable('tickets', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull().default(''), // 剧目名（票面大字）
+  no: text('no').notNull().default(''), // 票号 NO. ___
+  charName: text('char_name').notNull().default(''), // PARTY A · AI 的名字
+  userName: text('user_name').notNull().default(''), // PARTY B · 我的名字
+  charIdentity: text('char_identity').notNull().default(''), // char 身份
+  userIdentity: text('user_identity').notNull().default(''), // user 身份
+  worldview: text('worldview').notNull().default(''), // 世界观
+  category: text('category').notNull().default(''), // 分类
+  rawPrompt: text('raw_prompt').notNull().default(''), // 导入的一大段提示词
+  worldbookIds: text('worldbook_ids').notNull().default('[]'), // JSON: string[]
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  deletedAt: integer('deleted_at'),
+});
+
+/**
+ * 剧目票的独立聊天记录。
+ *
+ * 与主聊天 `messages` 分表，避免剧目对白混进 /chat 的消息流；但**记忆不分家**：
+ * 剧目聊天仍走 /api/chat/stream，长期记忆（memories / memo 工具）与主 AI 共用一套，
+ * 所以这里聊出来的事会进主 AI 的记忆里。
+ */
+export const ticketMessages = sqliteTable('ticket_messages', {
+  id: text('id').primaryKey(),
+  ticketId: text('ticket_id').notNull(),
+  role: text('role').notNull(), // user | assistant
+  content: text('content').notNull().default(''),
+  createdAt: integer('created_at').notNull(),
+  deletedAt: integer('deleted_at'),
+});

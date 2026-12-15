@@ -578,6 +578,40 @@
     --muted-foreground: 30 8% 62%;
     --foreground: 34 18% 92%;
   }
+  /* 纪念票夹（2026-12-15）：黑票白根要放在中性浅灰纸上，暖奶油底会显脏、深色底会吃掉黑票。
+     所以**这一页恒定纸色**：深色主题进来也把整套 token 覆盖成浅色，票面永远是固定黑白。
+     只挂在 .tickets-page 根节点上，不提到 :root，别的页面一点不受影响。 */
+  .tickets-page,
+  .dark .tickets-page {
+    --background: 0 0% 95%;
+    --foreground: 0 0% 12%;
+    --card: 0 0% 99%;
+    --card-foreground: 0 0% 12%;
+    --primary: 0 0% 18%;
+    --primary-foreground: 0 0% 98%;
+    --muted: 0 0% 91%;
+    --muted-foreground: 0 0% 42%;
+    --border: 0 0% 84%;
+    --input: 0 0% 84%;
+    --page-bg: 0 0% 95%;
+    --page-line: 0 0% 87%;
+    --surface: 0 0% 99%;
+    --surface-2: 0 0% 93%;
+    --chat-line: 0 0% 84%;
+    --chat-bg: 0 0% 95%;
+  }
+  /* 顶栏 / 小圆钮跟着纸色走：整页纯色不透明，不留 backdrop-blur */
+  .dark .tickets-page .page-topbar {
+    background: hsl(0 0% 97%);
+    border-bottom-color: hsl(0 0% 88%);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .dark .tickets-page .icon-btn {
+    background: hsl(0 0% 100% / 0.9);
+    border-color: hsl(0 0% 86%);
+    box-shadow: 0 1px 0 hsl(0 0% 100% / 0.65) inset;
+  }
   /* 页面环境光：顶部一圈暖光，给留白一点呼吸 */
   .page-wash {
     background:

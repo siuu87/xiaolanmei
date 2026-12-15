@@ -31,6 +31,7 @@ import {
   type XinchaoNow,
 } from '../services/xinchao.js';
 import { sendPush } from '../services/pushService.js';
+import { ticketRecentMessages, ticketSystemBlock } from './tickets.js';
 
 interface ChatStreamBody {
   messages?: ChatMessage[];
@@ -59,6 +60,8 @@ interface ChatStreamBody {
   research?: boolean;
   /** 本轮附带的文档（原文 + 页码/工作表） */
   documents?: { name?: string; text?: string; pages?: number; kind?: string }[];
+  /** 剧目票聊天页：把该票的设定 + 选中的世界书注入 system，长期记忆仍与主 AI 共用 */
+  ticketId?: string | null;
 }
 
 const WEB_NOTE =
@@ -442,10 +445,14 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     const lastMessageAt = lastMsg ? lastMsg.createdAt : null;
 
     // 世界书关键词扫描：最近 12 条消息（每条仍可按自己的 scanDepth 再截）
-    const recentMessages = messages
-      .slice(-12)
-      .map((m) => (typeof m.content === 'string' ? m.content : ''))
-      .filter(Boolean);
+    // 剧目聊天时把该剧目独立聊天页的最近对白也并进来，关键词能跨页命中。
+    const ticketId = body.ticketId?.trim() || null;
+    const recentMessages = [
+      ...(ticketId ? ticketRecentMessages(ticketId) : []),
+      ...messages.map((m) => (typeof m.content === 'string' ? m.content : '')),
+    ]
+      .filter(Boolean)
+      .slice(-12);
 
     const systemPrompt = [
       // 对白风格按请求走：同一个后端进程里，两个标签页可以各用一种口吻
@@ -454,6 +461,9 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
         chatStyle: body.chatStyle ? normalizeChatStyle(body.chatStyle) : undefined,
         recentMessages,
       }),
+      // 剧目票设定块：只有剧目聊天页会传 ticketId，主聊天不受影响。
+      // 它是 system 上下文的一部分，长期记忆（memories / memo 工具）仍走主 AI 那一套。
+      ticketId ? ticketSystemBlock(ticketId) : '',
       chatModeBlock(chatMode),
       buildMemoryContext(query),
       // 心潮「此刻」块（没起心潮时是空串，零噪音；取代原来的 OB [记忆回想]）

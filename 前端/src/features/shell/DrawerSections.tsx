@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Puzzle,
   Star,
+  Clapperboard,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -164,6 +165,7 @@ const MODULE_GROUPS: ModuleGroup[] = [
     // 生活类全部收进拾光滚轮，首页这里只留一个入口
     entries: [
       { to: '/together', label: '拾光', hint: '生活、记录、娱乐都在这里', icon: Star },
+      { to: '/tickets', label: '开拍', hint: '剧本 · 票根 / 开演', icon: Clapperboard },
     ],
   },
 ];
