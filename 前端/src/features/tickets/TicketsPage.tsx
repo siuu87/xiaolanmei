@@ -135,24 +135,23 @@ export function TicketsPage() {
             onClick={() => setCatOpen((v) => !v)}
             data-testid="tickets-category"
             aria-expanded={catOpen}
-            className="inline-flex items-center gap-1.5 rounded-full border border-chat-line bg-surface px-2.5 py-1.5 text-[11.5px] text-foreground shadow-sm transition active:scale-[0.98]"
+            className="inline-flex items-center gap-1 rounded-full border border-chat-line bg-surface px-2 py-1 text-[11px] text-foreground shadow-sm transition active:scale-[0.98]"
           >
-            <Layers3 className="h-3.5 w-3.5 text-muted-foreground" />
+            <Layers3 className="h-3 w-3 text-muted-foreground" />
             <span className="text-muted-foreground">分类</span>
             <span className="font-medium">{worldview || '全部'}</span>
             <ChevronDown
-              className={cn('h-3.5 w-3.5 text-muted-foreground transition-transform', catOpen && 'rotate-180')}
+              className={cn('h-3 w-3 text-muted-foreground transition-transform', catOpen && 'rotate-180')}
             />
           </button>
-          <span className="text-[10.5px] text-muted-foreground">{shown.length} 张</span>
         </div>
 
         {catOpen && (
           <div
             data-testid="ticket-category-panel"
-            className="mb-3 rounded-[14px] border border-chat-line bg-surface p-1.5 shadow-sm"
+            className="mb-3 w-[200px] rounded-[12px] border border-chat-line bg-surface p-1 shadow-[0_8px_20px_-14px_rgba(0,0,0,0.35)]"
           >
-            <div className="space-y-1">
+            <div className="space-y-0.5">
               {categories.map((item) => {
                 const active = (worldview || '') === item.value;
                 return (
@@ -165,14 +164,14 @@ export function TicketsPage() {
                     }}
                     data-testid={`ticket-category-${item.value || 'all'}`}
                     className={cn(
-                      'flex w-full items-center justify-between gap-2 rounded-[10px] px-3 py-2 text-left text-[12.5px] transition',
+                      'flex w-full items-center justify-between gap-1.5 rounded-[9px] px-2.5 py-1.5 text-left text-[11.5px] transition',
                       active ? 'bg-foreground text-background' : 'bg-surface-2 text-foreground active:opacity-80',
                     )}
                   >
                     <span className="min-w-0 truncate">{item.label}</span>
-                    <span className="flex shrink-0 items-center gap-2 text-[10.5px] opacity-65">
+                    <span className="flex shrink-0 items-center gap-1.5 text-[10px] opacity-65">
                       {item.count} 张
-                      {active && <Check className="h-3 w-3 opacity-100" />}
+                      {active && <Check className="h-2.5 w-2.5 opacity-100" />}
                     </span>
                   </button>
                 );
