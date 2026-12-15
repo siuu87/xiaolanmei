@@ -570,8 +570,12 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     try {
       // 长对话（默认）：编程工具常开；联网按 web；课表按是否带图；RAG 按 rag。
       // 短对话（longChat=false）：一颗工具都不挂，纯聊天。
+      // 剧目聊天是角色扮演：只保留记忆工具，避免 run_command/write_file/来电等
+      // 在戏里被误触发；主聊天和普通长对话仍使用完整工具集。
+      const ticketMode = !!ticketId;
       const builtin = longChat
         ? listBuiltinTools().filter((t) => {
+            if (ticketMode) return t.name.startsWith('memo_') && ragOn;
             // 模型主动来电 / 送礼物不依赖「联网 / RAG / 带图」这些开关，长对话里始终可自主决定
             if (t.name === 'incoming_call') return true;
             if (t.name === 'send_gift') return true;
@@ -581,7 +585,9 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
             return web;
           })
         : [];
-      const defs = longChat ? [...listCodeTools().map(codeToolDef), ...builtin.map(builtinToolDef)] : [];
+      const defs = longChat
+        ? [...(ticketMode ? [] : listCodeTools().map(codeToolDef)), ...builtin.map(builtinToolDef)]
+        : [];
       const resolveTool = async (name: string, args: Record<string, unknown>): Promise<string> => {
         const code = getCodeTool(name);
         if (code) {

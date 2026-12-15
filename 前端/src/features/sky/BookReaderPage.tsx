@@ -102,6 +102,7 @@ export function BookReaderPage() {
   const navigate = useNavigate();
   const books = useBookStore((s) => s.books);
   const load = useBookStore((s) => s.load);
+  const loaded = useBookStore((s) => s.loaded);
 
   const myAvatar = useProfileStore((s) => s.avatar);
   const myName = useProfileStore((s) => s.name) || '我';
@@ -246,7 +247,7 @@ export function BookReaderPage() {
     return (
       <div className="relative min-h-full bg-page-bg px-4 py-16 text-center text-muted-foreground">
         <StarBackdrop />
-        加载中…
+        {loaded ? '这本书不存在，可能已经被删掉了。' : '加载中…'}
         <button type="button" onClick={() => navigate(READ_HOME)} className="mt-3 block text-primary hover:underline">回到 READ 书架</button>
       </div>
     );

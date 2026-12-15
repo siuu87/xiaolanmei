@@ -12,7 +12,7 @@ import { defaultCast } from './cast';
  *
  * 这里不是钱包，也不是票夹陈列，是「开拍」里的剧本票根：
  *   直接摊开一摞剧本票根（图四 / 图二）→ 点一张进单票详情（图三）→ 进去写设定、进聊天。
- * 票根上写世界观与分类；顶部是一个小小的「分类」按钮，点一下就地展开分类列表。
+ * 票根上写世界观与分类；顶部是一个小小的「世界观」按钮，点一下就地展开世界观列表。
  * 右上角「窗口」是聊天联系人窗口，按分类挑一个剧本直接进聊天。
  */
 export function TicketsPage() {
@@ -77,9 +77,10 @@ export function TicketsPage() {
     setErr('');
     try {
       const cast = defaultCast();
+      const nextNo = Math.max(0, ...tickets.map((t) => Number.parseInt(t.no, 10) || 0)) + 1;
       const { id } = await createTicket({
         title: '未命名剧本',
-        no: String(tickets.length + 1).padStart(3, '0'),
+        no: String(nextNo).padStart(3, '0'),
         ...cast,
       });
       navigate(`/tickets/${id}`);
@@ -145,7 +146,7 @@ export function TicketsPage() {
               className="inline-flex items-center gap-1 rounded-full border border-chat-line bg-surface px-2 py-1 text-[11px] text-foreground shadow-sm transition active:scale-[0.98]"
             >
               <Layers3 className="h-3 w-3 text-muted-foreground" />
-              <span className="text-muted-foreground">分类</span>
+              <span className="text-muted-foreground">世界观</span>
               <span className="font-medium">{worldview || '全部'}</span>
               <ChevronDown
                 className={cn('h-3 w-3 text-muted-foreground transition-transform', catOpen && 'rotate-180')}
@@ -235,7 +236,7 @@ function TicketStack({
       {items.map((t, i) => (
         <div
           key={t.id}
-          className="relative -mb-[9%] last:mb-0"
+          className="relative -mb-[3.5%] pt-3 first:pt-0 last:mb-0"
           style={{
             zIndex: items.length - i,
             transform: `rotate(${i % 2 === 0 ? -0.6 : 0.7}deg) translateX(${(i % 3) * 4 - 4}px)`,

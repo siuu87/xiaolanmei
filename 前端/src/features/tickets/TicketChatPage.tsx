@@ -165,6 +165,7 @@ export function TicketChatPage() {
   const [streaming, setStreaming] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [loaded, setLoaded] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -175,6 +176,8 @@ export function TicketChatPage() {
       setMessages(ms);
     } catch (e) {
       setErr((e as Error).message || '这出剧打不开');
+    } finally {
+      setLoaded(true);
     }
   }, [id]);
 
@@ -245,6 +248,7 @@ export function TicketChatPage() {
     try {
       await clearTicketMessages(id);
       setMessages([]);
+      setErr('');
     } catch (e) {
       setErr((e as Error).message || '清空失败');
     }
@@ -291,6 +295,19 @@ export function TicketChatPage() {
         </button>
       </header>
 
+      {!ticket ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-sm text-muted-foreground">
+          <p>{err || (loaded ? '这张票不存在，可能已经被删掉了。' : '加载中…')}</p>
+          <button
+            type="button"
+            onClick={back}
+            className="rounded-xl bg-muted px-4 py-1.5 text-xs text-foreground transition hover:bg-muted/80"
+          >
+            返回
+          </button>
+        </div>
+      ) : (
+        <>
       {/* 消息流 */}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4">
         {messages.length === 0 && !streaming && (
@@ -323,6 +340,7 @@ export function TicketChatPage() {
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               e.preventDefault();
               void send();
             }
@@ -342,6 +360,8 @@ export function TicketChatPage() {
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
         </button>
       </div>
+        </>
+      )}
     </div>
   );
 }

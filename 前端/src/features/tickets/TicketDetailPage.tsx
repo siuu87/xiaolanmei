@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { FileUp, Loader2, MessageCircle, Save, Sparkles, Trash2, Wand2 } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
@@ -90,6 +90,7 @@ export function TicketDetailPage() {
   const [note, setNote] = useState('');
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deleted, setDeleted] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
@@ -115,10 +116,37 @@ export function TicketDetailPage() {
     [ticket, draft],
   );
 
+  // 返回键 / 系统返回 / 刷新 / 切后台时，把未保存的草稿兜底落库，避免改了白改。
+  const draftRef = useRef<Draft | null>(null);
+  const ticketRef = useRef<TicketDTO | null>(null);
+  const deletedRef = useRef(false);
+  draftRef.current = draft;
+  ticketRef.current = ticket;
+  deletedRef.current = deleted;
+  useEffect(() => {
+    const flush = () => {
+      const d = draftRef.current;
+      const t = ticketRef.current;
+      if (!d || !t || deletedRef.current) return;
+      if (JSON.stringify(d) === JSON.stringify(draftOf(t))) return;
+      void patchTicket(id, d as TicketInput).catch(() => {});
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, [id]);
+
   const patch = (p: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...p } : d));
 
-  const save = async (next?: Draft) => {
-    if (!draft) return;
+  const save = async (next?: Draft): Promise<boolean> => {
+    if (!draft) return false;
     const body = (next ?? draft) as TicketInput;
     setSaving(true);
     setErr('');
@@ -128,11 +156,24 @@ export function TicketDetailPage() {
       setTicket(fresh);
       setDraft(draftOf(fresh));
       setNote('已保存');
+      return true;
     } catch (e) {
       setErr((e as Error).message || '保存失败');
+      return false;
     } finally {
       setSaving(false);
     }
+  };
+
+  /** 离开详情页去聊天/回票根墙之前，先把未保存的修改落库，避免“改了但没保存”悄悄丢掉。 */
+  const goChat = async () => {
+    if (dirty && !(await save())) return;
+    navigate(`/tickets/chat/${id}`);
+  };
+
+  const goWorldview = async () => {
+    if (dirty && !(await save())) return;
+    navigate(`/tickets?worldview=${encodeURIComponent(draft?.worldview || '未归类')}`);
   };
 
   /** 一键填写：模型拆 + 本地规则兜底，结果先落草稿再整张保存 */
@@ -189,7 +230,8 @@ export function TicketDetailPage() {
           content: chunks[i],
           module: `剧目 · ${draft?.title || '未命名'}`,
           position: 'after',
-          enabled: true,
+          // 剧目专属：默认不启用全局注入；ticketSystemBlock 会按本票 worldbookIds 注入。
+          enabled: false,
           keys: '',
           constant: false,
         });
@@ -221,9 +263,11 @@ export function TicketDetailPage() {
   const onRemove = async () => {
     if (!window.confirm(`删掉「${ticket?.title || '这张票'}」？票背的提示词也会一起删。`)) return;
     try {
+      setDeleted(true);
       await deleteTicket(id);
       navigate('/tickets', { replace: true });
     } catch (e) {
+      setDeleted(false);
       setErr((e as Error).message || '删除失败');
     }
   };
@@ -246,7 +290,7 @@ export function TicketDetailPage() {
       right={
         <button
           type="button"
-          onClick={() => navigate(`/tickets/chat/${id}`)}
+          onClick={() => { void goChat(); }}
           aria-label="进入这个剧目的聊天"
           title="进入这个剧目的聊天"
           data-testid="ticket-to-chat"
@@ -261,7 +305,7 @@ export function TicketDetailPage() {
         <TicketArt
           ticket={draft}
           seed={id}
-          onStubClick={() => navigate(`/tickets?worldview=${encodeURIComponent(draft.worldview || '未归类')}`)}
+          onStubClick={() => { void goWorldview(); }}
         />
       </div>
       <p className="mt-2 text-center text-[11px] text-muted-foreground">点右边白色票根，回开拍看同一世界观</p>
@@ -498,7 +542,7 @@ export function TicketDetailPage() {
       <div className="mt-4 flex flex-col gap-2">
         <button
           type="button"
-          onClick={() => navigate(`/tickets/chat/${id}`)}
+          onClick={() => { void goChat(); }}
           className="flex items-center justify-center gap-2 rounded-full bg-foreground py-3 text-[13px] text-background shadow-sm"
         >
           <MessageCircle className="h-4 w-4" /> 进入这个剧目的聊天

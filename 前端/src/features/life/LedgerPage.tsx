@@ -154,7 +154,7 @@ export function LedgerPage() {
               <p className="text-[9px] tracking-[0.14em] text-muted-foreground">结余</p>
               <p className={`mt-1 text-[15px] font-semibold tabular-nums ${net < 0 ? 'text-rose-500' : ''}`}>
                 {net < 0 ? '-' : ''}
-                {money(net)}
+                {money(Math.abs(net))}
               </p>
             </div>
           </div>

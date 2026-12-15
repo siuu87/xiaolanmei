@@ -47,12 +47,14 @@ export function FoodDetailPage() {
   const { id } = useParams<{ id: string }>();
   const fromStore = useDishStore((s) => s.dishes.find((d) => d.id === id));
   const [dish, setDish] = useState<Dish | null>(fromStore ?? null);
+  const [failed, setFailed] = useState(false);
   const [kick, setKick] = useState(0);
   const dietProfile = useDietStore((s) => s.profile);
 
   useEffect(() => {
     if (!id || fromStore) return;
-    void getDish(id).then(setDish).catch(() => {});
+    setFailed(false);
+    void getDish(id).then(setDish).catch(() => setFailed(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, fromStore]);
 
@@ -92,7 +94,20 @@ export function FoodDetailPage() {
       }
     >
       {!dish ? (
-        <div className="py-20 text-center text-sm text-muted-foreground">加载中…</div>
+        failed ? (
+          <div className="py-20 text-center text-sm text-muted-foreground">
+            <p>这道菜不存在，可能已经被删掉了。</p>
+            <button
+              type="button"
+              onClick={() => navigate('/food')}
+              className="mt-3 rounded-xl bg-muted px-4 py-1.5 text-xs text-foreground transition hover:bg-muted/80"
+            >
+              回到食谱
+            </button>
+          </div>
+        ) : (
+          <div className="py-20 text-center text-sm text-muted-foreground">加载中…</div>
+        )
       ) : (
         <>
           {/* 拍立得头图 */}

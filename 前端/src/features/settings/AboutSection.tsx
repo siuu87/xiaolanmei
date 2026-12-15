@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, Sparkles } from 'lucide-react';
+import { ChevronDown, RefreshCw, Sparkles } from 'lucide-react';
 import { IOSSettingGroup } from '@/components/ios/IOSSettingGroup';
 import { IOSSettingItem } from '@/components/ios/IOSSettingItem';
 import { fetchAppVersion, type AppVersionInfo } from '@/lib/appVersion';
+import { cn } from '@/lib/utils';
 
 /**
  * 设置 → 关于：当前版本 + 本版更新 + 最近几版日志。
@@ -13,6 +14,9 @@ import { fetchAppVersion, type AppVersionInfo } from '@/lib/appVersion';
 export function AboutSection() {
   const [info, setInfo] = useState<AppVersionInfo | null>(null);
   const [open, setOpen] = useState(false);
+  // 2026-12-15：更新说明默认收起，两块各自点按钮展开（再点收起），别一进来铺一长条。
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [checking, setChecking] = useState(false);
 
   const load = async () => {
@@ -41,41 +45,76 @@ export function AboutSection() {
         onClick={() => setOpen((v) => !v)}
       />
       {open && (
-        <div className="space-y-4 bg-muted/60 px-4 py-4" data-testid="about-panel">
+        <div className="space-y-2.5 bg-muted/60 px-4 py-4" data-testid="about-panel">
+          {/* 两块信息都是「点按钮才展开」的折叠条，箭头随开合翻转 */}
           <div>
-            <p className="text-[13px] font-medium text-foreground">本次更新</p>
-            {info?.notes?.length ? (
-              <ul className="mt-1.5 space-y-1">
-                {info.notes.map((n) => (
-                  <li key={n} className="flex gap-1.5 text-[11.5px] leading-5 text-muted-foreground">
-                    <span className="text-primary">·</span>
-                    <span>{n}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-1 text-[11.5px] text-muted-foreground">这一版没有写更新说明。</p>
+            <button
+              type="button"
+              onClick={() => setNotesOpen((v) => !v)}
+              aria-expanded={notesOpen}
+              data-testid="about-notes-toggle"
+              className="flex w-full items-center gap-2 rounded-xl bg-surface px-3 py-2 text-left text-[12px] font-medium text-foreground transition active:scale-[0.99]"
+            >
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+              <span>本次更新</span>
+              <span className="ml-auto text-[10.5px] font-normal text-muted-foreground">
+                {info?.notes?.length ? `${info.notes.length} 条` : '暂无'}
+              </span>
+              <ChevronDown
+                className={cn('h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform', notesOpen && 'rotate-180')}
+              />
+            </button>
+            {notesOpen && (
+              <div className="mt-1.5 rounded-xl bg-surface px-3 py-2" data-testid="about-notes">
+                {info?.notes?.length ? (
+                  <ul className="space-y-1">
+                    {info.notes.map((n) => (
+                      <li key={n} className="flex gap-1.5 text-[11.5px] leading-5 text-muted-foreground">
+                        <span className="text-primary">·</span>
+                        <span>{n}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-[11.5px] text-muted-foreground">这一版没有写更新说明。</p>
+                )}
+              </div>
             )}
           </div>
 
           {info?.history?.length ? (
-            <div className="border-t border-border pt-3">
-              <p className="text-[12px] font-medium text-foreground">更新日志</p>
-              <div className="mt-1.5 space-y-2">
-                {info.history.map((h) => (
-                  <div key={`${h.version}-${h.date ?? ''}`}>
-                    <p className="text-[11.5px] text-foreground">
-                      v{h.version}
-                      {h.date ? <span className="ml-1.5 text-[10.5px] text-muted-foreground">{h.date}</span> : null}
-                    </p>
-                    <p className="mt-0.5 text-[10.5px] leading-4 text-muted-foreground">{h.highlights.join(' · ')}</p>
-                  </div>
-                ))}
-              </div>
+            <div>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen((v) => !v)}
+                aria-expanded={historyOpen}
+                data-testid="about-history-toggle"
+                className="flex w-full items-center gap-2 rounded-xl bg-surface px-3 py-2 text-left text-[12px] font-medium text-foreground transition active:scale-[0.99]"
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <span>更新日志</span>
+                <span className="ml-auto text-[10.5px] font-normal text-muted-foreground">{info.history.length} 版</span>
+                <ChevronDown
+                  className={cn('h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform', historyOpen && 'rotate-180')}
+                />
+              </button>
+              {historyOpen && (
+                <div className="mt-1.5 space-y-2 rounded-xl bg-surface px-3 py-2" data-testid="about-history">
+                  {info.history.map((h) => (
+                    <div key={`${h.version}-${h.date ?? ''}`}>
+                      <p className="text-[11.5px] text-foreground">
+                        v{h.version}
+                        {h.date ? <span className="ml-1.5 text-[10.5px] text-muted-foreground">{h.date}</span> : null}
+                      </p>
+                      <p className="mt-0.5 text-[10.5px] leading-4 text-muted-foreground">{h.highlights.join(' · ')}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           ) : null}
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 pt-1">
             <button
               type="button"
               onClick={() => window.location.reload()}

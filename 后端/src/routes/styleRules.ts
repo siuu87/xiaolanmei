@@ -71,6 +71,9 @@ export function enabledStyleRules(recentMessages: string[] = []): Record<StylePo
   const out: Record<StylePosition, string[]> = { before: [], middle: [], after: [] };
   for (const r of liveRows()) {
     if (!r.enabled) continue;
+    // 剧目票单独导入的世界书只属于那张票的聊天：由 ticketSystemBlock 按 worldbookIds 注入，
+    // 不能再走全局世界书开关，否则会泄漏到主聊天/其他剧目。
+    if ((r.module || '').startsWith('剧目 · ')) continue;
     const keys = splitKeys(r.keys);
     if (!r.constant && keys.length > 0) {
       const depth = Math.min(Math.max(Number(r.scanDepth) || 6, 1), 30);

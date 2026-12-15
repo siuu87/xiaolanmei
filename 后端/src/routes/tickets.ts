@@ -335,7 +335,25 @@ export async function ticketRoutes(app: FastifyInstance): Promise<void> {
   app.delete('/tickets/:id', async (req) => {
     const { id } = req.params as { id: string };
     const ts = now();
+    const target = liveTickets().find((t) => t.id === id);
     db.update(tickets).set({ deletedAt: ts, updatedAt: ts }).where(eq(tickets.id, id)).run();
+    // 票背的独立聊天随票一起消失；否则消息会变成可被 /messages 读到的孤儿。
+    db.update(ticketMessages).set({ deletedAt: ts }).where(eq(ticketMessages.ticketId, id)).run();
+    // 只清理这张票单独导入、且没有被其他票引用的世界书；不碰全局/其他票仍在用的条目。
+    if (target) {
+      const otherIds = new Set(
+        liveTickets()
+          .filter((t) => t.id !== id)
+          .flatMap((t) => parseIds(t.worldbookIds)),
+      );
+      for (const wid of parseIds(target.worldbookIds)) {
+        if (otherIds.has(wid)) continue;
+        const rule = db.select().from(styleRules).all().find((r) => r.id === wid && r.deletedAt == null);
+        if (rule && (rule.module || '').startsWith('剧目 · ')) {
+          db.update(styleRules).set({ deletedAt: ts }).where(eq(styleRules.id, wid)).run();
+        }
+      }
+    }
     return { ok: true };
   });
 
@@ -393,8 +411,12 @@ export async function ticketRoutes(app: FastifyInstance): Promise<void> {
 
   /* ------------------- 剧目独立聊天页的消息（记忆仍归主 AI） ------------------- */
 
-  app.get('/tickets/:id/messages', async (req) => {
+  app.get('/tickets/:id/messages', async (req, reply) => {
     const { id } = req.params as { id: string };
+    if (!liveTickets().some((t) => t.id === id)) {
+      reply.code(404).send({ message: '票不存在' });
+      return;
+    }
     return db
       .select()
       .from(ticketMessages)
@@ -406,6 +428,10 @@ export async function ticketRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/tickets/:id/messages', async (req, reply) => {
     const { id } = req.params as { id: string };
+    if (!liveTickets().some((t) => t.id === id)) {
+      reply.code(404).send({ message: '票不存在' });
+      return;
+    }
     const body = (req.body ?? {}) as { role?: string; content?: string };
     const role = body.role === 'assistant' ? 'assistant' : 'user';
     const content = (body.content ?? '').slice(0, 20000);
