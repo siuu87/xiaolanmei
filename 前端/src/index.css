@@ -601,6 +601,25 @@
     --chat-bg: 0 0% 95%;
   }
   /* 顶栏 / 小圆钮跟着纸色走：整页纯色不透明，不留 backdrop-blur */
+  /* 剧目聊天（ST 式）单独支持深色；其它票根页面仍保持奶油纸面。 */
+  .tickets-page.tickets-chat-dark {
+    --background: 30 10% 7%;
+    --foreground: 36 16% 92%;
+    --card: 30 10% 10%;
+    --card-foreground: 36 16% 92%;
+    --primary: 36 16% 92%;
+    --primary-foreground: 30 10% 7%;
+    --muted: 30 8% 16%;
+    --muted-foreground: 32 8% 62%;
+    --border: 30 8% 20%;
+    --input: 30 8% 22%;
+    --page-bg: 30 10% 7%;
+    --page-line: 30 8% 17%;
+    --surface: 30 9% 12%;
+    --surface-2: 30 8% 16%;
+    --chat-line: 30 8% 22%;
+    --chat-bg: 30 10% 7%;
+  }
   .dark .tickets-page .page-topbar {
     background: hsl(0 0% 97%);
     border-bottom-color: hsl(0 0% 88%);
@@ -611,6 +630,11 @@
     background: hsl(0 0% 100% / 0.9);
     border-color: hsl(0 0% 86%);
     box-shadow: 0 1px 0 hsl(0 0% 100% / 0.65) inset;
+  }
+  .tickets-page.tickets-chat-dark .icon-btn {
+    background: hsl(var(--surface) / 0.92);
+    border-color: hsl(var(--border));
+    box-shadow: none;
   }
   /* 页面环境光：顶部一圈暖光，给留白一点呼吸 */
   .page-wash {

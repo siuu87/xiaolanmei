@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2, Send, Trash2, FileText } from 'lucide-react';
 import { AvatarContent } from '@/components/AvatarContent';
 import { useBack } from '@/lib/navigateBack';
+import { useAppStore } from '@/stores/appStore';
 import { useProfileStore } from '@/stores/profileStore';
 import { streamChat } from '@/lib/api/chatStream';
 import {
@@ -28,21 +29,34 @@ function renderStContent(content: string): ReactNode[] {
   let match: RegExpExecArray | null;
   let i = 0;
   while ((match = re.exec(content))) {
-    if (match.index > last) nodes.push(<span key={`t-${i++}`}>{content.slice(last, match.index)}</span>);
+    const speech = content.slice(last, match.index).trim();
+    if (speech) {
+      nodes.push(
+        <span key={`t-${i++}`} className="block text-foreground">
+          {speech}
+        </span>,
+      );
+    }
     const raw = match[0];
     const inner = raw.slice(1, -1);
-    // 中文括号保留（动作和台词的边界一眼可见）；ST 的 *星号* 只作为标记，不显示。
-    const shown = raw.startsWith('*') ? inner : raw;
-    if (shown.trim()) {
+    // 动作/旁白不显示括号（也不显示 ST 的星号）；单独成行，避免和台词粘在一起。
+    if (inner.trim()) {
       nodes.push(
-        <span key={`a-${i++}`} className="italic text-foreground/50">
-          {shown}
+        <span key={`a-${i++}`} className="block italic text-foreground/50">
+          {inner.trim()}
         </span>,
       );
     }
     last = re.lastIndex;
   }
-  if (last < content.length) nodes.push(<span key={`t-${i++}`}>{content.slice(last)}</span>);
+  const tail = content.slice(last).trim();
+  if (tail) {
+    nodes.push(
+      <span key={`t-${i++}`} className="block text-foreground">
+        {tail}
+      </span>,
+    );
+  }
   return nodes;
 }
 
@@ -144,6 +158,7 @@ export function TicketChatPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const back = useBack();
+  const theme = useAppStore((state) => state.theme);
   const [ticket, setTicket] = useState<TicketDTO | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
   const [text, setText] = useState('');
@@ -237,7 +252,10 @@ export function TicketChatPage() {
 
   return (
     <div
-      className="tickets-page flex h-full flex-col bg-page-bg text-foreground"
+      className={cn(
+        'tickets-page flex h-full flex-col bg-page-bg text-foreground',
+        theme === 'dark' && 'tickets-chat-dark',
+      )}
       data-testid="ticket-chat"
     >
       {/* 顶栏：像聊天窗口，不透明实底 */}
