@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2, Send, Trash2, FileText } from 'lucide-react';
 import { AvatarContent } from '@/components/AvatarContent';
@@ -16,6 +16,123 @@ import {
 import { cn } from '@/lib/utils';
 
 /**
+ * ST 风格的正文渲染：
+ * - `（动作）` / `(动作)` / `*动作*` → 透明度降低的黑色斜体，去掉括号/星号；
+ * - 其余文字（说出口的话）→ 正常字重、不斜体。
+ * 不依赖 Markdown，流式增量也能直接渲染。
+ */
+function renderStContent(content: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  const re = /（[^（）]*）|\([^()]*\)|\*[^*\n]+\*/g;
+  let last = 0;
+  let match: RegExpExecArray | null;
+  let i = 0;
+  while ((match = re.exec(content))) {
+    if (match.index > last) nodes.push(<span key={`t-${i++}`}>{content.slice(last, match.index)}</span>);
+    const raw = match[0];
+    const inner = raw.slice(1, -1);
+    // 中文括号保留（动作和台词的边界一眼可见）；ST 的 *星号* 只作为标记，不显示。
+    const shown = raw.startsWith('*') ? inner : raw;
+    if (shown.trim()) {
+      nodes.push(
+        <span key={`a-${i++}`} className="italic text-foreground/50">
+          {shown}
+        </span>,
+      );
+    }
+    last = re.lastIndex;
+  }
+  if (last < content.length) nodes.push(<span key={`t-${i++}`}>{content.slice(last)}</span>);
+  return nodes;
+}
+
+/**
+ * 单个消息块：去掉气泡；头像在外侧，细线从外侧向内延伸（长度为正文最长行的 1/2），
+ * 正文在细线下方。他的话在左、我的话在右，两边同样规则。
+ */
+function TicketMessageRow({
+  role,
+  content,
+  pending = false,
+}: {
+  role: 'user' | 'assistant';
+  content: string;
+  pending?: boolean;
+}) {
+  const { partnerAvatar, avatar } = useProfileStore();
+  const isUser = role === 'user';
+  const textRef = useRef<HTMLDivElement>(null);
+  const [lineWidth, setLineWidth] = useState(0);
+
+  // 细线长度 = 实际最长一行的 1/2（按渲染后的行盒量，换行/字体/宽度变化都会重算）。
+  const measureLine = useCallback(() => {
+    const el = textRef.current;
+    if (!el || pending) {
+      setLineWidth(0);
+      return;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const rects = Array.from(range.getClientRects()).filter((r) => r.width > 1 && r.height > 1);
+    const rows: { top: number; left: number; right: number }[] = [];
+    for (const r of rects) {
+      const top = Math.round(r.top);
+      const row = rows.find((item) => Math.abs(item.top - top) <= 2);
+      if (row) {
+        row.left = Math.min(row.left, r.left);
+        row.right = Math.max(row.right, r.right);
+      } else {
+        rows.push({ top, left: r.left, right: r.right });
+      }
+    }
+    const longest = rows.reduce((max, row) => Math.max(max, row.right - row.left), 0);
+    setLineWidth(Math.round(longest / 2));
+  }, [pending, content]);
+
+  useLayoutEffect(() => {
+    measureLine();
+    const el = textRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => measureLine());
+    observer.observe(el);
+    const timer = window.setTimeout(measureLine, 120);
+    document.fonts?.ready.then(measureLine).catch(() => {});
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [measureLine, content, pending]);
+
+  return (
+    <div
+      className={cn('flex items-start gap-2.5', isUser ? 'flex-row-reverse' : 'flex-row')}
+      data-ticket-message={role}
+    >
+      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-foreground/[0.08] text-sm">
+        <AvatarContent value={isUser ? avatar : partnerAvatar} />
+      </span>
+      <div className={cn('flex w-fit max-w-[82%] flex-col', isUser ? 'items-end' : 'items-start')}>
+        <div className={cn('flex w-full', isUser ? 'justify-end' : 'justify-start')}>
+          <span
+            className="h-px bg-foreground/25 transition-[width] duration-200"
+            style={{ width: lineWidth }}
+          />
+        </div>
+        <div
+          ref={textRef}
+          className={cn(
+            'mt-2 max-w-full whitespace-pre-wrap text-[14px] leading-[1.95] text-foreground',
+            isUser && 'text-right',
+          )}
+        >
+          {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : renderStContent(content)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
  * 剧目独立聊天页 `/tickets/chat/:id`（2026-12-15）。
  *
  * 聊天窗口形态，跟主聊天 ChatPage 一样不套 PageShell（要整屏定高 + 输入框贴底）。
@@ -27,7 +144,6 @@ export function TicketChatPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const back = useBack();
-  const { partnerAvatar } = useProfileStore();
   const [ticket, setTicket] = useState<TicketDTO | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
   const [text, setText] = useState('');
@@ -170,36 +286,12 @@ export function TicketChatPage() {
             <p className="mt-3 text-[10.5px] text-muted-foreground">设定与选中的世界书会自动带上</p>
           </div>
         )}
-        <div className="space-y-3">
+        <div className="space-y-5">
           {messages.map((m) => (
-            <div key={m.id} className={cn('flex items-end gap-2', m.role === 'user' && 'justify-end')}>
-              {m.role === 'assistant' && (
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-sm">
-                  <AvatarContent value={partnerAvatar || ''} />
-                </span>
-              )}
-              <div
-                data-bubble
-                className={cn(
-                  'max-w-[78%] whitespace-pre-wrap rounded-[16px] px-3.5 py-2.5 text-[13.5px] leading-relaxed shadow-sm',
-                  m.role === 'user'
-                    ? 'rounded-br-[5px] bg-foreground text-background'
-                    : 'rounded-bl-[5px] bg-surface text-foreground',
-                )}
-              >
-                {m.content}
-              </div>
-            </div>
+            <TicketMessageRow key={m.id} role={m.role} content={m.content} />
           ))}
           {(streaming || busy) && (
-            <div className="flex items-end gap-2">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-sm">
-                <AvatarContent value={partnerAvatar || ''} />
-              </span>
-              <div className="max-w-[78%] whitespace-pre-wrap rounded-[16px] rounded-bl-[5px] bg-surface px-3.5 py-2.5 text-[13.5px] leading-relaxed shadow-sm">
-                {streaming || <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
-              </div>
-            </div>
+            <TicketMessageRow key="streaming" role="assistant" content={streaming} pending={!streaming} />
           )}
         </div>
       </div>

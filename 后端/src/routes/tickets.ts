@@ -240,6 +240,17 @@ export function ticketSystemBlock(ticketId: string): string {
     parts.push(`【本剧目启用的世界书】\n${books.map((b) => `· ${b.name}\n${b.content}`).join('\n\n')}`);
   }
   if (ticket.rawPrompt) parts.push(`【剧目原始设定（供参考）】\n${ticket.rawPrompt.slice(0, 6000)}`);
+  parts.push(
+    [
+      '【回复格式（必须遵守）】',
+      '你是这出剧里的角色，不是助手。每条回复都写成「动作 + 台词」：',
+      '1. 动作、神态、环境、旁白一律放进中文全角括号（）里，例如：（把伞往你那边偏了偏）；',
+      '2. 说出口的台词直接写，不要加引号、不要加角色名、不要写“他说/她说”；',
+      '3. 不要用星号 *、Markdown、标题、列表或代码块；',
+      '4. 可以多段「（动作）台词」自然交替，但不要替用户说话，也不要替用户行动；',
+      '5. 回复里至少有一段动作或台词，不要只做旁白解释。',
+    ].join('\n'),
+  );
   return parts.filter(Boolean).join('\n\n');
 }
 
