@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { MessageCircle, Plus, Ticket as TicketIcon } from 'lucide-react';
+import { Check, ChevronDown, Layers3, MessageCircle, Plus, Ticket as TicketIcon, X } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
 import { cn } from '@/lib/utils';
 import { createTicket, listTickets, type TicketDTO } from '@/lib/api/tickets';
@@ -12,7 +13,7 @@ import { defaultCast } from './cast';
  *
  * 这里不是钱包，也不是票夹陈列，是「开拍」里的剧本票根：
  *   直接摊开一摞剧本票根（图四 / 图二）→ 点一张进单票详情（图三）→ 进去写设定、进聊天。
- * 票根上写世界观与分类；顶部直接按世界观分 chip，点一个就只看这一类，没有额外的票夹分组。
+ * 票根上写世界观与分类；顶部是一个「分类」抽屉按钮，拉开后选一个世界观看这一类。
  * 右上角「窗口」是聊天联系人窗口，按分类挑一个剧本直接进聊天。
  */
 export function TicketsPage() {
@@ -20,6 +21,7 @@ export function TicketsPage() {
   const [params, setParams] = useSearchParams();
   const worldview = params.get('worldview') || '';
   const [tickets, setTickets] = useState<TicketDTO[]>([]);
+  const [catOpen, setCatOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -35,12 +37,37 @@ export function TicketsPage() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!catOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCatOpen(false);
+    };
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [catOpen]);
+
   const shown = useMemo(
     () => (worldview ? tickets.filter((t) => (t.worldview || '未归类') === worldview) : tickets),
     [tickets, worldview],
   );
 
   const worldviews = useMemo(() => [...new Set(tickets.map((t) => t.worldview || '未归类'))], [tickets]);
+  const categories = useMemo(
+    () => [
+      { value: '', label: '全部', count: tickets.length },
+      ...worldviews.map((w) => ({
+        value: w,
+        label: w,
+        count: tickets.filter((t) => (t.worldview || '未归类') === w).length,
+      })),
+    ],
+    [tickets, worldviews],
+  );
 
   const onNew = async () => {
     if (busy) return;
@@ -106,32 +133,24 @@ export function TicketsPage() {
           </div>
         </div>
 
-        <div className="mb-3 flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() => goWorldview('')}
-            data-testid="tickets-all"
-            className={cn(
-              'flex items-center gap-1.5 rounded-full border border-chat-line px-3 py-1.5 text-[11.5px] transition',
-              !worldview ? 'bg-foreground text-background' : 'bg-surface text-muted-foreground',
-            )}
-          >
-            全部
-          </button>
-          {worldviews.map((w) => (
-            <button
-              key={w}
-              type="button"
-              onClick={() => goWorldview(worldview === w ? '' : w)}
-              className={cn(
-                'rounded-full border border-chat-line px-3 py-1.5 text-[11.5px] transition',
-                worldview === w ? 'bg-foreground text-background' : 'bg-surface text-muted-foreground',
-              )}
-            >
-              {w.length > 12 ? `${w.slice(0, 10)}…` : w}
-            </button>
-          ))}
-        </div>
+        <button
+          type="button"
+          onClick={() => setCatOpen(true)}
+          data-testid="tickets-category"
+          aria-haspopup="dialog"
+          aria-expanded={catOpen}
+          className="mb-3 flex w-full items-center justify-between gap-3 rounded-[14px] border border-chat-line bg-surface px-3.5 py-2.5 text-left shadow-sm transition active:scale-[0.995]"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Layers3 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <span className="shrink-0 text-[11.5px] text-muted-foreground">分类</span>
+            <span className="truncate text-[13px] font-medium text-foreground">{worldview || '全部'}</span>
+            <span className="shrink-0 rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-[10px] text-muted-foreground">
+              {shown.length}
+            </span>
+          </span>
+          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+        </button>
 
         {err && <p className="mb-2 text-[11.5px] text-destructive">{err}</p>}
 
@@ -160,6 +179,67 @@ export function TicketsPage() {
           />
         )}
       </div>
+
+      {catOpen && createPortal(
+        <div
+          className="fixed inset-0 z-[1450] flex items-end justify-center bg-black/35 backdrop-blur-[2px]"
+          onClick={() => setCatOpen(false)}
+          data-testid="ticket-category-overlay"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="选择分类"
+            data-testid="ticket-category-drawer"
+            className="max-h-[84vh] w-full max-w-[430px] overflow-y-auto rounded-t-[24px] border-t border-chat-line bg-surface px-4 pb-[calc(24px+env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-18px_50px_rgba(0,0,0,0.28)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-foreground/15" />
+            <div className="mb-3 flex items-center justify-between px-1">
+              <div>
+                <p className="text-[10px] tracking-[0.2em] text-muted-foreground">CATEGORY</p>
+                <h3 className="display mt-0.5 text-[20px] font-semibold text-foreground">选一个分类</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCatOpen(false)}
+                aria-label="关闭分类"
+                data-testid="ticket-category-close"
+                className="icon-btn h-8 w-8"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {categories.map((item) => {
+                const active = (worldview || '') === item.value;
+                return (
+                  <button
+                    key={item.value || '__all'}
+                    type="button"
+                    onClick={() => {
+                      goWorldview(item.value);
+                      setCatOpen(false);
+                    }}
+                    data-testid={`ticket-category-${item.value || 'all'}`}
+                    className={cn(
+                      'flex w-full items-center justify-between gap-2 rounded-[12px] px-3.5 py-3 text-left text-[13px] transition',
+                      active ? 'bg-foreground text-background' : 'bg-surface-2 text-foreground active:opacity-80',
+                    )}
+                  >
+                    <span className="min-w-0 truncate">{item.label}</span>
+                    <span className="flex shrink-0 items-center gap-2 text-[11px] opacity-65">
+                      {item.count} 张
+                      {active && <Check className="h-3.5 w-3.5 opacity-100" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
     </PageShell>
   );
 }
