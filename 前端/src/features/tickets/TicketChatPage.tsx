@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Loader2, Send, Trash2, FileText } from 'lucide-react';
+import { ArrowLeft, Check, Loader2, PencilLine, RotateCcw, Send, Trash2, FileText, X } from 'lucide-react';
 import { AvatarContent } from '@/components/AvatarContent';
 import { useBack } from '@/lib/navigateBack';
 import { useAppStore } from '@/stores/appStore';
 import { useProfileStore } from '@/stores/profileStore';
 import { streamChat } from '@/lib/api/chatStream';
 import {
+  applyFinalize,
   clearTicketMessages,
   getTicket,
   listTicketMessages,
   postTicketMessage,
+  proposeFinalize,
+  undoFinalize,
+  type FinalizeFields,
+  type FinalizeProposal,
   type TicketDTO,
   type TicketMessage,
 } from '@/lib/api/tickets';
@@ -165,7 +171,20 @@ export function TicketChatPage() {
   const [streaming, setStreaming] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [finishOpen, setFinishOpen] = useState(false);
+  const [finishBusy, setFinishBusy] = useState(false);
+  const [finishErr, setFinishErr] = useState('');
+  const [proposal, setProposal] = useState<FinalizeProposal | null>(null);
+  const [fields, setFields] = useState<FinalizeFields>({
+    title: '',
+    worldview: '',
+    category: '',
+    charIdentity: '',
+    userIdentity: '',
+  });
+  const [summary, setSummary] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const [draftReady, setDraftReady] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -186,6 +205,29 @@ export function TicketChatPage() {
     void load();
     return () => abortRef.current?.abort();
   }, [load]);
+
+  // 退出即暂停：没发出去的输入也留在本机，回来继续写（按票隔离）。
+  useEffect(() => {
+    if (!id) return;
+    try {
+      const saved = localStorage.getItem(`blueberry.ticketDraft.${id}`);
+      if (saved) setText(saved);
+    } catch {
+      /* 隐身模式/存储不可用时忽略 */
+    } finally {
+      setDraftReady(true);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    if (!id || !draftReady) return;
+    try {
+      if (text) localStorage.setItem(`blueberry.ticketDraft.${id}`, text);
+      else localStorage.removeItem(`blueberry.ticketDraft.${id}`);
+    } catch {
+      /* ignore */
+    }
+  }, [id, text, draftReady]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
@@ -298,6 +340,82 @@ export function TicketChatPage() {
     }
   };
 
+  const FINALIZE_LABELS: Record<keyof FinalizeFields, string> = {
+    title: '剧目名',
+    worldview: '世界观',
+    category: '分类',
+    charIdentity: 'char 身份',
+    userIdentity: 'user 身份',
+  };
+
+  const onOpenFinalize = async () => {
+    if (!ticket || finishBusy) return;
+    setFinishOpen(true);
+    setFinishBusy(true);
+    setFinishErr('');
+    setProposal(null);
+    setFields({
+      title: ticket.title || '',
+      worldview: ticket.worldview || '',
+      category: ticket.category || '',
+      charIdentity: ticket.charIdentity || '',
+      userIdentity: ticket.userIdentity || '',
+    });
+    setSummary(ticket.finalizedSummary || '');
+    try {
+      const p = await proposeFinalize(id);
+      setProposal(p);
+      setFields(p.fields);
+      setSummary(p.summary);
+    } catch (e) {
+      setFinishErr((e as Error).message || '定稿没整理出来，再试一次');
+    } finally {
+      setFinishBusy(false);
+    }
+  };
+
+  const onApplyFinalize = async () => {
+    if (!ticket || finishBusy) return;
+    if (!fields.title.trim()) {
+      setFinishErr('剧目名不能为空');
+      return;
+    }
+    setFinishBusy(true);
+    setFinishErr('');
+    try {
+      const r = await applyFinalize(id, {
+        fields,
+        summary: summary.trim(),
+        sourceCount: proposal?.sourceCount,
+      });
+      setTicket(r.ticket);
+      setFinishOpen(false);
+    } catch (e) {
+      setFinishErr((e as Error).message || '定稿没写进去，再试一次');
+    } finally {
+      setFinishBusy(false);
+    }
+  };
+
+  const onUndoFinalize = async () => {
+    if (!ticket || finishBusy) return;
+    setFinishBusy(true);
+    setFinishErr('');
+    try {
+      const r = await undoFinalize(id);
+      setTicket(r.ticket);
+      setFinishOpen(false);
+    } catch (e) {
+      setFinishErr((e as Error).message || '撤销没成功，再试一次');
+    } finally {
+      setFinishBusy(false);
+    }
+  };
+
+  const changedKeys = ticket
+    ? (Object.keys(FINALIZE_LABELS) as (keyof FinalizeFields)[]).filter((k) => (fields[k] || '').trim() !== (ticket[k] || '').trim())
+    : [];
+
   return (
     <div
       className={cn(
@@ -321,6 +439,17 @@ export function TicketChatPage() {
         </div>
         <button
           type="button"
+          onClick={() => void onOpenFinalize()}
+          disabled={busy || finishBusy}
+          aria-label="定稿"
+          title={busy ? '等这一句说完再定稿' : '把聊天里定下的内容写回票根'}
+          data-testid="ticket-finalize"
+          className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-chat-line px-2.5 text-[11px] text-muted-foreground transition active:scale-[0.98] disabled:opacity-40"
+        >
+          <PencilLine className="h-3 w-3" /> 定稿
+        </button>
+        <button
+          type="button"
           onClick={onClear}
           aria-label="清空记录"
           title="清空记录"
@@ -338,6 +467,19 @@ export function TicketChatPage() {
           <FileText className="h-3.5 w-3.5" />
         </button>
       </header>
+
+      {ticket?.finalizedAt && (
+        <div
+          data-testid="ticket-finalized-banner"
+          className="flex shrink-0 items-center gap-1.5 border-b bg-surface/70 px-3 py-1.5 text-[10.5px] text-muted-foreground"
+        >
+          <Check className="h-3 w-3 shrink-0 text-emerald-600" />
+          <span className="shrink-0 font-medium text-foreground">已定稿 · 第 {ticket.finalizeVersion} 版</span>
+          {ticket.finalizedSummary && (
+            <span className="truncate">· {ticket.finalizedSummary.replace(/\s+/g, ' ')}</span>
+          )}
+        </div>
+      )}
 
       {!ticket ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-sm text-muted-foreground">
@@ -407,6 +549,166 @@ export function TicketChatPage() {
       </div>
         </>
       )}
+
+      {finishOpen && createPortal(
+        <div
+          className="fixed inset-0 z-[2000] flex items-end justify-center bg-black/45 p-3 sm:items-center"
+          role="dialog"
+          aria-modal="true"
+          aria-label="聊天内定稿"
+          data-testid="ticket-finalize-dialog"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !finishBusy) setFinishOpen(false);
+          }}
+        >
+          <div className="flex max-h-[88vh] w-full max-w-[420px] flex-col overflow-hidden rounded-[22px] border border-chat-line bg-surface shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-[10px] tracking-[0.14em] text-muted-foreground">FINALIZE · 写回票根</p>
+                <p className="mt-0.5 text-[15px] font-semibold">把聊定的内容定下来</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !finishBusy && setFinishOpen(false)}
+                aria-label="关闭"
+                className="icon-btn h-8 w-8 shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
+              {finishBusy && !proposal && (
+                <div className="flex flex-col items-center gap-2 py-10 text-center text-[12px] text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  正在读这出剧的聊天，整理已定下的内容…
+                </div>
+              )}
+
+              {finishErr && (
+                <div className="mb-3 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11.5px] leading-relaxed text-destructive">
+                  {finishErr}
+                </div>
+              )}
+
+              {finishBusy && proposal && (
+                <div className="mb-3 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <Loader2 className="h-3 w-3 animate-spin" /> 正在写入…
+                </div>
+              )}
+
+              {!finishBusy && !proposal && (
+                <div className="py-8 text-center">
+                  <p className="text-[12px] text-muted-foreground">没有整理出建议。</p>
+                  <button
+                    type="button"
+                    onClick={() => void onOpenFinalize()}
+                    className="mt-3 rounded-full bg-foreground px-4 py-2 text-[11.5px] text-background"
+                  >
+                    再试一次
+                  </button>
+                </div>
+              )}
+
+              {proposal && (
+                <>
+                  <div className="mb-3 rounded-xl border border-chat-line bg-page-bg px-3 py-2 text-[10.5px] leading-relaxed text-muted-foreground">
+                    {proposal.fallback
+                      ? proposal.note || '这次模型没接通，先用当前票面和聊天里能认出的内容整理；可直接改，或稍后重试。'
+                      : '这些是 AI 从聊天里整理出的“已经定下”的内容。直接改字段也行，点写回才会真的改票根。'}
+                    {proposal.truncated && '（聊天较长，只读了最近一部分）'}
+                    {typeof proposal.sourceCount === 'number' && proposal.sourceCount > 0 && (
+                      <span className="ml-1">· 参考了 {proposal.sourceCount} 条聊天</span>
+                    )}
+                  </div>
+
+                  {(Object.keys(FINALIZE_LABELS) as (keyof FinalizeFields)[]).map((key) => (
+                    <label key={key} className="mb-3 block">
+                      <span className="mb-1 flex items-center gap-1.5 text-[10.5px] tracking-[0.08em] text-muted-foreground">
+                        {FINALIZE_LABELS[key]}
+                        {changedKeys.includes(key) && (
+                          <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[9px] text-primary">有改动</span>
+                        )}
+                      </span>
+                      {key === 'charIdentity' || key === 'userIdentity' ? (
+                        <textarea
+                          value={fields[key]}
+                          onChange={(e) => setFields((prev) => ({ ...prev, [key]: e.target.value }))}
+                          rows={3}
+                          data-testid={`finalize-${key}`}
+                          className="w-full resize-none rounded-xl border border-chat-line bg-page-bg px-3 py-2 text-[12.5px] leading-relaxed outline-none focus:border-primary"
+                        />
+                      ) : (
+                        <input
+                          value={fields[key]}
+                          onChange={(e) => setFields((prev) => ({ ...prev, [key]: e.target.value }))}
+                          data-testid={`finalize-${key}`}
+                          className="w-full rounded-xl border border-chat-line bg-page-bg px-3 py-2 text-[12.5px] outline-none focus:border-primary"
+                        />
+                      )}
+                    </label>
+                  ))}
+
+                  <label className="mb-1 block">
+                    <span className="mb-1 flex items-center justify-between text-[10.5px] tracking-[0.08em] text-muted-foreground">
+                      <span>定稿摘要（之后每轮都会优先带上）</span>
+                      <button
+                        type="button"
+                        onClick={() => setSummary((prev) => prev || proposal.summary)}
+                        className="text-[10px] text-primary"
+                        title="把 AI 的摘要填回来（清空后点这里）"
+                      >
+                        用 AI 的建议
+                      </button>
+                    </span>
+                    <textarea
+                      value={summary}
+                      onChange={(e) => setSummary(e.target.value)}
+                      rows={4}
+                      data-testid="finalize-summary"
+                      className="w-full resize-none rounded-xl border border-chat-line bg-page-bg px-3 py-2 text-[12px] leading-relaxed outline-none focus:border-primary"
+                      placeholder="2-5 句已定事实，空着也行；之后每轮都会优先注入"
+                    />
+                  </label>
+                </>
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2 border-t px-4 py-3">
+              {ticket?.finalizedAt && (
+                <button
+                  type="button"
+                  onClick={() => void onUndoFinalize()}
+                  disabled={finishBusy}
+                  data-testid="finalize-undo"
+                  className="inline-flex h-9 items-center gap-1 rounded-full border border-chat-line px-3 text-[11.5px] text-muted-foreground disabled:opacity-40"
+                >
+                  <RotateCcw className="h-3 w-3" /> 撤销定稿
+                </button>
+              )}
+              <div className="flex-1" />
+              <button
+                type="button"
+                onClick={() => !finishBusy && setFinishOpen(false)}
+                disabled={finishBusy}
+                className="h-9 rounded-full px-3 text-[11.5px] text-muted-foreground disabled:opacity-40"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => void onApplyFinalize()}
+                disabled={finishBusy || !proposal || !fields.title.trim()}
+                data-testid="finalize-apply"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-foreground px-4 text-[12px] font-medium text-background disabled:opacity-40"
+              >
+                {finishBusy && proposal ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                写回票根并定稿
+              </button>
+            </div>
+          </div>
+        </div>
+      , document.body)}
     </div>
   );
 }

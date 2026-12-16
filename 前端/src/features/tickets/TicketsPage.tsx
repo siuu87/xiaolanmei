@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Check, ChevronDown, Layers3, MessageCircle, Plus, Ticket as TicketIcon } from 'lucide-react';
+import { Check, ChevronDown, Layers3, MessageCircle, Plus, Sparkles, Ticket as TicketIcon } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
 import { cn } from '@/lib/utils';
-import { createTicket, listTickets, type TicketDTO } from '@/lib/api/tickets';
+import {
+  acceptInvitation,
+  createTicket,
+  declineInvitation,
+  getPendingInvitation,
+  listTickets,
+  regenerateInvitation,
+  type TicketDTO,
+  type TicketInvitation,
+} from '@/lib/api/tickets';
 import { TicketArt } from './TicketArt';
 import { defaultCast } from './cast';
 
@@ -20,6 +29,8 @@ export function TicketsPage() {
   const [params, setParams] = useSearchParams();
   const worldview = params.get('worldview') || '';
   const [tickets, setTickets] = useState<TicketDTO[]>([]);
+  const [invite, setInvite] = useState<TicketInvitation | null>(null);
+  const [inviteBusy, setInviteBusy] = useState(false);
   const [catOpen, setCatOpen] = useState(false);
   const catRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
@@ -27,7 +38,9 @@ export function TicketsPage() {
 
   const load = useCallback(async () => {
     try {
-      setTickets(await listTickets());
+      const [list, inv] = await Promise.all([listTickets(), getPendingInvitation()]);
+      setTickets(list);
+      setInvite(inv.pending);
     } catch (e) {
       setErr((e as Error).message || '剧本读不出来');
     }
@@ -36,6 +49,23 @@ export function TicketsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // 戏外邀请没有系统推送：AI 在聊天里放邀请后，开拍页在可见时静默轮询一次，
+  // 用户切回来/停留一会就能看到；不打扰、不弹窗。
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return;
+      void getPendingInvitation()
+        .then((r) => setInvite(r.pending))
+        .catch(() => {});
+    };
+    const timer = window.setInterval(refresh, 5000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
 
   useEffect(() => {
     if (!catOpen) return;
@@ -88,6 +118,54 @@ export function TicketsPage() {
       setErr((e as Error).message || '新建失败');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const onAcceptInvite = async (inv: TicketInvitation) => {
+    if (inviteBusy) return;
+    setInviteBusy(true);
+    setErr('');
+    try {
+      const { ticketId } = await acceptInvitation(inv.id);
+      setInvite(null);
+      navigate(`/tickets/${ticketId}`);
+    } catch (e) {
+      setErr((e as Error).message || '开拍没开起来，再点一次试试');
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  const onDeclineInvite = async (inv: TicketInvitation) => {
+    if (inviteBusy) return;
+    setInviteBusy(true);
+    setErr('');
+    try {
+      await declineInvitation(inv.id);
+      setInvite(null);
+    } catch (e) {
+      setErr((e as Error).message || '操作没成功，再点一次');
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  const onSwapInvite = async (inv: TicketInvitation) => {
+    if (inviteBusy) return;
+    if (inv.swapCount >= 2) {
+      setErr('已经换过两次了，先看看这张吧');
+      return;
+    }
+    setInviteBusy(true);
+    setErr('');
+    try {
+      const cast = defaultCast();
+      const { invitation } = await regenerateInvitation(inv.id, { ...cast });
+      setInvite(invitation);
+    } catch (e) {
+      setErr((e as Error).message || '换一个没成功，再点一次');
+    } finally {
+      setInviteBusy(false);
     }
   };
 
@@ -191,6 +269,16 @@ export function TicketsPage() {
 
         {err && <p className="mb-2 text-[11.5px] text-destructive">{err}</p>}
 
+        {invite && (
+          <TicketInviteCard
+            invitation={invite}
+            busy={inviteBusy}
+            onAccept={() => void onAcceptInvite(invite)}
+            onDecline={() => void onDeclineInvite(invite)}
+            onSwap={() => void onSwapInvite(invite)}
+          />
+        )}
+
         {shown.length === 0 ? (
           <div className="rounded-[16px] border border-chat-line bg-surface px-6 py-10 text-center shadow-sm">
             <TicketIcon className="mx-auto h-7 w-7 text-muted-foreground" strokeWidth={1.6} />
@@ -218,6 +306,84 @@ export function TicketsPage() {
       </div>
 
     </PageShell>
+  );
+}
+
+/**
+ * 预留票根（戏外邀请）：和正式票根同一套黑票+白副券，只是票面写的是“TA 想邀你演的一出戏”。
+ * 不进 ticket_messages、不占 80 条；只能在这里点开拍/换一个/先不了。
+ */
+function TicketInviteCard({
+  invitation: inv,
+  busy,
+  onAccept,
+  onDecline,
+  onSwap,
+}: {
+  invitation: TicketInvitation;
+  busy: boolean;
+  onAccept: () => void;
+  onDecline: () => void;
+  onSwap: () => void;
+}) {
+  return (
+    <div data-testid="ticket-invite" className="mb-4 rounded-[16px] border border-chat-line bg-surface p-3 shadow-sm">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1 text-[10px] tracking-[0.14em] text-muted-foreground">
+          <Sparkles className="h-3 w-3" /> 戏外邀约 · 预留票根
+        </span>
+        {inv.reason && <span className="truncate text-[10px] text-muted-foreground">“{inv.reason}”</span>}
+      </div>
+      <div className="relative overflow-hidden rounded-[12px] shadow-[0_10px_22px_-14px_rgba(0,0,0,0.55)]">
+        <TicketArt
+          ticket={{
+            title: inv.title || '未命名剧目',
+            no: '邀请',
+            charName: inv.charName,
+            userName: inv.userName,
+            worldview: inv.worldview,
+            category: inv.category,
+          }}
+          seed={inv.id}
+        />
+        <span className="absolute left-3 top-3 rounded-full bg-background/90 px-2 py-0.5 text-[9px] font-medium tracking-[0.12em] text-foreground">
+          戏外邀请
+        </span>
+      </div>
+      {inv.hook && <p className="mt-2.5 text-[12.5px] leading-relaxed text-foreground">“{inv.hook}”</p>}
+      {inv.opening && (
+        <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">开场：{inv.opening}</p>
+      )}
+      <div className="mt-3 grid grid-cols-[1fr_auto_auto] gap-2">
+        <button
+          type="button"
+          onClick={onAccept}
+          disabled={busy}
+          data-testid="ticket-invite-accept"
+          className="rounded-full bg-foreground px-4 py-2 text-[12px] font-medium text-background transition active:scale-[0.98] disabled:opacity-50"
+        >
+          开拍
+        </button>
+        <button
+          type="button"
+          onClick={onSwap}
+          disabled={busy || inv.swapCount >= 2}
+          data-testid="ticket-invite-swap"
+          className="rounded-full border border-chat-line px-3 py-2 text-[11.5px] text-foreground transition active:scale-[0.98] disabled:opacity-40"
+        >
+          换一个
+        </button>
+        <button
+          type="button"
+          onClick={onDecline}
+          disabled={busy}
+          data-testid="ticket-invite-decline"
+          className="rounded-full border border-chat-line px-3 py-2 text-[11.5px] text-muted-foreground transition active:scale-[0.98] disabled:opacity-40"
+        >
+          先不了
+        </button>
+      </div>
+    </div>
   );
 }
 

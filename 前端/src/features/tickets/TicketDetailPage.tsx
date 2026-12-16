@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { FileUp, Loader2, MessageCircle, Save, Sparkles, Trash2, Wand2 } from 'lucide-react';
+import { Check, FileUp, Loader2, MessageCircle, Save, Sparkles, Trash2, Wand2 } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
 import { cn } from '@/lib/utils';
 import {
@@ -314,6 +314,19 @@ export function TicketDetailPage() {
         <p className={cn('mt-3 text-center text-[11.5px]', err ? 'text-destructive' : 'text-muted-foreground')}>
           {err || note}
         </p>
+      )}
+
+      {ticket.finalizedAt && (
+        <div
+          data-testid="ticket-finalized-info"
+          className="mt-3 rounded-[14px] border border-chat-line bg-surface/70 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground"
+        >
+          <p className="flex items-center gap-1.5 font-medium text-foreground">
+            <Check className="h-3.5 w-3.5 text-emerald-600" /> 已定稿 · 第 {ticket.finalizeVersion} 版
+          </p>
+          {ticket.finalizedSummary && <p className="mt-1">{ticket.finalizedSummary}</p>}
+          <p className="mt-1 text-[10px]">聊天时这段会优先带上；直接改上面的内容会让定稿失效，需要回聊天重新定稿。</p>
+        </div>
       )}
 
       {/* ── 详细资料 ── */}

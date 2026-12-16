@@ -1130,6 +1130,9 @@ export const tickets = sqliteTable('tickets', {
   category: text('category').notNull().default(''), // 分类
   rawPrompt: text('raw_prompt').notNull().default(''), // 导入的一大段提示词
   worldbookIds: text('worldbook_ids').notNull().default('[]'), // JSON: string[]
+  finalizedAt: integer('finalized_at'), // 最近一次定稿时间；null = 未定稿
+  finalizedSummary: text('finalized_summary').notNull().default(''), // 定稿摘要（作为最高优先级 canon 注入）
+  finalizeVersion: integer('finalize_version').notNull().default(0), // 定稿版本（只增不减，用于撤销/回退）
   sortOrder: integer('sort_order').notNull().default(0),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
@@ -1150,4 +1153,48 @@ export const ticketMessages = sqliteTable('ticket_messages', {
   content: text('content').notNull().default(''),
   createdAt: integer('created_at').notNull(),
   deletedAt: integer('deleted_at'),
+});
+
+/**
+ * 剧目定稿历史（2026-12-16）。
+ *
+ * 每次用户确认「写回票根」都会存一版：fields 是写回后的票面字段，before 是写回前的字段，
+ * 撤销时恢复 before 并回到上一版；只增不删，便于以后做“查看历史版本”。
+ */
+export const ticketFinalizations = sqliteTable('ticket_finalizations', {
+  id: text('id').primaryKey(),
+  ticketId: text('ticket_id').notNull(),
+  version: integer('version').notNull(),
+  summary: text('summary').notNull().default(''),
+  fields: text('fields').notNull().default('{}'),
+  before: text('before').notNull().default('{}'),
+  sourceCount: integer('source_count').notNull().default(0),
+  createdAt: integer('created_at').notNull(),
+  undoneAt: integer('undone_at'),
+});
+
+/**
+ * 戏外邀请（2026-12-16）：AI / 开拍页生成一张“预留票根”。
+ *
+ * 邀请不写进 ticket_messages、不占 80 条；用户点「开拍」才真正建票，
+ * 点「先不了」会记 declined，供 72 小时冷却与去重使用。
+ */
+export const ticketInvitations = sqliteTable('ticket_invitations', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull().default(''),
+  worldview: text('worldview').notNull().default(''),
+  category: text('category').notNull().default(''),
+  charName: text('char_name').notNull().default(''),
+  userName: text('user_name').notNull().default(''),
+  charIdentity: text('char_identity').notNull().default(''),
+  userIdentity: text('user_identity').notNull().default(''),
+  opening: text('opening').notNull().default(''),
+  hook: text('hook').notNull().default(''),
+  reason: text('reason').notNull().default(''),
+  status: text('status').notNull().default('pending'), // pending | accepted | declined | swapped
+  source: text('source').notNull().default('ai'), // ai | page
+  swapCount: integer('swap_count').notNull().default(0),
+  ticketId: text('ticket_id'),
+  createdAt: integer('created_at').notNull(),
+  resolvedAt: integer('resolved_at'),
 });

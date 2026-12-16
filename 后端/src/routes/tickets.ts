@@ -5,6 +5,23 @@ import { tickets, ticketMessages, styleRules } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
 import { openaiCompatibleAdapter } from '../adapters/openaiCompatible.js';
 import { getAdapterConfig, getModelConfig } from './stations.js';
+import {
+  acceptInvitation,
+  applyFinalize,
+  clearFinalized,
+  createInvitation,
+  declineInvitation,
+  finalizedCanonBlock,
+  invitationPending,
+  liveTicket,
+  nextTicketNo,
+  proposeFinalize,
+  swapInvitation,
+  ticketContentChanged,
+  undoFinalize,
+  type FinalizeFields,
+  type InvitationInput,
+} from '../services/ticketFlow.js';
 
 /**
  * 剧目票夹路由（2026-12-15）。
@@ -66,6 +83,9 @@ function toDTO(t: TicketRow) {
     category: t.category,
     rawPrompt: t.rawPrompt,
     worldbookIds: parseIds(t.worldbookIds),
+    finalizedAt: t.finalizedAt,
+    finalizedSummary: t.finalizedSummary,
+    finalizeVersion: t.finalizeVersion,
     sortOrder: t.sortOrder,
     createdAt: t.createdAt,
     updatedAt: t.updatedAt,
@@ -236,6 +256,8 @@ export function ticketSystemBlock(ticketId: string): string {
     ticket.worldview ? `【世界观】${ticket.worldview}` : '',
     ticket.category ? `【分类】${ticket.category}` : '',
   ];
+  const canon = finalizedCanonBlock(ticket);
+  if (canon) parts.unshift(canon);
   if (books.length) {
     parts.push(`【本剧目启用的世界书】\n${books.map((b) => `· ${b.name}\n${b.content}`).join('\n\n')}`);
   }
@@ -310,6 +332,11 @@ export async function ticketRoutes(app: FastifyInstance): Promise<void> {
   app.patch('/tickets/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
     const body = (req.body ?? {}) as TicketBody;
+    const old = liveTicket(id);
+    if (!old) {
+      reply.code(404).send({ message: '票不存在' });
+      return;
+    }
     const set: Record<string, unknown> = { updatedAt: now() };
     if (body.title !== undefined) set.title = body.title.trim().slice(0, 40);
     if (body.no !== undefined) set.no = body.no.trim().slice(0, 20);
@@ -324,12 +351,99 @@ export async function ticketRoutes(app: FastifyInstance): Promise<void> {
       set.worldbookIds = JSON.stringify(Array.isArray(body.worldbookIds) ? body.worldbookIds.slice(0, 30) : []);
     }
     if (body.sortOrder !== undefined) set.sortOrder = body.sortOrder;
+    // 定稿后如果票面内容真的被改了（不是整表原样保存），自动解除“已定稿”状态，
+    // 避免旧 canon 继续压着新设定；版本号保留，下次定稿会继续递增。
+    if (old.finalizedAt && ticketContentChanged(old, body)) {
+      set.finalizedAt = null;
+      set.finalizedSummary = '';
+    }
     const result = db.update(tickets).set(set).where(eq(tickets.id, id)).run();
     if (result.changes === 0) {
       reply.code(404).send({ message: '票不存在' });
       return;
     }
     return { ok: true };
+  });
+
+  /* ------------------------- 戏外邀请 ------------------------- */
+
+  app.get('/tickets/invitations', async () => {
+    const inv = invitationPending();
+    return inv ? { pending: inv } : { pending: null };
+  });
+
+  app.post('/tickets/invitations', async (req, reply) => {
+    const body = (req.body ?? {}) as InvitationInput;
+    const result = createInvitation(body, { source: 'page' });
+    if (!result.ok) {
+      reply.code(429).send({ message: result.message });
+      return;
+    }
+    return { invitation: result.invitation };
+  });
+
+  app.post('/tickets/invitations/:id/accept', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const result = acceptInvitation(id);
+    if (!result.ok) {
+      reply.code(409).send({ message: result.message });
+      return;
+    }
+    return { ok: true, ticketId: result.ticketId };
+  });
+
+  app.post('/tickets/invitations/:id/decline', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const result = declineInvitation(id);
+    if (!result.ok) {
+      reply.code(409).send({ message: '这张邀请已经不在场了' });
+      return;
+    }
+    return { ok: true };
+  });
+
+  app.post('/tickets/invitations/:id/regenerate', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const body = (req.body ?? {}) as InvitationInput;
+    const result = swapInvitation(id, body);
+    if (!result.ok) {
+      reply.code(409).send({ message: result.message });
+      return;
+    }
+    return { invitation: result.invitation };
+  });
+
+  /* ------------------------- 聊天内定稿 ------------------------- */
+
+  app.post('/tickets/:id/finalize/propose', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const result = await proposeFinalize(id);
+    if (!result.ok) {
+      reply.code(404).send({ message: result.message });
+      return;
+    }
+    return result.proposal;
+  });
+
+  app.post('/tickets/:id/finalize', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const body = (req.body ?? {}) as { fields?: Partial<FinalizeFields>; summary?: string; sourceCount?: number };
+    const result = applyFinalize(id, body);
+    if (!result.ok) {
+      reply.code(404).send({ message: result.message });
+      return;
+    }
+    return { ok: true, version: result.version, ticket: toDTO(liveTicket(id)!) };
+  });
+
+  app.post('/tickets/:id/finalize/undo', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const result = undoFinalize(id);
+    if (!result.ok) {
+      reply.code(409).send({ message: result.message });
+      return;
+    }
+    return { ok: true, ticket: toDTO(liveTicket(id)!) };
   });
 
   app.delete('/tickets/:id', async (req) => {

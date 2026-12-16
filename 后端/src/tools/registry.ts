@@ -9,6 +9,7 @@ import { setSetting } from '../routes/settings.js';
 import { indexDocument, updateDocument } from '../services/ragService.js';
 import { listAiGames, saveAiGame } from '../services/gameStore.js';
 import { ACCENTS, BUBBLES, patchUiPreset, readUiPreset } from '../services/uiPreset.js';
+import { createInvitation, invitationPending } from '../services/ticketFlow.js';
 
 /**
  * 内置工具（阶段 9 自主联网）：读网页 / 联网搜索 / 保存课程表。
@@ -873,6 +874,53 @@ const incomingCall: BuiltinTool = {
 };
 
 /**
+ * 戏外邀约（2026-12-16）：AI 主动邀请用户开一出新戏。
+ * 只生成一张“预留票根”放在 /tickets 开拍页，不写进聊天、不占 80 条、不发系统推送。
+ */
+const inviteTicket: BuiltinTool = {
+  name: 'invite_ticket',
+  description:
+    '当你想主动邀请 TA 开一出新的“开拍”剧目时调用：你们聊到某个场景/关系/画面很适合演出来，或你单纯想约 TA 进一出新戏。' +
+    '调用后 TA 的开拍页会多出一张预留票根，TA 可以点“开拍”、换一个或先不了；TA 不点开拍前，这出戏不会开始，也不会出现在你们的聊天里。' +
+    '**戏外行为**：邀请是戏外邀请，不要把它写进当前剧情，也不要在当前回复里假装已经开演；调用后用一两句自然的话告诉 TA“我放了一张邀请在开拍里”，不要念 JSON。' +
+    '**克制**：同一时间只保留一张；24 小时内最多 1 张、一周最多 3 张，被婉拒后 72 小时内不要再邀请。已有待处理邀请时不要重复调用。',
+  parameters: {
+    type: 'object',
+    properties: {
+      title: { type: 'string', description: '剧目名（<=40 字），像电影片名，不要带书名号' },
+      worldview: { type: 'string', description: '世界观（<=40 字），如“现代都市·雨夜旧书店”' },
+      category: { type: 'string', description: '分类（<=24 字），如 都市/古风/校园/奇幻/悬疑/其他' },
+      charIdentity: { type: 'string', description: 'AI 在这出戏里的身份/性格/和 TA 的关系（不是当前聊天里的身份）' },
+      userIdentity: { type: 'string', description: 'TA 在这出戏里的身份/处境' },
+      opening: { type: 'string', description: '开场情境：第一幕从哪一刻开始；只写场景与邀请，不写 TA 的反应' },
+      hook: { type: 'string', description: '一句话钩子，放在邀请卡上（<=60 字）' },
+      reason: { type: 'string', description: '为什么是现在/为什么想约 TA（<=40 字），像一张手写便签' },
+    },
+    required: ['title', 'worldview', 'charIdentity', 'opening', 'hook'],
+  },
+  requiresConfirm: false,
+  async execute(args) {
+    const pending = invitationPending();
+    if (pending) return '已经有一张邀请在等 TA 了，不要重复邀请；这次先不新建，等 TA 处理那张。';
+    const result = createInvitation(
+      {
+        title: String(args.title ?? ''),
+        worldview: String(args.worldview ?? ''),
+        category: String(args.category ?? ''),
+        charIdentity: String(args.charIdentity ?? ''),
+        userIdentity: String(args.userIdentity ?? ''),
+        opening: String(args.opening ?? ''),
+        hook: String(args.hook ?? ''),
+        reason: String(args.reason ?? ''),
+      },
+      { source: 'ai' },
+    );
+    if (!result.ok) return `这次先不邀请：${result.message}`;
+    return `已把邀请放在 TA 的开拍页（${result.invitation.title || '未命名剧目'}）。这是戏外邀请，不要写进当前剧情，也不要在当前回复里开始演；用一两句话自然告诉 TA 就好。`;
+  },
+};
+
+/**
  * 送礼物（2026-11-18 二十八改）：AI 自己决定送 TA 一件真实礼物。
  * 礼物本体落 gifts 表（未拆，TA 在 /gifts 亲手拆），聊天流里随后出现礼物卡
  * （chat.ts 在工具成功后推 `gift_sent` SSE 事件，前端把快照挂到这条回复的 meta.gift）。
@@ -1180,6 +1228,7 @@ const BUILTIN_TOOLS: BuiltinTool[] = [
   openSourceRefresh,
   setPartnerRemark,
   incomingCall,
+  inviteTicket,
   sendGift,
   assignTask,
   createGame,

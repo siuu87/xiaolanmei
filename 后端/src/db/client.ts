@@ -924,6 +924,9 @@ CREATE TABLE IF NOT EXISTS tickets (
   category TEXT NOT NULL DEFAULT '',
   raw_prompt TEXT NOT NULL DEFAULT '',
   worldbook_ids TEXT NOT NULL DEFAULT '[]',
+  finalized_at INTEGER,
+  finalized_summary TEXT NOT NULL DEFAULT '',
+  finalize_version INTEGER NOT NULL DEFAULT 0,
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
@@ -940,6 +943,42 @@ CREATE TABLE IF NOT EXISTS ticket_messages (
   deleted_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket ON ticket_messages(ticket_id);
+
+-- 剧目定稿历史：每次用户确认写回票根存一版，撤销时恢复 before 并回到上一版。
+CREATE TABLE IF NOT EXISTS ticket_finalizations (
+  id TEXT PRIMARY KEY,
+  ticket_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  fields TEXT NOT NULL DEFAULT '{}',
+  before TEXT NOT NULL DEFAULT '{}',
+  source_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  undone_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_ticket_finalizations_ticket ON ticket_finalizations(ticket_id);
+
+-- 戏外邀请：AI / 开拍页生成预留票根；不进 ticket_messages，不占 80 条。
+CREATE TABLE IF NOT EXISTS ticket_invitations (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL DEFAULT '',
+  worldview TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  char_name TEXT NOT NULL DEFAULT '',
+  user_name TEXT NOT NULL DEFAULT '',
+  char_identity TEXT NOT NULL DEFAULT '',
+  user_identity TEXT NOT NULL DEFAULT '',
+  opening TEXT NOT NULL DEFAULT '',
+  hook TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  source TEXT NOT NULL DEFAULT 'ai',
+  swap_count INTEGER NOT NULL DEFAULT 0,
+  ticket_id TEXT,
+  created_at INTEGER NOT NULL,
+  resolved_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_ticket_invitations_status ON ticket_invitations(status);
 `;
 
 /**
@@ -947,6 +986,18 @@ CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket ON ticket_messages(ticket_
  */
 export function initDatabase(): void {
   sqlite.exec(SCHEMA_SQL);
+
+  // 幂等迁移：老库 tickets 补定稿三列
+  const ticketCols = sqlite.prepare(`PRAGMA table_info(tickets)`).all() as { name: string }[];
+  if (!ticketCols.some((c) => c.name === 'finalized_at')) {
+    sqlite.exec(`ALTER TABLE tickets ADD COLUMN finalized_at INTEGER`);
+  }
+  if (!ticketCols.some((c) => c.name === 'finalized_summary')) {
+    sqlite.exec(`ALTER TABLE tickets ADD COLUMN finalized_summary TEXT NOT NULL DEFAULT ''`);
+  }
+  if (!ticketCols.some((c) => c.name === 'finalize_version')) {
+    sqlite.exec(`ALTER TABLE tickets ADD COLUMN finalize_version INTEGER NOT NULL DEFAULT 0`);
+  }
 
   // 幂等迁移：老库的 token_usage 缺 station_id 列时补上（新库已含该列）
   const cols = sqlite.prepare(`PRAGMA table_info(token_usage)`).all() as { name: string }[];

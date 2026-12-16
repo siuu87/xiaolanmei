@@ -21,6 +21,12 @@ export interface TicketDTO {
   rawPrompt: string;
   /** 本剧目要用到的世界书条目 id（style_rules） */
   worldbookIds: string[];
+  /** 最近一次定稿时间；null = 未定稿 */
+  finalizedAt: number | null;
+  /** 定稿摘要（最高优先级 canon） */
+  finalizedSummary: string;
+  /** 定稿版本（只增不减） */
+  finalizeVersion: number;
   sortOrder: number;
   createdAt: number;
   updatedAt: number;
@@ -66,6 +72,59 @@ export interface TicketMessage {
   createdAt: number;
 }
 
+/** 戏外邀请（预留票根）：不进剧目聊天，不占 80 条 */
+export interface TicketInvitation {
+  id: string;
+  title: string;
+  worldview: string;
+  category: string;
+  charName: string;
+  userName: string;
+  charIdentity: string;
+  userIdentity: string;
+  opening: string;
+  hook: string;
+  reason: string;
+  status: 'pending' | 'accepted' | 'declined' | 'swapped';
+  source: 'ai' | 'page';
+  swapCount: number;
+  ticketId: string | null;
+  createdAt: number;
+  resolvedAt: number | null;
+}
+
+export interface TicketInvitationInput {
+  title?: string;
+  worldview?: string;
+  category?: string;
+  charName?: string;
+  userName?: string;
+  charIdentity?: string;
+  userIdentity?: string;
+  opening?: string;
+  hook?: string;
+  reason?: string;
+}
+
+/** 定稿时写回的字段（不含参演人，改参演人仍走详情页/定稿面板） */
+export interface FinalizeFields {
+  title: string;
+  worldview: string;
+  category: string;
+  charIdentity: string;
+  userIdentity: string;
+}
+
+export interface FinalizeProposal {
+  fields: FinalizeFields;
+  summary: string;
+  sourceCount: number;
+  truncated: boolean;
+  fallback: boolean;
+  note?: string;
+  changedKeys: string[];
+}
+
 export const listTickets = () => request<TicketDTO[]>('/api/tickets');
 
 export const getTicket = (id: string) => request<TicketDTO>(`/api/tickets/${id}`);
@@ -97,3 +156,43 @@ export const postTicketMessage = (id: string, role: 'user' | 'assistant', conten
 
 export const clearTicketMessages = (id: string) =>
   request<{ ok: true }>(`/api/tickets/${id}/messages`, { method: 'DELETE' });
+
+/* ------------------------- 戏外邀请 ------------------------- */
+
+export const getPendingInvitation = () =>
+  request<{ pending: TicketInvitation | null }>('/api/tickets/invitations');
+
+export const createInvitation = (input: TicketInvitationInput = {}) =>
+  request<{ invitation: TicketInvitation }>('/api/tickets/invitations', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+
+export const acceptInvitation = (id: string) =>
+  request<{ ok: true; ticketId: string }>(`/api/tickets/invitations/${id}/accept`, { method: 'POST' });
+
+export const declineInvitation = (id: string) =>
+  request<{ ok: true }>(`/api/tickets/invitations/${id}/decline`, { method: 'POST' });
+
+export const regenerateInvitation = (id: string, input: TicketInvitationInput = {}) =>
+  request<{ invitation: TicketInvitation }>(`/api/tickets/invitations/${id}/regenerate`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+
+/* ------------------------- 聊天内定稿 ------------------------- */
+
+export const proposeFinalize = (id: string) =>
+  request<FinalizeProposal>(`/api/tickets/${id}/finalize/propose`, { method: 'POST' });
+
+export const applyFinalize = (
+  id: string,
+  body: { fields: FinalizeFields; summary: string; sourceCount?: number },
+) =>
+  request<{ ok: true; version: number; ticket: TicketDTO }>(`/api/tickets/${id}/finalize`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+
+export const undoFinalize = (id: string) =>
+  request<{ ok: true; ticket: TicketDTO }>(`/api/tickets/${id}/finalize/undo`, { method: 'POST' });

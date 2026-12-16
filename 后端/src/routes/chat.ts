@@ -578,9 +578,10 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       const ticketMode = !!ticketId;
       const builtin = longChat
         ? listBuiltinTools().filter((t) => {
-            if (ticketMode) return t.name.startsWith('memo_') && ragOn;
+            if (ticketMode) return (t.name.startsWith('memo_') && ragOn) || t.name === 'invite_ticket';
             // 模型主动来电 / 送礼物不依赖「联网 / RAG / 带图」这些开关，长对话里始终可自主决定
             if (t.name === 'incoming_call') return true;
+            if (t.name === 'invite_ticket') return true;
             if (t.name === 'send_gift') return true;
             if (t.name === 'assign_task') return true;
             if (t.name === 'save_courses') return hasImage;
