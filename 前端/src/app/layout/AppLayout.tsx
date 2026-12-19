@@ -29,9 +29,10 @@ const LetterSheetModal = lazy(() =>
  *
  * 例外：酒馆小手机（/tavern）走整页沉浸替换，此时不挂聊天底座。
  *
- * 2026-12-19：按参考图改版——原底部 5 个标签 + 主聊顶栏 9 个控件全部搬进左侧竖栏（LeftRail），
+ * 2026-12-19：按参考图改版——原底部 5 个标签 + 主聊顶栏 9 个控件全部搬进左侧导航（LeftRail），
  * 底部不再有导航栏（主聊底部只剩输入条）；/tavern 仍为整页沉浸（自带「返回聊天」）。
- * 只挪位置，颜色/材质/圆角沿用原 token。
+ * 同日二次改版：常驻竖栏会和内部页面抢宽度，改成「左缘 ☰ 汉堡按钮 → 点开弹出 56px 侧边抽屉」
+ * （fixed 覆盖在页面上，默认收起，页面占满全宽）；颜色/材质/圆角沿用原 token，只改位置与出现方式。
  */
 export function AppLayout() {
   const theme = useAppStore((s) => s.theme);
@@ -178,30 +179,29 @@ export function AppLayout() {
       // 旧 WebView/小米浏览器不支持 100dvh 时退回 100vh；useAppHeight 会优先写 --app-h
       style={{ height: 'var(--app-h, 100vh)' }}
     >
-      {/* 主区：左竖栏 + 底座/覆盖层（左竖栏替代原底部导航；酒馆整页沉浸时不显示） */}
-      <div className="flex min-h-0 min-w-0 flex-1">
-        {!immersive && !fullReplace && <LeftRail />}
+      {/* 左侧抽屉导航（☰ 按钮 + 弹出侧边栏，fixed 覆盖层、不占布局宽度；酒馆整页沉浸时不显示） */}
+      {!immersive && !fullReplace && <LeftRail />}
 
-        <div className="relative min-h-0 min-w-0 flex-1">
-          {/* 第一层：主聊天流（只在 /chat 可见；其他路由隐藏但保持挂载，返回时不丢滚动/草稿） */}
-          {!fullReplace && (
-            <div className={cn('absolute inset-0', !onChat && 'hidden')} data-testid="chat-base-layer">
-              <ChatPage />
-            </div>
+      {/* 主区：主聊天底座 / 覆盖层路由，占满全宽 */}
+      <div className="relative min-h-0 min-w-0 flex-1">
+        {/* 第一层：主聊天流（只在 /chat 可见；其他路由隐藏但保持挂载，返回时不丢滚动/草稿） */}
+        {!fullReplace && (
+          <div className={cn('absolute inset-0', !onChat && 'hidden')} data-testid="chat-base-layer">
+            <ChatPage />
+          </div>
+        )}
+
+        {/* 第二层：路由页面。聊天态下它是空的且不接事件；其他页面独立占满主区 */}
+        <main
+          ref={mainRef}
+          className={cn(
+            'h-full overflow-y-auto',
+            !fullReplace && onChat && 'absolute inset-0',
+            (onChat || !!letterId) && !fullReplace && 'pointer-events-none',
           )}
-
-          {/* 第二层：路由页面。聊天态下它是空的且不接事件；其他页面独立占满主区 */}
-          <main
-            ref={mainRef}
-            className={cn(
-              'h-full overflow-y-auto',
-              !fullReplace && onChat && 'absolute inset-0',
-              (onChat || !!letterId) && !fullReplace && 'pointer-events-none',
-            )}
-          >
-            <Outlet />
-          </main>
-        </div>
+        >
+          <Outlet />
+        </main>
       </div>
 
       {/* 睡前提醒（设置页「提醒与健康」里开启；22:00–02:59 每天最多一次） */}
