@@ -46,6 +46,8 @@ function toColDTO(c: typeof ragCollections.$inferSelect, documentCount: number) 
     id: c.id,
     name: c.name,
     description: c.description,
+    // M6（2026-12-19）：项目指令（旧库无该列值时按 '' 返回）
+    instructions: c.instructions ?? '',
     color: c.color,
     embeddingModel: c.embeddingModel,
     documentCount,
@@ -204,7 +206,13 @@ export async function ragRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post('/rag/collections', async (req, reply) => {
-    const body = (req.body ?? {}) as { name?: string; description?: string; color?: string; embeddingModel?: string };
+    const body = (req.body ?? {}) as {
+      name?: string;
+      description?: string;
+      instructions?: string;
+      color?: string;
+      embeddingModel?: string;
+    };
     const name = body.name?.trim();
     if (!name) {
       reply.code(400).send({ message: 'name 必填' });
@@ -217,6 +225,7 @@ export async function ragRoutes(app: FastifyInstance): Promise<void> {
         id,
         name,
         description: body.description ?? null,
+        instructions: typeof body.instructions === 'string' ? body.instructions : null,
         color: body.color ?? null,
         embeddingModel: body.embeddingModel ?? null,
         createdAt: ts,
@@ -228,10 +237,19 @@ export async function ragRoutes(app: FastifyInstance): Promise<void> {
 
   app.patch('/rag/collections/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const body = (req.body ?? {}) as { name?: string; description?: string; color?: string; embeddingModel?: string };
+    const body = (req.body ?? {}) as {
+      name?: string;
+      description?: string;
+      instructions?: string;
+      color?: string;
+      embeddingModel?: string;
+    };
     const set: Record<string, unknown> = { updatedAt: now() };
     if (body.name !== undefined) set.name = body.name.trim();
     if (body.description !== undefined) set.description = body.description;
+    if (body.instructions !== undefined) {
+      set.instructions = typeof body.instructions === 'string' ? body.instructions : '';
+    }
     if (body.color !== undefined) set.color = body.color;
     if (body.embeddingModel !== undefined) set.embeddingModel = body.embeddingModel;
     const result = db.update(ragCollections).set(set).where(eq(ragCollections.id, id)).run();

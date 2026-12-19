@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import {
@@ -40,6 +40,14 @@ import {
   Timer,
   Volume2,
   ListTodo,
+  Clapperboard,
+  Briefcase,
+  GitBranch,
+  Wrench,
+  Target,
+  CheckCircle2,
+  XCircle,
+  Loader2,
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -47,6 +55,7 @@ import { useGoodnightStore } from '@/stores/goodnightStore';
 import { matchLocalIntent } from './assistant';
 import { PhotoStack } from '@/components/PhotoStack';
 import { streamChat, type ChatPayloadMessage, type ChatDocument } from '@/lib/api/chatStream';
+import { createMessage as createMessageApi } from '@/lib/api/conversations';
 import { buildSupportContext } from '@/features/tavern/phone/datacore/contextBridge';
 import { uploadImage, urlToDataUrl } from '@/lib/api/attachments';
 import { getSettings } from '@/lib/api/settings';
@@ -54,6 +63,8 @@ import { describeImage } from '@/lib/api/vision';
 import { parseWorldbookDocument } from '@/lib/api/styleRules';
 import { extractMemories, generateSummary } from '@/lib/api/memories';
 import { confirmAgent } from '@/lib/api/agent';
+import { getToolsCenter, toolKeyOf, type ToolMode } from '@/lib/api/tools';
+import { TOOL_RACK_GROUPS, toolLabel, type RackItem } from './toolRack';
 import {
   useChatStore,
   activePath,
@@ -61,12 +72,23 @@ import {
   leafOf,
   pathTo,
   uid,
+  serializeMeta,
   type ChatMessage,
   type ChatImage,
 } from './chatStore';
 import { Markdown } from '@/components/Markdown';
 import { ArtifactChips } from '@/features/artifacts/ArtifactChips';
+import { ArtifactSidebar } from '@/features/artifacts/ArtifactSidebar';
 import type { Artifact } from '@/features/artifacts/artifactParse';
+import { TaskCard } from '@/features/workbench/TaskCard';
+import {
+  getWorkArtifacts,
+  getWorkTasks,
+  getWorkThreads,
+  type ArtifactMeta,
+  type WorkTaskDTO,
+  type WorkThreadDTO,
+} from '@/lib/api/work';
 import { AvatarContent } from '@/components/AvatarContent';
 import { CaptionView } from '@/components/VoiceCaption';
 import { useVoiceCaption } from '@/lib/caption/useVoiceCaption';
@@ -99,6 +121,10 @@ import { DietHitBar } from '@/features/diet/DietBadge';
 import { usePlayerStore } from '@/stores/playerStore';
 import { CodeBubble } from './CodeBubble';
 import { TodoReceiptSheet } from './TodoReceiptSheet';
+import { ThreadsSheet } from './ThreadsSheet';
+import { ChatTicketCard } from '@/features/tickets/ChatTicketCard';
+import { MemoryReceipt } from '@/features/memory/MemoryReceipt';
+import './chatTicket.css';
 
 /**
  * 聊天里的「低频大组件」全部按需加载：礼物面板、通话、搜索、应用内浏览器、
@@ -170,8 +196,13 @@ function toPayload(m: ChatMessage): ChatPayloadMessage {
 /** 记忆提取节流：每 3 次模型回复才触发一次，避免每轮都调一次小模型。 */
 let extractCounter = 0;
 
-/** 回复完成后的后台消化：模型提取记忆 + 到阈值时滚动摘要（fire-and-forget，失败静默）。 */
-function autoDigest(): void {
+/**
+ * 回复完成后的后台消化：模型提取记忆 + 到阈值时滚动摘要（fire-and-forget，失败静默）。
+ * `onMemory`：本次提取真写入了记忆时回调（M7 回执）；触发时取路径最后一条 assistant 消息挂回执。
+ */
+function autoDigest(
+  onMemory?: (msgId: string, items: { id: string; content: string }[]) => void,
+): void {
   const conv = useChatStore.getState().conversation;
   if (!conv) return;
   const path = activePath(conv);
@@ -183,7 +214,19 @@ function autoDigest(): void {
       const text = recent
         .map((m) => `${m.role === 'user' ? '用户' : '木星'}：${m.content}`)
         .join('\n');
-      void extractMemories(text).catch(() => {});
+      const last = path[path.length - 1];
+      const receiptMsgId = last?.role === 'assistant' ? last.id : null;
+      void extractMemories(text)
+        .then((r) => {
+          const created = r?.created ?? [];
+          if (created.length && receiptMsgId && onMemory) {
+            onMemory(
+              receiptMsgId,
+              created.map((c) => ({ id: c.id, content: c.content })),
+            );
+          }
+        })
+        .catch(() => {});
     }
   }
 
@@ -191,6 +234,110 @@ function autoDigest(): void {
     const endIdx = path.length - 9; // 保留最近 8 条不摘要
     if (endIdx > 0) void generateSummary(conv.id, path[0].id, path[endIdx].id).catch(() => {});
   }
+}
+
+/**
+ * 用户消息以 `$` 开头（小剧场指令，如 `$暂停当前剧情，写一篇…`）：只把开头这个 `$`
+ * 染成金色（草图里 `.cm-bubble .dollar`），其余字符原样。非 `$` 开头的消息直接返回字符串，
+ * 不改变气泡的渲染/长按/复制（复制仍走 store 里的原文）。
+ */
+function renderDollarContent(content: string) {
+  if (!content.startsWith('$')) return content;
+  return (
+    <>
+      <span className="chat-dollar">$</span>
+      {content.slice(1)}
+    </>
+  );
+}
+
+/**
+ * A2 草稿不丢（主聊）：localStorage key = `blueberry.chatDraft.${convId}`；
+ * 会话还没加载出来时先用 `.new` 兜一下，加载完再把已打的字搬到正式会话的 key 上。
+ */
+const DRAFT_KEY_PREFIX = 'blueberry.chatDraft.';
+function draftStorageKey(convId?: string | null): string {
+  return `${DRAFT_KEY_PREFIX}${convId ?? 'new'}`;
+}
+/** 写 / 删一条草稿：空串 = 删 key。隐私模式 / 配额满时静默失败，别影响聊天。 */
+function saveDraft(key: string, value: string): void {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** A4 续接卡摘要：压空白 / 去 `$` 开头 / 去简单 markdown 标记，截到 max 字加 `…` */
+function oneLineSummary(raw: string, max: number): string {
+  let s = (raw ?? '').replace(/\s+/g, ' ').trim();
+  s = s.replace(/^\$+\s*/, '');
+  s = s.replace(/[*_#>`~]/g, '');
+  s = s.replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  return s.length > max ? `${s.slice(0, max)}…` : s;
+}
+
+/**
+ * A4「上次停在这里」续接卡（主聊）：草稿 + 最近 3 条各一句 + 「接着聊」/关闭。
+ * 只负责展示与回调；显示条件、关闭记忆在页面里算。点「接着聊」不发送、不调模型、不写库。
+ */
+function ContinueCard({
+  draft,
+  recent,
+  goLabel,
+  onGo,
+  onClose,
+}: {
+  draft: string;
+  recent: { who: string; text: string }[];
+  goLabel: string;
+  onGo: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      data-testid="continue-card"
+      className="mx-auto mb-4 w-full rounded-2xl border border-chat-line bg-surface px-3.5 py-3 text-left shadow-sm"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[12px] font-semibold tracking-wide text-foreground">上次停在这里</p>
+        <button
+          type="button"
+          data-testid="continue-close"
+          aria-label="关闭"
+          title="关闭"
+          onClick={onClose}
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-surface-2 hover:text-foreground active:scale-95"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      <div className="mt-2 space-y-1">
+        {draft && (
+          <p data-testid="continue-draft" className="break-words text-[11.5px] leading-relaxed text-foreground/85">
+            <span className="text-muted-foreground">没发完的半句：</span>
+            {draft}
+          </p>
+        )}
+        {recent.map((line, i) => (
+          <p key={i} className="break-words text-[11.5px] leading-relaxed text-muted-foreground">
+            <span className="text-foreground/70">{line.who}</span>：{line.text}
+          </p>
+        ))}
+      </div>
+      <button
+        type="button"
+        data-testid="continue-go"
+        onClick={onGo}
+        className="mt-2.5 inline-flex h-8 items-center gap-1 rounded-full bg-foreground px-3.5 text-[11.5px] font-medium text-background transition active:scale-95"
+      >
+        {goLabel}
+        <ArrowDown className="h-3 w-3" />
+      </button>
+    </div>
+  );
 }
 
 /**
@@ -254,16 +401,19 @@ function MenuAction({
   label,
   onClick,
   danger,
+  testid,
 }: {
   icon: ReactNode;
   label: string;
   onClick: () => void;
   danger?: boolean;
+  testid?: string;
 }) {
   return (
     <button
       type="button"
       role="menuitem"
+      data-testid={testid}
       onClick={onClick}
       className={cn(
         'flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[14px] transition',
@@ -749,7 +899,7 @@ function TaskMessageCard({ task }: { task: NonNullable<ChatMessage['task']> }) {
  * 有未完成的小任务时亮起——收拢时只有「图标 + 倒计时」，点一下展开成完整任务条（标题/备注/完成/取消）。
  * 展开收拢用 CSS 过渡（页面不引 framer）。多个待办取最近布置的一个，完成即收起。
  */
-function TaskIsland() {
+function TaskIsland({ top }: { top?: string } = {}) {
   const items = useTasksStore((s) => s.items);
   const setStatus = useTasksStore((s) => s.setStatus);
   const [, force] = useReducer((x: number) => x + 1, 0);
@@ -771,7 +921,10 @@ function TaskIsland() {
   const countdown = hh > 0 ? `${hh}:${String(mm).padStart(2, '0')}` : `${mm}:${String(ss).padStart(2, '0')}`;
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-[96px] z-40 flex justify-center px-6">
+    <div
+      className="pointer-events-none absolute inset-x-0 top-[96px] z-40 flex justify-center px-6"
+      style={top ? { top } : undefined}
+    >
       <div
         data-testid="task-island"
         data-open={open}
@@ -987,6 +1140,23 @@ function AttachButton({
 
 type ChatMode = 'daily' | 'intimate';
 
+/** M5 工具调用进度：一轮回复里按发生顺序记录的 tool_call 事件（进度卡 `tool-progress-card` 用） */
+interface ToolCallEvent {
+  id: string;
+  name: string;
+  args?: Record<string, unknown>;
+  status: 'running' | 'done' | 'error';
+}
+
+/** 工具参数摘要：一行、截断（进度卡展示用，不作数据用途） */
+function toolArgsBrief(args?: Record<string, unknown>): string {
+  if (!args) return '';
+  return Object.entries(args)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
+    .join(' · ');
+}
+
 export function ChatPage() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -1005,6 +1175,23 @@ export function ChatPage() {
 
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  /**
+   * A2 草稿不丢：localStorage `blueberry.chatDraft.${convId}`（会话还没加载出来时用 `.new`）。
+   * key 先留空，等下面 effect 按会话 id 对齐后再写，避免把字写进错的 key。
+   */
+  const draftKeyRef = useRef<string>('');
+  const inputLatestRef = useRef('');
+  inputLatestRef.current = input;
+  /** 把输入立刻写进当前会话的草稿 key（不做防抖：刷新/切页/卸载都不丢，localStorage 很小） */
+  const persistDraft = (value: string) => {
+    inputLatestRef.current = value;
+    saveDraft(draftKeyRef.current || draftStorageKey(useChatStore.getState().conversation?.id), value);
+  };
+  /** 发送后清掉当前会话草稿（配合 setInput('')） */
+  const clearDraft = () => {
+    inputLatestRef.current = '';
+    saveDraft(draftKeyRef.current || draftStorageKey(useChatStore.getState().conversation?.id), '');
+  };
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
   const [replyToId, setReplyToId] = useState<string | null>(null);
@@ -1020,6 +1207,14 @@ export function ChatPage() {
   /** 多图堆叠卡片点开的大图查看器（整页、纯色不透明，遵守「点开=新页面」） */
   const [photoView, setPhotoView] = useState<{ urls: string[]; index: number } | null>(null);
   const [artifactOpen, setArtifactOpen] = useState<Artifact | null>(null);
+  /** M6：当前会话的任务与产出物（会话切换 / 流结束后刷新；limit 20） */
+  const [workTasks, setWorkTasks] = useState<WorkTaskDTO[]>([]);
+  const [workArtifacts, setWorkArtifacts] = useState<ArtifactMeta[]>([]);
+  /** M10：工作线程 / 深度研究列表（顶栏入口 + 横幅 + 面板共用；有 running 或面板打开时 4s 轮询） */
+  const [workThreads, setWorkThreads] = useState<WorkThreadDTO[]>([]);
+  const [threadsOpen, setThreadsOpen] = useState(false);
+  /** M6 产出物抽屉：null=关闭；openId=null 表示打开并默认选中第一个 */
+  const [artifactDrawer, setArtifactDrawer] = useState<{ openId: string | null } | null>(null);
   /** 长按菜单里「记进灵感库」的轻提示（1.8s 自己消失，不做全局 toast 系统） */
   const [flash, setFlash] = useState<string | null>(null);
   const flashTimer = useRef<number | null>(null);
@@ -1100,6 +1295,17 @@ export function ChatPage() {
   const longChat = chatMode === 'intimate';
   /** 深度研究：多步搜索 + 读正文 + 引用报告 */
   const [researchMode, setResearchMode] = useState(false);
+  /**
+   * M5 专注模式：进入后本轮对话强制走工具（后端额外注入专注提示词），并显示专注条。
+   * 持久化在 localStorage `blueberry.focusMode`（'focus' | 'daily'，默认 daily）。
+   */
+  const [focusMode, setFocusMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('blueberry.focusMode') === 'focus';
+    } catch {
+      return false;
+    }
+  });
   const toggleChatMode = () => {
     const next: ChatMode = chatMode === 'intimate' ? 'daily' : 'intimate';
     setChatMode(next);
@@ -1158,6 +1364,13 @@ export function ChatPage() {
   }, [stations, stationId, model]);
   const [vision, setVision] = useState<{ model: string | null } | null>(null);
   const [toolStatus, setToolStatus] = useState<string | null>(null);
+  /** M5 工具架面板（+ 面板里的「工具架」）与工具调用进度 */
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [toolEvents, setToolEvents] = useState<ToolCallEvent[]>([]);
+  /** 点工具架「填模板」后置 true：下一条发送强制带工具，只消费一次 */
+  const forceToolsRef = useRef(false);
+  /** /api/tools/center 的三档权限（toolKey → mode）；失败保持 null，工具架照常显示全部项 */
+  const [rackModes, setRackModes] = useState<Record<string, ToolMode> | null>(null);
   const [pendingImages, setPendingImages] = useState<ChatImage[]>([]);
   const [pendingDocs, setPendingDocs] = useState<(ChatDocument & { chars?: number })[]>([]);
   const [stickerOpen, setStickerOpen] = useState(false);
@@ -1167,10 +1380,32 @@ export function ChatPage() {
   /** 礼物面板 tab（2026-11-18 晚参考抖音聊天礼物面板：顶部分类 tab + 4 列格子） */
   const [giftTab, setGiftTab] = useState<'flower' | 'object' | 'keepsake'>('flower');
 
+  /** 打开工具架时拉一次 /api/tools/center 取三档权限；失败则全部按「自动」照常显示 */
+  useEffect(() => {
+    if (!toolsOpen || rackModes) return;
+    let cancelled = false;
+    void getToolsCenter()
+      .then((data) => {
+        if (cancelled) return;
+        const map: Record<string, ToolMode> = {};
+        for (const t of data.tools) map[toolKeyOf(t)] = t.mode;
+        setRackModes(map);
+      })
+      .catch(() => {
+        /* 接口失败：工具架照常显示全部工具项；rackModes 保持 null，下次打开再试 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [toolsOpen, rackModes]);
+
   /** 语音识别（STT）：点麦克风说话，定稿直接发出去。不支持的浏览器点一下走降级提示。 */
   const stt = useSpeechRecognition({
     lang: 'zh-CN',
-    onInterim: (t) => setInput(t),
+    onInterim: (t) => {
+      setInput(t);
+      persistDraft(t);
+    },
     onFinal: (t) => {
       void send(t);
     },
@@ -1203,6 +1438,13 @@ export function ChatPage() {
   const [memoAdded, setMemoAdded] = useState<
     Record<string, { id?: string; title: string; fromWho?: string; toWho?: string }[]>
   >({});
+  /** M7：本次会话里新写入的记忆回执（消息 id → 条数）；纯本地、不持久化 */
+  const [memoryReceipts, setMemoryReceipts] = useState<
+    Record<string, { id: string; content: string }[]>
+  >({});
+  const onMemoryReceipt = (msgId: string, items: { id: string; content: string }[]) => {
+    setMemoryReceipts((prev) => ({ ...prev, [msgId]: items }));
+  };
   const abortRef = useRef<AbortController | null>(null);
   const streamMsgRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -1217,6 +1459,120 @@ export function ChatPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  /**
+   * A2 草稿：会话 id 对齐。首次加载完 / 切会话时先存旧会话草稿，再载入新会话草稿。
+   * - 还没加载到会话时先挂在 `.new` 上，加载完成后把已打的字搬进正式会话 key；
+   * - 真正的切会话：新会话没草稿就清空输入框（旧内容已存回旧 key）。
+   */
+  const draftConvId = conversation?.id ?? null;
+  /** 切会话时把上一轮的工具进度清掉（进度卡不跨会话） */
+  const toolConvIdRef = useRef<string | null>(draftConvId);
+  useEffect(() => {
+    if (toolConvIdRef.current === draftConvId) return;
+    toolConvIdRef.current = draftConvId;
+    setToolEvents([]);
+  }, [draftConvId]);
+  /**
+   * M6：拉当前会话的任务与产出物（limit 20）。
+   * 只接受「最后一次请求」且「仍属于当前会话」的结果，避免慢请求把旧会话的数据盖回来。
+   * 失败静默：任务/产出物是非关键数据，不能打断聊天。
+   */
+  const workSeqRef = useRef(0);
+  const refreshWork = async (convId?: string | null) => {
+    const cid = convId === undefined ? useChatStore.getState().conversation?.id ?? null : convId;
+    if (!cid) {
+      setWorkTasks([]);
+      setWorkArtifacts([]);
+      return;
+    }
+    const seq = ++workSeqRef.current;
+    try {
+      const [tasksRes, artifactsRes] = await Promise.all([
+        getWorkTasks({ conversationId: cid, limit: 20 }),
+        getWorkArtifacts({ conversationId: cid, limit: 20 }),
+      ]);
+      if (seq !== workSeqRef.current) return;
+      if ((useChatStore.getState().conversation?.id ?? null) !== cid) return;
+      setWorkTasks(tasksRes.items ?? []);
+      setWorkArtifacts(artifactsRes.items ?? []);
+    } catch {
+      /* ignore */
+    }
+  };
+  // 进入 / 切换会话：刷新当前会话的任务与产出物（关闭上一个会话的产出物抽屉）
+  useEffect(() => {
+    setArtifactDrawer(null);
+    if (!draftConvId) {
+      setWorkTasks([]);
+      setWorkArtifacts([]);
+      return;
+    }
+    void refreshWork(draftConvId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftConvId]);
+
+  /**
+   * M10：工作线程列表（全局，不限会话；创建时带 conversationId 关联当前会话）。
+   * 只接受最后一次请求的结果，避免慢请求盖掉新数据；失败静默（非关键数据，不打断聊天）。
+   */
+  const threadsSeqRef = useRef(0);
+  const refreshThreads = useCallback(async () => {
+    const seq = ++threadsSeqRef.current;
+    try {
+      const res = await getWorkThreads(50);
+      if (seq !== threadsSeqRef.current) return;
+      setWorkThreads(Array.isArray(res.threads) ? res.threads : []);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  /** 有运行中的线程或面板打开时每 4s 轮询（单一 interval：依赖变化 / 卸载即清理，不会叠多个定时器） */
+  const threadRunningCount = workThreads.filter((t) => t.status === 'running').length;
+  const threadUnreadCount = workThreads.filter((t) => t.unread).length;
+  const threadBannerVisible = isChatView && (threadRunningCount > 0 || threadUnreadCount > 0);
+  useEffect(() => {
+    void refreshThreads();
+  }, [refreshThreads]);
+  useEffect(() => {
+    if (threadRunningCount === 0 && !threadsOpen) return;
+    const timer = window.setInterval(() => {
+      void refreshThreads();
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [threadRunningCount, threadsOpen, refreshThreads]);
+  /** 打开面板：立即刷新一次（面板自身也会对 unread 线程标已读并刷新） */
+  const openThreads = () => {
+    setThreadsOpen(true);
+    void refreshThreads();
+  };
+  useEffect(() => {
+    const nextKey = draftStorageKey(draftConvId);
+    const prevKey = draftKeyRef.current;
+    if (prevKey === nextKey) return;
+    draftKeyRef.current = nextKey;
+    const fromNew = prevKey === '' || prevKey === draftStorageKey(null);
+    // 先保存旧会话当前的输入（还没写进旧 key 的那份也不丢）
+    if (prevKey !== '') saveDraft(prevKey, inputLatestRef.current);
+    let saved = '';
+    try {
+      saved = localStorage.getItem(nextKey) ?? '';
+    } catch {
+      /* ignore */
+    }
+    if (saved) {
+      setInput(saved);
+    } else if (fromNew) {
+      // 会话还没加载完（或还挂在 `.new` 上）就开打了：把已打的字搬进正式会话的草稿
+      if (inputLatestRef.current) saveDraft(nextKey, inputLatestRef.current);
+    } else {
+      // 真正的切会话：新会话没草稿就清空输入框（旧内容已存回旧 key）
+      setInput('');
+    }
+    // `.new` 只是过渡 key：内容已经搬到正式会话（或已加载正式会话草稿）后清掉，别让下次进来闪旧字
+    if (fromNew && nextKey !== draftStorageKey(null)) saveDraft(draftStorageKey(null), '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftConvId]);
 
   // 忌口 / 过敏档案：进聊天就取一次（人设或备忘录改了，重新进页面即生效）
   useEffect(() => {
@@ -1243,6 +1599,46 @@ export function ChatPage() {
   // 对白风格存在 localStorage，store 初始化时就已读好，这里不需要再拉一次
 
   const path = useMemo(() => (conversation ? activePath(conversation) : []), [conversation]);
+
+  /* ---------------- A4 续接卡（主聊） ----------------
+   * 返回页面时：有草稿或最后一条是 assistant → 消息区顶部弹「上次停在这里」。
+   * 「进入本页时已存在的最后一条 id」作为基线：本次会话新发/新生成的 id 不在基线里，
+   * 卡片自然消失（发新消息后不再弹）。关闭 × 把 lastMsgId 记进 localStorage，同一 id 不再弹；
+   * 「接着聊」只本地关，不写库。 */
+  const lastMsg = path.length ? path[path.length - 1] : null;
+  const continueDismissedKey = `blueberry.continueCardDismissed.conv-${conversation?.id ?? 'new'}`;
+  const [continueDismissedId, setContinueDismissedId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(continueDismissedKey);
+    } catch {
+      return null;
+    }
+  });
+  const [continueEntryIds, setContinueEntryIds] = useState<Set<string> | null>(null);
+  const continueEntryRef = useRef<string | null>(null);
+  // 换会话：关闭记录按新会话读，基线重置
+  useEffect(() => {
+    continueEntryRef.current = null;
+    setContinueEntryIds(null);
+    try {
+      setContinueDismissedId(localStorage.getItem(continueDismissedKey));
+    } catch {
+      setContinueDismissedId(null);
+    }
+  }, [continueDismissedKey]);
+  // 会话加载完成后拍一次基线（进入页面时已存在的消息 id 集合）
+  useEffect(() => {
+    if (!loaded || !conversation) return;
+    if (continueEntryRef.current === conversation.id) return;
+    continueEntryRef.current = conversation.id;
+    setContinueEntryIds(new Set(path.map((m) => m.id)));
+    try {
+      setContinueDismissedId(localStorage.getItem(continueDismissedKey));
+    } catch {
+      /* ignore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, conversation, continueDismissedKey]);
 
   /** 通话整屏中间那颗引用气泡：对方最后说的一句话（跳过通话卡那条占位文案） */
   const lastAssistantLine = useMemo(() => {
@@ -1307,6 +1703,43 @@ export function ChatPage() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   };
 
+  /* ---------------- A4 续接卡派生值 / 行为 ---------------- */
+  const continueDraftText = input.trim();
+  const continueDraftSummary = oneLineSummary(input, 30);
+  const continueRecent = path
+    .slice(-3)
+    .map((m) => ({
+      who: m.role === 'user' ? '我' : displayName || 'TA',
+      text: oneLineSummary(m.content ?? '', 28),
+    }))
+    .filter((line) => line.text);
+  // 最后一条是否是「进入本页之后新发的/新生成的」：是 → 续接卡自然消失
+  const continueLastIsNew = continueEntryIds ? !continueEntryIds.has(lastMsg?.id ?? '') : true;
+  const showContinue =
+    loaded &&
+    !!lastMsg &&
+    !busy &&
+    lastMsg.status !== 'streaming' &&
+    !continueLastIsNew &&
+    (!!continueDraftText || lastMsg.role === 'assistant') &&
+    continueDismissedId !== lastMsg.id;
+  /** 「接着聊」：关掉卡 + 滚到底 + focus 输入框（不发送、不调模型、不写库） */
+  const onContinueGo = () => {
+    if (lastMsg) setContinueDismissedId(lastMsg.id);
+    scrollToBottom();
+    inputRef.current?.focus();
+  };
+  /** 关闭 ×：把最后一条 id 记进 localStorage，同一 lastMsgId 不再弹 */
+  const onContinueClose = () => {
+    if (!lastMsg) return;
+    setContinueDismissedId(lastMsg.id);
+    try {
+      localStorage.setItem(continueDismissedKey, lastMsg.id);
+    } catch {
+      /* 隐身模式/存储不可用时仅本次会话关闭 */
+    }
+  };
+
   /**
    * 点消息区：链接交给应用内浏览器；顺手把底部面板收起来（微信点空白也是收面板）。
    * 用容器级代理而不是改 Markdown 组件：改一处就能覆盖所有 <a>。
@@ -1321,9 +1754,10 @@ export function ChatPage() {
       }
       return;
     }
-    if (attachOpen || stickerOpen) {
+    if (attachOpen || stickerOpen || toolsOpen) {
       setAttachOpen(false);
       setStickerOpen(false);
+      setToolsOpen(false);
     }
   };
 
@@ -1436,6 +1870,43 @@ export function ChatPage() {
     flashTimer.current = window.setTimeout(() => setFlash(null), 1800);
   };
 
+  /** M5 专注模式开关：写 localStorage（'focus' | 'daily'），轻提示对齐契约 */
+  const toggleFocusMode = () => {
+    const next = !focusMode;
+    setFocusMode(next);
+    try {
+      localStorage.setItem('blueberry.focusMode', next ? 'focus' : 'daily');
+    } catch {
+      /* ignore */
+    }
+    showFlash(next ? '已进入专注 · 用工具做事' : '回到日常');
+  };
+
+  /**
+   * M5 工具架「填模板」：只把模板填进输入框、不发送；
+   * 置一次性「强制开工具」开关（下一条发送消费一次），聚焦并把光标放到末尾。
+   */
+  const fillFromRack = (item: RackItem) => {
+    const template = item.template;
+    setInput(template);
+    persistDraft(template);
+    forceToolsRef.current = true;
+    setToolsOpen(false);
+    setAttachOpen(false);
+    setStickerOpen(false);
+    showFlash('已填入，补充后发送');
+    window.requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      try {
+        el.setSelectionRange(template.length, template.length);
+      } catch {
+        /* ignore */
+      }
+    });
+  };
+
   /** 「收进心动」用（三十四改）：写穿 momentsStore（本地乐观 + POST /api/moments） */
   const addMoment = useMomentsStore((s) => s.addMoment);
 
@@ -1479,43 +1950,47 @@ export function ChatPage() {
     showFlash('已收进心动');
   };
 
-  // 生成回复：本地意图优先 → 模型流式。context 为模型所见线性历史（以 user 结尾）。
-  const produceReply = async (
-    userText: string,
-    parentId: string,
-    context: ChatPayloadMessage[],
-    documents?: ChatDocument[],
-  ) => {
-    const local = matchLocalIntent(userText);
-    if (local !== null) {
-      await appendMessage({
-        id: uid(),
-        role: 'assistant',
-        content: local,
-        parentId,
-        status: 'done',
-        createdAt: Date.now(),
-      });
-      return;
-    }
-
-    const assistantId = uid();
-    await appendMessage({
-      id: assistantId,
-      role: 'assistant',
-      content: '',
-      parentId,
-      status: 'streaming',
-      createdAt: Date.now(),
-    });
+  /**
+   * 发流式请求 + 接事件（M1：普通回复 /「继续写」/「重试」共用同一套接线）。
+   * 只负责：发请求、把 delta/推理/工具/票卡/礼物/任务事件接到 assistantId 上、收尾落库、复位 busy；
+   * 不负责建消息（调用方先 appendMessage 或复用已有消息）。
+   */
+  const runStream = async ({
+    assistantId,
+    context,
+    userMessageId,
+    intent,
+    documents,
+    forceTools,
+  }: {
+    assistantId: string;
+    context: ChatPayloadMessage[];
+    /** 情绪前置分析的幂等键（普通回复=用户消息 id；继续写=被续写回复所回应的那条 user id） */
+    userMessageId?: string;
+    /** 继续写：让后端允许 messages 末条是 assistant 并追加续写指令 */
+    intent?: 'continue';
+    documents?: ChatDocument[];
+    /** M5 工具架：这条消息强制开工具（只由 send 传一次；继续写/重试不强制） */
+    forceTools?: boolean;
+  }) => {
     setBusy(true);
 
     const controller = new AbortController();
     abortRef.current = controller;
     streamMsgRef.current = assistantId;
     setToolStatus(null);
+    // 新的一轮：清掉上一轮的工具进度（进度卡随本轮实时重建）
+    setToolEvents([]);
+    const forceToolsNow = forceTools === true;
 
     const convId = useChatStore.getState().conversation?.id;
+    // M6：流结束（done / abort / error）后刷新任务与产出物；onDone 与收尾共用一次，避免重复请求
+    let workRefreshed = false;
+    const refreshWorkAfterStream = () => {
+      if (workRefreshed) return;
+      workRefreshed = true;
+      void refreshWork(convId);
+    };
     const trimmed = context.length > 16 ? context.slice(-16) : context;
     /**
      * 把他记得的日常带进对话：把「数据中枢 / 上下文注入」那段上下文作为 system 消息拼在最前面。
@@ -1554,11 +2029,21 @@ export function ChatPage() {
       if (raf) return;
       raf = window.requestAnimationFrame(flushStream);
     };
+    /** 收尾时把还没出结果的工具调用落定：正常→done，出错→error（进度卡停住，不转圈） */
+    const settleToolEvents = (failed = false) => {
+      setToolEvents((prev) => {
+        if (!prev.some((ev) => ev.status === 'running')) return prev;
+        return prev.map((ev) =>
+          ev.status === 'running' ? { ...ev, status: failed ? ('error' as const) : ('done' as const) } : ev,
+        );
+      });
+    };
     await streamChat(payload, {
       signal: controller.signal,
       conversationId: convId,
-      // 后端情绪前置分析拿它做幂等键：同一条用户消息重试时不重复累积
-      userMessageId: parentId,
+      // 后端情绪前置分析拿它做幂等键：普通回复=用户消息 id；继续写=被续写回复的 user 父消息；重试沿用父消息
+      userMessageId,
+      ...(intent ? { intent } : {}),
       model: model ?? undefined,
       stationId: stationId ?? undefined,
       web,
@@ -1566,7 +2051,10 @@ export function ChatPage() {
       chatStyle: chatMode === 'intimate' ? 'immersive' : 'fragmented',
       chatMode,
       // 深聊 = 长对话；日常 = 短对话（不挂工具、纯文本口语回复）
-      longChat: researchMode ? true : longChat,
+      // M5：专注模式 / 工具架强制下也走长对话（后端才挂工具、才注入专注提示词）
+      longChat: researchMode ? true : longChat || focusMode || forceToolsNow,
+      // M5 专注模式：后端额外注入专注提示词（日常模式不传）
+      focus: focusMode || undefined,
       // 项目知识库：只在当前项目里检索
       collectionId: activeProjectId ?? undefined,
       // 深度研究：强制联网 + 多步检索提示词
@@ -1581,15 +2069,15 @@ export function ChatPage() {
         reasonBuf += delta;
         scheduleFlush();
       },
-      onToolCall: (name) => {
+      onToolCall: (name, args) => {
         if (name === 'save_courses') didSaveCourses = true;
-        setToolStatus(
-          name === 'web_search'
-            ? '正在联网搜索…'
-            : name === 'save_courses'
-              ? '正在识别课表…'
-              : `正在调用 ${name}…`,
-        );
+        // 进度卡：之前的 running 标 done，再追加新的 running（toolStatus 只留给非工具类提示）
+        setToolEvents((prev) => {
+          const settled = prev.map((ev) =>
+            ev.status === 'running' ? { ...ev, status: 'done' as const } : ev,
+          );
+          return [...settled, { id: uid(), name, args, status: 'running' as const }];
+        });
       },
       onMemoAdded: (id, title, fromWho, toWho) => {
         setMemoAdded((prev) => ({
@@ -1619,6 +2107,12 @@ export function ChatPage() {
         }));
         useTasksStore.getState().upsert({ id: taskId, title, note, dueAt });
       },
+      onTicketSent: (ticket) => {
+        // 小剧场（夜航船 v4）：后端写完正文后推来票卡快照。挂到这条回复上即时渲染；
+        // 收尾 finalizeMessage 会把 store 里的 ticket 一起序列化进 meta（meta.ticket），刷新后仍在。
+        updateMessage(assistantId, (prev) => ({ ticket, content: prev.content }));
+        setToolStatus(null);
+      },
       onNeedsConfirm: (confirmId, toolName, summary) => {
         setToolStatus(null);
         setConfirming({ confirmId, toolName, summary });
@@ -1626,11 +2120,14 @@ export function ChatPage() {
       onDone: () => {
         flushStream();
         setToolStatus(null);
+        settleToolEvents(false);
         void finalizeMessage(assistantId, { status: 'done' });
+        refreshWorkAfterStream();
       },
       onError: (msg) => {
         flushStream();
         setToolStatus(null);
+        settleToolEvents(true);
         const cur = useChatStore.getState().conversation?.messages.find((m) => m.id === assistantId);
         const content = (cur?.content ? cur.content + '\n\n' : '') + `⚠️ ${msg}`;
         void finalizeMessage(assistantId, { content, status: 'error' });
@@ -1647,13 +2144,137 @@ export function ChatPage() {
     if (cur?.status === 'streaming') {
       await finalizeMessage(assistantId, { status: 'done' });
     }
+    // 收尾兜底：流结束还没落定的工具调用统一标 done（错误路径已在 onError 里标 error）
+    settleToolEvents(false);
+    // M6：abort / error / 正常收尾都在这里兜一次刷新（onDone 已刷过则跳过）
+    refreshWorkAfterStream();
 
     abortRef.current = null;
     streamMsgRef.current = null;
     setBusy(false);
 
-    // 阶段 6：回复完成后后台消化（提取记忆 + 到阈值滚动摘要）
-    autoDigest();
+    // 阶段 6：回复完成后后台消化（提取记忆 + 到阈值滚动摘要）；M7：真写入时挂回执
+    autoDigest(onMemoryReceipt);
+  };
+
+  // 生成回复：本地意图优先 → 模型流式。context 为模型所见线性历史（以 user 结尾）。
+  const produceReply = async (
+    userText: string,
+    parentId: string,
+    context: ChatPayloadMessage[],
+    documents?: ChatDocument[],
+    forceTools?: boolean,
+  ) => {
+    // 夜航船 v4：以 `$` 开头的是小剧场指令（如 `$暂停当前剧情，写一篇…`），必须交给服务端旁路；
+    // 本地意图里的「写一篇…→添加待办」等正则会把它截胡（2026-12-17 QA 发现主聊 `$` 被拦）。
+    // M5 BUG-M5-1（M7 顺带修）：专注模式下不拦截本地意图——工具架「记笔记/记待办/愿望清单/开源项目」
+    // 等以「记…/帮我记…」开头的模板会被 matchLocalIntent 当成待办截胡（只 POST /api/todos、不调工具）；
+    // 专注模式全部交给 /api/chat/stream + 工具循环。日常模式（focusMode=false）M1 本地意图行为不变。
+    const local = focusMode || userText.trim().startsWith('$') ? null : matchLocalIntent(userText);
+    if (local !== null) {
+      await appendMessage({
+        id: uid(),
+        role: 'assistant',
+        content: local,
+        parentId,
+        status: 'done',
+        createdAt: Date.now(),
+      });
+      return;
+    }
+
+    const assistantId = uid();
+    await appendMessage({
+      id: assistantId,
+      role: 'assistant',
+      content: '',
+      parentId,
+      status: 'streaming',
+      createdAt: Date.now(),
+    });
+    await runStream({ assistantId, context, userMessageId: parentId, documents, forceTools });
+  };
+
+  /**
+   * A1-2「继续写」：紧接某条 assistant 回复往下写。
+   * 新助手消息挂在 m 下面（parentId = m.id），上下文 = 从根到 m 的线性路径（末条是 assistant），
+   * 带 intent:'continue' 让后端允许 assistant 结尾；不触发本地意图、不新增 user 消息、不重头。
+   */
+  const continueReply = async (assistantMsg: ChatMessage) => {
+    if (busy || assistantMsg.role !== 'assistant') return;
+    const conv = useChatStore.getState().conversation;
+    if (!conv) return;
+    const assistantId = uid();
+    await appendMessage({
+      id: assistantId,
+      role: 'assistant',
+      content: '',
+      parentId: assistantMsg.id,
+      status: 'streaming',
+      createdAt: Date.now(),
+    });
+    await runStream({
+      assistantId,
+      context: pathTo(conv, assistantMsg.id).map(toPayload),
+      // 情绪前置的幂等键沿用被续写回复所回应的那条 user 消息（没有就留空）
+      userMessageId: assistantMsg.parentId ?? undefined,
+      intent: 'continue',
+    });
+  };
+
+  /**
+   * A3「重试」：复用同一条错误 assistant 消息重新请求，不新建节点、不重发用户消息。
+   * 断网时 appendMessage 的 POST 也可能失败（本地有、库里没行）：流式前顺手按 id 幂等补建
+   * （后端按 id/clientId 去重，已存在就返回已有行），父 user 消息与本回复都补。
+   */
+  const retryFailed = async (m: ChatMessage) => {
+    if (busy || m.role !== 'assistant' || m.status !== 'error') return;
+    const conv = useChatStore.getState().conversation;
+    if (!conv) return;
+    const parentId = m.parentId;
+    const parentMsg = parentId ? conv.messages.find((x) => x.id === parentId) : undefined;
+    // 父消息在本地找不到（极端的加载不完整/悬空）：拿不到用户原话，只能退化为空上下文重试；
+    // 这时若后端拒绝空 messages，会再次落到错误气泡，不会破坏树结构。
+    const parentIsAssistant = parentMsg?.role === 'assistant';
+
+    // 复用 m：清掉旧错误文案与旧推理，回到 streaming（不新增节点）
+    await finalizeMessage(m.id, { content: '', reasoning: '', status: 'streaming' });
+
+    try {
+      // 幂等补建父 user 消息（父是 assistant 时，即「继续写」失败的重试，父消息本就在库里，不用补）
+      if (parentMsg && parentMsg.role === 'user') {
+        await createMessageApi(conv.id, {
+          id: parentMsg.id,
+          role: 'user',
+          content: parentMsg.content,
+          parentId: parentMsg.parentId ?? null,
+          status: 'done',
+          meta: serializeMeta(parentMsg),
+          clientId: parentMsg.id,
+        });
+      }
+      // 幂等补建本 assistant 行（已存在时后端返回已有 id，不会重复插入）
+      await createMessageApi(conv.id, {
+        id: m.id,
+        role: 'assistant',
+        content: '',
+        parentId: parentId ?? null,
+        status: 'streaming',
+        clientId: m.id,
+      });
+    } catch (err) {
+      // 补建失败不挡重试：流式请求还会再试一次；终稿由 finalizeMessage 兜底写回
+      console.error('重试前补建消息失败', err);
+    }
+
+    // 上下文 = 父消息那条路径；父是 assistant（继续写失败）时要带 intent:'continue'，否则后端会拒绝 assistant 结尾
+    const context = parentId ? pathTo(conv, parentId).map(toPayload) : [];
+    await runStream({
+      assistantId: m.id,
+      context,
+      userMessageId: parentIsAssistant ? (parentMsg?.parentId ?? undefined) : (parentId ?? undefined),
+      intent: parentIsAssistant ? 'continue' : undefined,
+    });
   };
 
   // 选择图片 → 上传（读 base64 供模型/展示 + 落盘后端拿 URL）
@@ -1732,6 +2353,7 @@ export function ChatPage() {
     // 通话浮层是整屏的，把「+」/表情面板收掉，挂断后回到干净的聊天页
     setAttachOpen(false);
     setStickerOpen(false);
+    setToolsOpen(false);
     const forced = new URLSearchParams(window.location.search).get('call');
     useCallSession.getState().begin({
       direction: 'outgoing',
@@ -1751,6 +2373,7 @@ export function ChatPage() {
     const contentText = text || (pendingDocs.length ? '请阅读并分析我上传的文件。' : '');
     const docs = pendingDocs;
     setInput('');
+    clearDraft();
 
     const conv = useChatStore.getState().conversation;
     if (!conv) return;
@@ -1792,7 +2415,10 @@ export function ChatPage() {
       ? { ...toPayload(userMsg), content: `（引用 ${quoteMsg.label}）\n${userMsg.content}` }
       : toPayload(userMsg);
     setQuoteMsg(null);
-    await produceReply(contentText, userMsg.id, [...base, payloadUser], docs);
+    // 工具架「填模板」置的一次性开关：只随这条消息强制开工具，发完即清
+    const forceTools = forceToolsRef.current;
+    forceToolsRef.current = false;
+    await produceReply(contentText, userMsg.id, [...base, payloadUser], docs, forceTools);
   };
 
   /**
@@ -1889,12 +2515,20 @@ export function ChatPage() {
   };
 
   // 重新生成：为该 assistant 建 sibling（同 parentId），旧回复保留。
+  // M1 边界（2026-12-17 复查）：父节点是 assistant 的消息 = 「继续写」出来的续写节点。
+  // 重写它 = 在父助手下面再生成一个续写兄弟（带 intent:'continue'，旧续写节点保留可切换），
+  // 不能走 produceReply：否则上下文末条是 assistant 却没带 intent（后端拒绝），
+  // 而且会拿助手正文去跑 matchLocalIntent / `$` 判断，命中时被截胡成一条假回复、重写直接坏掉。
   const regenerate = async (assistantMsg: ChatMessage) => {
     if (busy || !conversation) return;
     const parentId = assistantMsg.parentId;
     if (!parentId) return;
     const parentMsg = conversation.messages.find((m) => m.id === parentId);
     if (!parentMsg) return;
+    if (parentMsg.role === 'assistant') {
+      await continueReply(parentMsg);
+      return;
+    }
     await produceReply(
       parentMsg.content,
       parentId,
@@ -1993,6 +2627,27 @@ export function ChatPage() {
     }
   };
 
+  /** M6：当前会话最新任务（按 createdAt 最大；done/cancelled 也显示，直到有更新的任务） */
+  const latestTask = useMemo(() => {
+    let best: WorkTaskDTO | null = null;
+    for (const t of workTasks) if (!best || t.createdAt > best.createdAt) best = t;
+    return best;
+  }, [workTasks]);
+  /** 挂在最新任务下的产出物：优先按 taskId 匹配；模型没带 taskId 时用「任务创建之后」的产出物兜底 */
+  const taskArtifacts = useMemo(() => {
+    if (!latestTask) return [] as ArtifactMeta[];
+    const linked = workArtifacts.filter((a) => a.taskId === latestTask.id);
+    if (linked.length) return linked;
+    return workArtifacts.filter((a) => !a.taskId && a.createdAt >= latestTask.createdAt);
+  }, [latestTask, workArtifacts]);
+  /** M10：横幅文案（为 0 的段省略；如「工作线程：1 个在跑 · 2 个待查看」） */
+  const threadBannerText = `工作线程：${[
+    threadRunningCount > 0 ? `${threadRunningCount} 个在跑` : null,
+    threadUnreadCount > 0 ? `${threadUnreadCount} 个待查看` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')}`;
+
   return (
     <div
       className="relative flex h-full flex-col bg-chat-bg text-foreground"
@@ -2025,8 +2680,19 @@ export function ChatPage() {
           </div>,
           document.body,
         )}
-      {/* 灵动岛（三十五改）：有未完成小任务时亮在顶栏正下方，点开展开操作 */}
-      {isChatView && <TaskIsland />}
+      {/* 灵动岛（三十五改）：有未完成小任务时亮在顶栏正下方，点开展开操作。
+          M10：工作线程横幅出现时下移，保证「横幅在顶栏下方、任务岛上方」互不遮挡 */}
+      {isChatView && (
+        <TaskIsland
+          top={
+            threadBannerVisible
+              ? focusMode
+                ? 'calc(var(--safe-t, 0px) + 188px)'
+                : 'calc(var(--safe-t, 0px) + 146px)'
+              : undefined
+          }
+        />
+      )}
       {/* 顶栏（2026-11-09）：**悬浮置顶在聊天消息之上**，自身不带任何底色 / 遮罩，
           消息滚动时会从按钮与头像后面透出来。用 absolute 脱离文档流，消息区靠等高 pt 让开首屏。
           pointer-events-none + 各按钮 pointer-events-auto：空白处的点击照样能落到底下的气泡上。
@@ -2035,7 +2701,7 @@ export function ChatPage() {
       {isChatView && (
       <div
         data-testid="chat-topbar"
-        className="pointer-events-none absolute inset-x-0 top-0 z-30 flex min-h-[104px] items-center gap-2.5 bg-transparent px-4"
+        className="pointer-events-none absolute inset-x-0 top-0 z-30 flex min-h-[104px] items-center gap-2.5 bg-transparent px-3 sm:px-4"
         // 刘海 / 挖孔 / 全屏时把按钮往下压，别被状态栏盖住（普通标签页 --safe-t = 0，布局不变）
         style={{ paddingTop: 'var(--safe-t, 0px)' }}
       >
@@ -2061,6 +2727,7 @@ export function ChatPage() {
           onBeforeOpen={() => {
             setAttachOpen(false);
             setStickerOpen(false);
+            setToolsOpen(false);
           }}
         />
         {/* 对话模式：日常短气泡 / 私密深聊长气泡；一个按钮切换 */}
@@ -2111,14 +2778,20 @@ export function ChatPage() {
               type="button"
               onClick={() => setMoodOpen((v) => !v)}
               data-mood-popover-keep
+              data-testid="chat-mood"
               aria-label={`看看${ownerName}现在的心情`}
               title={`看看${ownerName}现在的心情`}
-              className={cn(
-                'absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full border-2 border-chat-bar bg-chat-bar transition',
-                moodOpen && 'ring-2 ring-chat-accent/60',
-              )}
+              className="absolute -bottom-3 -right-3 flex h-9 w-9 items-center justify-center rounded-full"
             >
-              <ConnDot />
+              {/* P2-1：视觉红点仍是 12×12，但命中区扩到 36×36（想点心情时不用瞄准） */}
+              <span
+                className={cn(
+                  'flex h-3 w-3 items-center justify-center rounded-full border-2 border-chat-bar bg-chat-bar transition',
+                  moodOpen && 'ring-2 ring-chat-accent/60',
+                )}
+              >
+                <ConnDot />
+              </span>
             </button>
             {playing && (
               <svg
@@ -2134,27 +2807,50 @@ export function ChatPage() {
               </svg>
             )}
           </span>
-          <button
-            type="button"
-            onClick={() => navigate('/xinchao')}
-            data-testid="chat-title-btn"
-            aria-label="进入心潮"
-            title={`进入${ownerName}的心潮`}
-            style={{ background: 'transparent', border: 'none', boxShadow: 'none' }}
-            className={cn(
-              'pointer-events-auto mt-1 flex max-w-[180px] items-center gap-1 rounded-full px-1.5 py-0.5 transition',
-              'hover:bg-chat-line/70 active:scale-[0.98]',
-              'focus:outline-none focus-visible:ring-2 focus-visible:ring-chat-accent/60',
-            )}
-          >
-            <span
-              data-testid="chat-title"
-              className="min-w-0 max-w-[150px] truncate text-[15px] font-semibold tracking-tight text-foreground md:max-w-[360px]"
+          {/* M5 名字行：名字（进心潮） + 专注开关（紧挨在右侧；390 宽下收窄，避免顶到左右按钮组） */}
+          <div className="mt-1 flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => navigate('/xinchao')}
+              data-testid="chat-title-btn"
+              aria-label="进入心潮"
+              title={`进入${ownerName}的心潮`}
+              style={{ background: 'transparent', border: 'none', boxShadow: 'none' }}
+              className={cn(
+                'pointer-events-auto flex min-h-8 max-w-[180px] items-center gap-1 rounded-full px-2 py-1 transition',
+                'hover:bg-chat-line/70 active:scale-[0.98]',
+                'focus:outline-none focus-visible:ring-2 focus-visible:ring-chat-accent/60',
+              )}
             >
-              {displayName || '白起'}
-            </span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-chat-meta" aria-hidden />
-          </button>
+              <span
+                data-testid="chat-title"
+                className="min-w-0 max-w-[150px] truncate text-[15px] font-semibold tracking-tight text-foreground md:max-w-[360px]"
+              >
+                {displayName || '白起'}
+              </span>
+              <ChevronDown
+                className="hidden h-3.5 w-3.5 shrink-0 text-chat-meta min-[430px]:inline"
+                aria-hidden
+              />
+            </button>
+            <button
+              type="button"
+              onClick={toggleFocusMode}
+              aria-label={focusMode ? '专注中，点击回到日常' : '进入专注模式'}
+              aria-pressed={focusMode}
+              title={focusMode ? '专注中，点击回到日常' : '进入专注模式'}
+              data-testid="chat-focus-toggle"
+              data-focus={focusMode ? 'focus' : 'daily'}
+              className={cn(
+                'pointer-events-auto flex h-8 shrink-0 items-center justify-center rounded-full border px-2 text-[11px] font-medium shadow-md backdrop-blur-md transition active:scale-95',
+                focusMode
+                  ? 'border-chat-accent/50 bg-chat-accent/15 text-chat-accent'
+                  : 'border-chat-line bg-chat-pill text-chat-meta hover:bg-chat-line',
+              )}
+            >
+              {focusMode ? '专注中' : '专注'}
+            </button>
+          </div>
 
           {pokeText && (
             <span className="pointer-events-none absolute top-[calc(100%+7px)] whitespace-nowrap rounded-full border border-chat-line bg-chat-pill/95 px-3 py-1 text-[10.5px] text-chat-meta shadow-sm backdrop-blur-md">
@@ -2162,29 +2858,151 @@ export function ChatPage() {
             </span>
           )}
         </div>
-        {/* 右侧按钮组：通话 + 搜索（设计稿布局：礼物盒挪进「+」面板，顶栏不堆按钮） */}
-        <div className="ml-auto flex shrink-0 items-center gap-2.5">
+        {/* 右侧按钮组：通话 + 搜索 ｜ 工作线程（M10） + 工作台 + 产出物（M6）。
+            P2-1/P2-7：视觉圆钮仍随视口 24/28/32/36px（<384 / 384–443 / ≥444 / ≥640，间距 2/4/10px），
+            布局占位与原先完全一致（390/360 不挤占居中头像）；按钮本身统一 40×40 命中区，
+            用负 margin 抵消额外占位；图标尺寸统一，≥640 在「搜索」与「工作线程」间加一条分组细线。 */}
+        <div className="ml-auto flex shrink-0 items-center gap-0.5 min-[444px]:gap-1 sm:gap-2.5">
           <button
             type="button"
             onClick={() => startCall('voice')}
             aria-label="语音通话"
             title="语音通话"
             data-testid="chat-call"
-            className="pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition hover:bg-chat-line active:scale-95"
+            className="pointer-events-auto group -m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full min-[384px]:-m-1.5 min-[444px]:-m-1 sm:-m-0.5"
           >
-            <Phone className="h-[18px] w-[18px]" />
+            <span className="flex h-6 w-6 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition group-hover:bg-chat-line group-active:scale-95 min-[384px]:h-7 min-[384px]:w-7 min-[444px]:h-8 min-[444px]:w-8 sm:h-9 sm:w-9">
+              <Phone className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="搜索记录"
             title="搜索记录"
-            className="pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition hover:bg-chat-line active:scale-95"
+            data-testid="chat-search"
+            className="pointer-events-auto group -m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full min-[384px]:-m-1.5 min-[444px]:-m-1 sm:-m-0.5"
           >
-            <Search className="h-[18px] w-[18px]" />
+            <span className="flex h-6 w-6 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition group-hover:bg-chat-line group-active:scale-95 min-[384px]:h-7 min-[384px]:w-7 min-[444px]:h-8 min-[444px]:w-8 sm:h-9 sm:w-9">
+              <Search className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+            </span>
+          </button>
+          {/* 分组细线：通话/搜索 与 工作线程/工作台/产出 之间（只在 ≥640 有富余空间时显示，444–639 不加宽以免顶到头像） */}
+          <span aria-hidden className="mx-0.5 hidden h-4 w-px shrink-0 bg-chat-line sm:block" />
+          {/* M10 工作线程入口：有运行中或待查看线程时亮小圆点；`running>0 || unread>0` */}
+          <button
+            type="button"
+            onClick={openThreads}
+            aria-label="工作线程"
+            title="工作线程"
+            data-testid="chat-threads"
+            data-running={threadRunningCount}
+            data-unread={threadUnreadCount}
+            className="pointer-events-auto group -m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full min-[384px]:-m-1.5 min-[444px]:-m-1 sm:-m-0.5"
+          >
+            <span className="relative flex h-6 w-6 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition group-hover:bg-chat-line group-active:scale-95 min-[384px]:h-7 min-[384px]:w-7 min-[444px]:h-8 min-[444px]:w-8 sm:h-9 sm:w-9">
+              <GitBranch className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+              {threadBannerVisible && (
+                <span
+                  data-testid="chat-threads-dot"
+                  aria-hidden
+                  className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-chat-accent ring-2 ring-chat-pill"
+                />
+              )}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/workbench')}
+            aria-label="工作台"
+            title="工作台"
+            data-testid="chat-workbench"
+            className="pointer-events-auto group -m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full min-[384px]:-m-1.5 min-[444px]:-m-1 sm:-m-0.5"
+          >
+            <span className="flex h-6 w-6 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition group-hover:bg-chat-line group-active:scale-95 min-[384px]:h-7 min-[384px]:w-7 min-[444px]:h-8 min-[444px]:w-8 sm:h-9 sm:w-9">
+              <Briefcase className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+            </span>
+          </button>
+          {/* M6 产出物入口：数量 = 当前会话 artifacts 数；0 也可点，进去是空态 */}
+          <button
+            type="button"
+            onClick={() => setArtifactDrawer({ openId: null })}
+            aria-label={`产出物（${workArtifacts.length}）`}
+            title="产出物"
+            data-testid="chat-artifacts"
+            data-count={workArtifacts.length}
+            className="pointer-events-auto group -m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full min-[384px]:-m-1.5 min-[444px]:-m-1 sm:-m-0.5"
+          >
+            <span className="relative flex h-6 w-6 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition group-hover:bg-chat-line group-active:scale-95 min-[384px]:h-7 min-[384px]:w-7 min-[444px]:h-8 min-[444px]:w-8 sm:h-9 sm:w-9">
+              <span className="sr-only">产出物</span>
+              <FileText className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+              <span
+                data-testid="chat-artifacts-count"
+                className="absolute -right-0.5 -top-0.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full bg-chat-accent px-1 text-[9px] font-semibold leading-none text-chat-accent-fg shadow-sm"
+              >
+                {workArtifacts.length > 99 ? '99+' : workArtifacts.length}
+              </span>
+            </span>
           </button>
         </div>
       </div>
+      )}
+
+      {/* M10 工作线程横幅：顶栏正下方、任务岛上方；有运行中或待查看线程时出现，不遮输入区（消息区 pt 同步让出） */}
+      {isChatView && threadBannerVisible && (
+        <div
+          data-testid="chat-thread-banner"
+          className="pointer-events-none absolute inset-x-0 z-30 px-4"
+          style={{ top: 'calc(var(--safe-t, 0px) + 104px)' }}
+        >
+          <div className="pointer-events-auto mx-auto flex h-9 w-full max-w-[430px] items-center gap-2 rounded-full border border-chat-line bg-chat-pill/95 px-3 text-[12px] text-chat-pill-fg shadow-md backdrop-blur-md">
+            <GitBranch className="h-3.5 w-3.5 shrink-0 text-chat-accent" aria-hidden />
+            <span data-testid="chat-thread-banner-text" className="min-w-0 flex-1 truncate">
+              {threadBannerText}
+            </span>
+            <button
+              type="button"
+              onClick={openThreads}
+              data-testid="chat-thread-open"
+              className="shrink-0 rounded-full bg-chat-accent/15 px-2 py-1 text-[11px] font-medium text-chat-accent transition hover:bg-chat-accent/25 active:scale-95"
+            >
+              查看
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* M5 专注条：专注模式时贴在顶栏正下方（不占顶栏高度、不遮首条消息——消息区 pt 会同步让出这条）；点「回日常」退出 */}
+      {isChatView && focusMode && (
+        <div
+          data-testid="focus-bar"
+          className="pointer-events-none absolute inset-x-0 z-30 px-4"
+          style={{ top: threadBannerVisible ? 'calc(var(--safe-t, 0px) + 146px)' : 'calc(var(--safe-t, 0px) + 104px)' }}
+        >
+          <div className="pointer-events-auto mx-auto flex h-9 w-full max-w-[430px] items-center gap-2 rounded-full border border-chat-accent/30 bg-chat-pill/95 px-3 text-[12px] text-chat-pill-fg shadow-md backdrop-blur-md">
+            <Target className="h-3.5 w-3.5 shrink-0 text-chat-accent" aria-hidden />
+            <span className="shrink-0 font-medium text-chat-accent">专注中</span>
+            <span className="min-w-0 flex-1 truncate text-chat-meta">
+              {toolStatus ?? '用工具做事 · 任务与产出会出现在消息区'}
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('/workbench')}
+              data-testid="chat-focus-workbench"
+              className="shrink-0 rounded-full border border-chat-line px-2 py-1 text-[11px] font-medium text-chat-pill-fg transition hover:bg-chat-line active:scale-95"
+            >
+              工作台
+            </button>
+            <button
+              type="button"
+              onClick={toggleFocusMode}
+              data-testid="chat-focus-exit"
+              className="shrink-0 rounded-full bg-chat-accent/15 px-2 py-1 text-[11px] font-medium text-chat-accent transition hover:bg-chat-accent/25 active:scale-95"
+            >
+              回日常
+            </button>
+          </div>
+        </div>
       )}
 
       {/* 心情浮层：点头像蹦出，点空白 / Esc / 再点头像关闭（数据用心潮，无遮罩不挡聊天） */}
@@ -2209,7 +3027,8 @@ export function ChatPage() {
           // 顶部留 104px 给悬浮顶栏，再叠一层安全区，消息不会被刘海/状态栏切掉；
           // 底部留 96px 给输入条，同样叠一层手势条安全区，最后一条消息不会被盖住
           style={{
-            paddingTop: 'calc(104px + var(--safe-t, 0px))',
+            // M5 专注条打开时多让出 40px；M10 工作线程横幅出现时再让出 42px，首条消息不被压住
+            paddingTop: `calc(${104 + (focusMode ? 40 : 0) + (threadBannerVisible ? 42 : 0)}px + var(--safe-t, 0px))`,
             paddingBottom: 'calc(96px + var(--safe-b, 0px))',
           }}
         >
@@ -2220,6 +3039,35 @@ export function ChatPage() {
           </div>
         ) : (
           <>
+          {/* M6 任务卡：当前会话最新任务（任何状态都显示，直到有更新的任务）；无任务不渲染占位 */}
+          {latestTask && (
+            <TaskCard
+              key={latestTask.id}
+              task={latestTask}
+              mode="chat"
+              artifacts={taskArtifacts}
+              onUpdated={(next) => {
+                setWorkTasks((prev) =>
+                  prev.some((t) => t.id === next.id)
+                    ? prev.map((t) => (t.id === next.id ? next : t))
+                    : [next, ...prev],
+                );
+                void refreshWork(next.conversationId ?? draftConvId);
+              }}
+              onError={(msg) => showFlash(msg)}
+              onArtifactOpen={(aid) => setArtifactDrawer({ openId: aid })}
+            />
+          )}
+          {/* A4 续接卡：消息列表顶部；不改变默认滚到底部的行为 */}
+          {showContinue && lastMsg && (
+            <ContinueCard
+              draft={continueDraftSummary}
+              recent={continueRecent}
+              goLabel="接着聊"
+              onGo={onContinueGo}
+              onClose={onContinueClose}
+            />
+          )}
           {path.map((m, i) => {
             // 跨天时在气泡之间插入居中日期分隔
             const prev = i > 0 ? path[i - 1] : null;
@@ -2481,13 +3329,45 @@ export function ChatPage() {
                               </div>
                             )
                           )}
-                          {m.content}
+                          {m.role === 'user' ? renderDollarContent(m.content) : m.content}
                         </>
                       )}
                     </div>
                     )}
                   </MsgRow>
+                  {/* 小剧场票卡（夜航船 v4）：AI 递来的船票挂在回复气泡下方，整卡可点去读/回内页 */}
+                  {m.role === 'assistant' && m.ticket && (
+                    <div className="mt-2 w-full max-w-[336px]">
+                      <ChatTicketCard ticket={m.ticket} />
+                    </div>
+                  )}
+                  {/* A3 重试：错误气泡下方一键重来（复用同一条 assistant 消息，不新增节点） */}
+                  {m.role === 'assistant' && m.status === 'error' && (
+                    <div className="mt-1.5 flex items-center pl-1">
+                      <button
+                        type="button"
+                        data-testid="chat-retry"
+                        disabled={busy}
+                        onClick={() => void retryFailed(m)}
+                        className="inline-flex items-center gap-1 rounded-full border border-chat-line bg-chat-pill px-2.5 py-1 text-[11px] text-chat-pill-fg shadow-sm transition hover:bg-chat-line active:scale-95 disabled:opacity-50"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        重试
+                      </button>
+                    </div>
+                  )}
                 </div>
+
+                {/* M7：自动提炼的记忆回执（挂在这条 assistant 消息下方；查看 / 忘掉） */}
+                {m.role === 'assistant' && (memoryReceipts[m.id]?.length ?? 0) > 0 && (
+                  <div className="mt-1 pl-1">
+                    <MemoryReceipt
+                      scope="main"
+                      ids={(memoryReceipts[m.id] ?? []).map((it) => it.id)}
+                      items={memoryReceipts[m.id] ?? []}
+                    />
+                  </div>
+                )}
 
                 {/* 已记入备忘录提示 */}
                 {m.role === 'assistant' && (memoAdded[m.id]?.length ?? 0) > 0 && (
@@ -2642,8 +3522,18 @@ export function ChatPage() {
                           }}
                         />
                         <MenuAction
+                          icon={<ArrowDown className="h-3.5 w-3.5" />}
+                          label="继续写"
+                          testid="chat-menu-continue"
+                          onClick={() => {
+                            closeMenu();
+                            void continueReply(m);
+                          }}
+                        />
+                        <MenuAction
                           icon={<RefreshCw className="h-3.5 w-3.5" />}
-                          label="单条重新生成"
+                          label="重写"
+                          testid="chat-menu-rewrite"
                           onClick={() => {
                             closeMenu();
                             void regenerate(m);
@@ -2663,6 +3553,7 @@ export function ChatPage() {
                       danger
                       icon={<Trash2 className="h-3.5 w-3.5" />}
                       label="删除单次消息"
+                      testid="chat-menu-delete-one"
                       onClick={() => {
                         closeMenu();
                         void removeOne(m.id);
@@ -2671,7 +3562,8 @@ export function ChatPage() {
                     <MenuAction
                       danger
                       icon={<Trash2 className="h-3.5 w-3.5" />}
-                      label="删除"
+                      label="删除这条及后续"
+                      testid="chat-menu-delete-subtree"
                       onClick={() => {
                         closeMenu();
                         void removeSubtree(m.id);
@@ -2778,6 +3670,62 @@ export function ChatPage() {
             <span className="truncate">{toolStatus}</span>
           </div>
         )}
+        {/* M5 工具调用进度卡：有 tool_call 时在输入区上方实时显示；本轮结束保留到下一轮发送 / 切会话 */}
+        {toolEvents.length > 0 && (
+          <div
+            data-testid="tool-progress-card"
+            className="mx-auto mb-2 w-full max-w-3xl rounded-2xl border border-chat-line bg-chat-pill/95 px-3 py-2 text-xs text-chat-pill-fg shadow-sm backdrop-blur-md"
+          >
+            <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-chat-meta">
+              <Wrench className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>工具调用</span>
+              {busy && <Loader2 className="h-3 w-3 animate-spin" aria-hidden />}
+            </div>
+            <ul className="flex flex-col gap-1">
+              {toolEvents.map((ev, i) => {
+                const waiting = ev.status === 'running' && confirming?.toolName === ev.name;
+                const brief = toolArgsBrief(ev.args);
+                return (
+                  <li
+                    key={ev.id}
+                    data-testid={`tool-event-${i}`}
+                    data-status={ev.status}
+                    data-tool={ev.name}
+                    className="flex min-w-0 items-center gap-1.5"
+                  >
+                    {ev.status === 'running' ? (
+                      waiting ? (
+                        <Timer className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden />
+                      ) : (
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-chat-accent" aria-hidden />
+                      )
+                    ) : ev.status === 'done' ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" aria-hidden />
+                    ) : (
+                      <XCircle className="h-3.5 w-3.5 shrink-0 text-red-500" aria-hidden />
+                    )}
+                    <span className="shrink-0 font-medium">{toolLabel(ev.name)}</span>
+                    {brief && <span className="min-w-0 flex-1 truncate text-[11px] text-chat-meta">{brief}</span>}
+                    <span
+                      className={cn(
+                        'ml-auto shrink-0 text-[11px]',
+                        waiting
+                          ? 'text-amber-500'
+                          : ev.status === 'running'
+                            ? 'text-chat-accent'
+                            : ev.status === 'done'
+                              ? 'text-emerald-500'
+                              : 'text-red-500',
+                      )}
+                    >
+                      {waiting ? '等待确认…' : ev.status === 'running' ? '执行中…' : ev.status === 'done' ? '已完成' : '失败'}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
         {replyToId && (
           <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-full bg-chat-pill px-3 py-1.5 text-xs text-chat-pill-fg shadow-sm">
             <span className="flex-1 truncate">正在回复这条消息…</span>
@@ -2826,11 +3774,15 @@ export function ChatPage() {
           </div>
         )}
         {confirming && (
-          <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-chat-pill-fg">
+          <div
+            data-testid="confirm-bar"
+            className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-chat-pill-fg"
+          >
             <span className="min-w-0 flex-1 leading-relaxed break-words">⏸ 需要确认：{confirming.summary}</span>
             <button
               type="button"
               onClick={() => void answerConfirm('allow')}
+              data-testid="confirm-allow"
               className="flex shrink-0 items-center gap-1 rounded-full bg-chat-accent px-2 py-1 text-xs text-chat-accent-fg"
             >
               <Check className="h-3 w-3" /> 允许
@@ -2838,6 +3790,7 @@ export function ChatPage() {
             <button
               type="button"
               onClick={() => void answerConfirm('deny')}
+              data-testid="confirm-deny"
               className="flex shrink-0 items-center gap-1 rounded-full bg-chat-pill px-2 py-1 text-xs text-chat-pill-fg shadow-sm"
             >
               <X className="h-3 w-3" /> 拒绝
@@ -2891,11 +3844,16 @@ export function ChatPage() {
                 ref={inputRef}
                 data-testid="chat-input"
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setInput(v);
+                  persistDraft(v);
+                }}
                 onFocus={() => {
                   // 微信：一聚焦输入框就收面板（那边是弹键盘，这边没有键盘概念）
                   setAttachOpen(false);
                   setStickerOpen(false);
+                  setToolsOpen(false);
                   // 移动端：键盘弹起会把可视区压矮，等它动画结束再贴底，
                   // 否则按旧高度算出来的滚动位置会让最后一条消息被挡住。
                   window.setTimeout(() => {
@@ -2941,17 +3899,20 @@ export function ChatPage() {
                 onClick={() => {
                   setAttachOpen((v) => !v);
                   setStickerOpen(false);
+                  setToolsOpen(false);
                 }}
                 aria-label="更多功能"
-                aria-expanded={attachOpen}
+                aria-expanded={attachOpen || toolsOpen}
                 title="更多功能"
                 data-testid="chat-attach"
                 className={cn(
                   'flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-chat-line shadow-md transition active:scale-95',
-                  attachOpen ? 'bg-chat-me text-chat-me-fg' : 'bg-chat-pill text-chat-pill-fg hover:bg-chat-line',
+                  attachOpen || toolsOpen
+                    ? 'bg-chat-me text-chat-me-fg'
+                    : 'bg-chat-pill text-chat-pill-fg hover:bg-chat-line',
                 )}
               >
-                <Plus className={cn('h-5 w-5 transition-transform', attachOpen && 'rotate-45')} />
+                <Plus className={cn('h-5 w-5 transition-transform', (attachOpen || toolsOpen) && 'rotate-45')} />
               </button>
             )}
           </div>
@@ -2962,10 +3923,10 @@ export function ChatPage() {
       {/* ===== 底部面板（设计稿：白色纸面上滑，顶部一撮抓手） =====
           两个面板共用同一块白纸底，来回切不会把消息区顶得一跳一跳。
           内容收进 max-w-[430px]，手机上铺满、桌面端不散。 */}
-      {(attachOpen || stickerOpen) && (
+      {(attachOpen || stickerOpen || toolsOpen) && (
         <div
           data-testid="chat-bottom-panel"
-          data-panel={attachOpen ? 'attach' : 'sticker'}
+          data-panel={attachOpen ? 'attach' : stickerOpen ? 'sticker' : 'tools'}
           className={cn(
             'flex absolute inset-x-0 bottom-[80px] z-[31] flex-col rounded-t-[26px] bg-chat-sheet pb-[env(safe-area-inset-bottom)]',
             // 表情包要给格子留出高度；「+」面板按内容自适应（设计稿本来就矮一截）
@@ -3007,6 +3968,30 @@ export function ChatPage() {
                       setGiftSheetOpen(true);
                     }}
                   />
+                  <AttachButton
+                    icon={<Clapperboard className="h-6 w-6" />}
+                    label="小剧场"
+                    testid="attach-theater"
+                    onClick={() => {
+                      // 夜航船 v4：小剧场走 `$` 指令——收面板、预填指令、聚焦输入框（已聚焦时也把光标放末尾）
+                      setAttachOpen(false);
+                      setStickerOpen(false);
+                      const prefill = '$暂停当前剧情，写一篇';
+                      setInput(prefill);
+                      persistDraft(prefill);
+                      // 同步 focus（移动端要在手势里聚焦才会弹键盘）；光标位置下一帧再钳到末尾
+                      inputRef.current?.focus();
+                      window.requestAnimationFrame(() => {
+                        const el = inputRef.current;
+                        if (!el) return;
+                        try {
+                          el.setSelectionRange(prefill.length, prefill.length);
+                        } catch {
+                          /* 某些输入法/浏览器不支持时忽略，聚焦本身已够 */
+                        }
+                      });
+                    }}
+                  />
                   <AttachButton icon={<Image className="h-6 w-6" />} label="图片" onClick={() => fileRef.current?.click()} />
                   <AttachButton icon={<Camera className="h-6 w-6" />} label="拍照" onClick={() => cameraRef.current?.click()} />
                   <AttachButton
@@ -3032,20 +4017,117 @@ export function ChatPage() {
                       else stt.start();
                     }}
                   />
+                  {/* M5 工具架：点开底部工具面板（填模板不发送） */}
+                  <AttachButton
+                    icon={<Wrench className="h-6 w-6" />}
+                    label="工具架"
+                    testid="attach-tools"
+                    onClick={() => {
+                      setAttachOpen(false);
+                      setStickerOpen(false);
+                      setToolsOpen(true);
+                    }}
+                  />
                   {/* 对白风格入口在顶栏汉堡右边（chat-style-pill），这里不再重复 */}
                 </div>
-                <p className="mt-3 text-center text-[11px] text-chat-meta">表情包可继续导入 · 长按可管理</p>
+                <p className="mt-3 text-center text-[11px] text-chat-meta">
+                  表情包可继续导入 · 长按可管理 · 工具架在最后一格
+                </p>
               </div>
-            ) : (
+            ) : stickerOpen ? (
               <Suspense fallback={null}>
                 <StickerPanel onPick={(emoji) => void sendSticker(emoji)} />
               </Suspense>
+            ) : (
+              /* M5 工具架：静态清单 + 模板；点一下只填输入框不发送；权限来自 /api/tools/center（失败照常显示全部） */
+              <div data-testid="tools-panel" className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-2">
+                <div className="mx-auto w-full max-w-[430px]">
+                  <div className="mb-1.5 flex items-center gap-2">
+                    <Wrench className="h-4 w-4 shrink-0 text-chat-accent" aria-hidden />
+                    <span className="shrink-0 text-[13px] font-semibold text-chat-pill-fg">工具架</span>
+                    <span className="min-w-0 flex-1 truncate text-[11px] text-chat-meta">
+                      点一下填入意图，补充后发送
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/workbench?tab=tools')}
+                      data-testid="rack-center"
+                      className="shrink-0 rounded-full border border-chat-line px-2 py-1 text-[11px] font-medium text-chat-pill-fg transition hover:bg-chat-line active:scale-95"
+                    >
+                      能力与权限
+                    </button>
+                  </div>
+                  <div className="scrollbar-thin max-h-[44vh] overflow-y-auto pb-1">
+                    {TOOL_RACK_GROUPS.map((group) => {
+                      const items = group.items.filter((item) => {
+                        if (!rackModes) return true;
+                        return rackModes[`${item.kind}:${item.toolName}`] !== 'off';
+                      });
+                      if (items.length === 0) return null;
+                      const GroupIcon = group.icon;
+                      return (
+                        <div key={group.key} className="mb-2.5 last:mb-0">
+                          <div className="mb-1.5 flex items-center gap-1.5 px-0.5 text-[11px] font-medium text-chat-meta">
+                            <GroupIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                            <span>{group.title}</span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {items.map((item) => {
+                              const mode = rackModes?.[`${item.kind}:${item.toolName}`];
+                              const Icon = item.icon;
+                              return (
+                                <button
+                                  key={item.key}
+                                  type="button"
+                                  data-testid={`rack-${item.key}`}
+                                  data-tool-name={item.toolName}
+                                  data-mode={mode ?? 'auto'}
+                                  title={`${item.hint} · ${item.toolName}`}
+                                  onClick={() => fillFromRack(item)}
+                                  className="relative flex min-h-[54px] flex-col items-start justify-center gap-0.5 rounded-2xl border border-chat-line bg-chat-pill px-2.5 py-2 text-left transition hover:bg-chat-line active:scale-[0.97]"
+                                >
+                                  <span className="flex w-full items-center gap-1.5">
+                                    {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-chat-accent" aria-hidden />}
+                                    <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-chat-pill-fg">
+                                      {item.label}
+                                    </span>
+                                    <ChevronRight className="h-3 w-3 shrink-0 text-chat-meta" aria-hidden />
+                                  </span>
+                                  <span className="w-full truncate text-[10px] text-chat-meta">{item.hint}</span>
+                                  {mode === 'ask' && (
+                                    <span className="absolute right-1 top-1 rounded-full bg-amber-500/15 px-1 py-px text-[9px] font-medium leading-none text-amber-600">
+                                      先问
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1.5 text-center text-[10.5px] text-chat-meta">
+                    点工具只填入示例，不会直接发送 · 权限在「能力与权限」里改
+                  </p>
+                </div>
+              </div>
             )}
           </div>
         </div>
       )}
 
       <TodoReceiptSheet open={todoOpen} onOpenChange={setTodoOpen} />
+
+      {/* M10 工作线程 / 深度研究面板：portal 到 body 的底部抽屉；unread 标已读、创建/停止/重试/删除后立即刷新 */}
+      {threadsOpen && (
+        <ThreadsSheet
+          threads={workThreads}
+          conversationId={draftConvId}
+          onClose={() => setThreadsOpen(false)}
+          onRefresh={refreshThreads}
+        />
+      )}
 
       {/* 送礼物（2026-11-18 晚二版，参考抖音聊天礼物面板）：
           顶部分类 tab（花束 / 小摆件 / 纪念品）+ 4 列礼物格子，
@@ -3292,6 +4374,18 @@ export function ChatPage() {
         <Suspense fallback={null}>
           <ArtifactPanel artifact={artifactOpen} onClose={() => setArtifactOpen(null)} />
         </Suspense>
+      )}
+
+      {/* M6 产出物抽屉：按当前会话 artifacts 列表；保存/回滚后刷新列表 */}
+      {artifactDrawer && (
+        <ArtifactSidebar
+          artifacts={workArtifacts}
+          openId={artifactDrawer.openId}
+          onClose={() => setArtifactDrawer(null)}
+          onChanged={() => {
+            void refreshWork(draftConvId);
+          }}
+        />
       )}
 
     </div>

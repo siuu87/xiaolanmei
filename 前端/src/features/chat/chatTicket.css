@@ -1,0 +1,138 @@
+/**
+ * 夜航船 v4 · 聊天里的船票卡与 `$` 小剧场指令高亮。
+ * 由 ChatTicketCard.tsx import，ChatPage / TicketChatPage 共用；不改 index.css。
+ * 颜色尽量走各页已有的 --chat-* 变量；只有「金点 / 金 $」按草图写死暖金。
+ */
+
+.chat-ticket {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 336px;
+  cursor: pointer;
+  outline: none;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.chat-ticket-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 2px;
+  font-size: 11px;
+  line-height: 1.35;
+  letter-spacing: 0.03em;
+  color: hsl(var(--chat-meta, 0 0% 55%));
+}
+
+.chat-ticket-dot {
+  width: 5px;
+  height: 5px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: #c9a15a;
+  box-shadow: 0 0 6px rgba(201, 161, 90, 0.55);
+}
+
+.chat-ticket-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 6px 14px hsl(var(--shadow-color, 0 0% 0%) / 0.16));
+  transition:
+    transform 0.18s ease,
+    filter 0.18s ease;
+}
+
+.chat-ticket:hover .chat-ticket-art,
+.chat-ticket:focus-visible .chat-ticket-art {
+  transform: translateY(-1px);
+  filter: drop-shadow(0 10px 18px hsl(var(--shadow-color, 0 0% 0%) / 0.22));
+}
+
+.chat-ticket:active .chat-ticket-art {
+  transform: scale(0.992);
+}
+
+.chat-ticket:focus-visible .chat-ticket-art {
+  outline: 2px solid rgba(201, 161, 90, 0.75);
+  outline-offset: 3px;
+  border-radius: 12px;
+}
+
+.chat-ticket-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 2px;
+  font-size: 11px;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+  color: hsl(var(--chat-meta, 0 0% 55%));
+}
+
+.chat-ticket-info {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-ticket-go {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 3px;
+  font-weight: 600;
+  color: hsl(var(--chat-ai-fg, 0 0% 10%));
+  transition:
+    color 0.15s ease,
+    gap 0.15s ease;
+}
+
+.chat-ticket-go .chat-ticket-arrow {
+  font-size: 12px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+
+.chat-ticket:hover .chat-ticket-go,
+.chat-ticket:focus-visible .chat-ticket-go {
+  color: #c9a15a;
+}
+
+.chat-ticket:hover .chat-ticket-arrow,
+.chat-ticket:focus-visible .chat-ticket-arrow {
+  transform: translateX(2px);
+}
+
+/* 用户消息以 `$` 开头（小剧场指令）：只把 `$` 染成草图里的浅金，正文保持气泡字色。
+   主聊天气泡恒为深底（--chat-me），浅金在深浅主题下都清楚。 */
+.chat-dollar {
+  color: #e8c98f;
+  font-weight: 700;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.16);
+}
+
+/* 票聊页（TicketChatPage）的 `$` 在页面底色上：浅色主题用该页 --gold，深色票聊沿用草图浅金 */
+.tickets-page .chat-dollar {
+  color: hsl(var(--gold, 38 30% 48%));
+  text-shadow: none;
+}
+
+.tickets-page.tickets-chat-dark .chat-dollar {
+  color: #e8c98f;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.16);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-ticket-art,
+  .chat-ticket-go,
+  .chat-ticket-go .chat-ticket-arrow {
+    transition: none;
+  }
+}

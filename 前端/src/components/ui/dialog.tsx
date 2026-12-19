@@ -63,7 +63,7 @@ export function DialogContent({
         type="button"
         onClick={() => onOpenChange(false)}
         aria-label="关闭"
-        className="absolute right-3 top-3 rounded p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+        className="absolute right-1.5 top-1.5 inline-flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground"
       >
         <X className="h-4 w-4" />
       </button>
@@ -79,7 +79,7 @@ export function DialogHeader({
   className?: string;
   children: React.ReactNode;
 }) {
-  return <div className={cn('mb-4 pr-6', className)}>{children}</div>;
+  return <div className={cn('mb-4 pr-10', className)}>{children}</div>;
 }
 
 export function DialogTitle({

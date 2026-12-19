@@ -8,12 +8,13 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Film, Plus, Trash2, Pencil, Upload, X, ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react';
+import { Film, Play, Plus, Trash2, Pencil, Upload, X, ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   useWatchListStore,
   CATEGORIES,
   STATUSES,
+  isPlayableUrl,
   selectItems,
   countByCategory,
   tintOf,
@@ -110,7 +111,20 @@ function PosterCard({ item, onOpen, onEdit }: { item: WatchItem; onOpen: () => v
 
 /* --------------------------------- 详情弹窗 --------------------------------- */
 
-function DetailModal({ item, onClose, onEdit, onRemove }: { item: WatchItem; onClose: () => void; onEdit: () => void; onRemove: () => void }) {
+function DetailModal({
+  item,
+  onClose,
+  onEdit,
+  onRemove,
+  onPlay,
+}: {
+  item: WatchItem;
+  onClose: () => void;
+  onEdit: () => void;
+  onRemove: () => void;
+  /** 带片源直链的条目才有：关掉弹窗并交给播放器 */
+  onPlay?: () => void;
+}) {
   const cat = CATEGORIES.find((c) => c.key === item.category);
   const st = STATUSES.find((s) => s.key === item.status);
   return (
@@ -143,6 +157,16 @@ function DetailModal({ item, onClose, onEdit, onRemove }: { item: WatchItem; onC
           </div>
           {item.note && <p className="mt-3 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{item.note}</p>}
           <div className="mt-4 flex gap-2">
+            {onPlay && (
+              <button
+                type="button"
+                onClick={onPlay}
+                data-testid="watch-list-play"
+                className="flex h-9 flex-1 items-center justify-center gap-1 rounded-lg bg-gold px-3 text-xs font-medium text-gold-on transition hover:brightness-105"
+              >
+                <Play className="h-3.5 w-3.5" /> 播放
+              </button>
+            )}
             <button
               type="button"
               onClick={onRemove}
@@ -370,7 +394,14 @@ function ItemForm({
 
 /* --------------------------------- 电视机主体 --------------------------------- */
 
-export function WatchlistTV({ hidePageButton = false }: { hidePageButton?: boolean }) {
+export function WatchlistTV({
+  hidePageButton = false,
+  onPlayItem,
+}: {
+  hidePageButton?: boolean;
+  /** 带 url 的条目点「播放」→ 交给播放器（片单浮层里用） */
+  onPlayItem?: (item: WatchItem) => void;
+}) {
   const items = useWatchListStore((s) => s.items);
   const load = useWatchListStore((s) => s.load);
   const add = useWatchListStore((s) => s.add);
@@ -674,6 +705,14 @@ export function WatchlistTV({ hidePageButton = false }: { hidePageButton?: boole
             remove(detail.id);
             setDetailId(null);
           }}
+          onPlay={
+            onPlayItem && isPlayableUrl(detail.url)
+              ? () => {
+                  setDetailId(null);
+                  onPlayItem(detail);
+                }
+              : undefined
+          }
         />
       )}
 
@@ -689,7 +728,7 @@ export function WatchlistTV({ hidePageButton = false }: { hidePageButton?: boole
 
       {/* 三个点点开的片单页面：全屏推入，返回即回到电视机 */}
       <AnimatePresence>
-        {pageOpen && <WatchlistPage key="watch-page" onClose={() => setPageOpen(false)} />}
+        {pageOpen && <WatchlistPage key="watch-page" onClose={() => setPageOpen(false)} onPlayItem={onPlayItem} />}
       </AnimatePresence>
     </div>
   );

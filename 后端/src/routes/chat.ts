@@ -5,17 +5,18 @@ import { phoneHub } from '../phoneControl/hub.js';
 import type { ChatEvent, ChatMessage } from '../adapters/types.js';
 import { and, desc, eq, isNull, lt } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { tokenUsage, courses, ragDocuments, periodRecords, messages as messagesTable, gifts, tasks } from '../db/schema.js';
+import { tokenUsage, courses, ragDocuments, periodRecords, messages as messagesTable, gifts, tasks, conversations, ragCollections } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
 import { buildSystemPrompt } from './prompts.js';
 import { chatModeBlock, normalizeChatMode, normalizeChatStyle, type ChatMode } from '../persona/chatStyle.js';
+import { FOCUS_NOTE, WORK_TASK_NOTE } from '../persona/focusMode.js';
 import { buildMemoryContext } from './memories.js';
 import { buildSummaryContext } from './summaries.js';
 import { getModelConfig, getAdapterConfig, resolveStation, firstModel } from './stations.js';
 import { runAgentLoop } from '../agent/loop.js';
 import { listCodeTools, getCodeTool, codeToolDef } from '../agent/codeTools.js';
 import { listBuiltinTools, builtinToolDef } from '../tools/registry.js';
-import { runTool, isAllowed, logToolCall } from '../services/toolRunner.js';
+import { runTool, getToolMode, logToolCall } from '../services/toolRunner.js';
 import { requestConfirmation } from '../services/confirmations.js';
 import { retrieveChunks } from '../services/ragService.js';
 import { buildSkillContext } from '../services/skillEngine.js';
@@ -31,7 +32,86 @@ import {
   type XinchaoNow,
 } from '../services/xinchao.js';
 import { sendPush } from '../services/pushService.js';
+import { buildWorkThreadContext } from '../services/workRunner.js';
 import { ticketRecentMessages, ticketSystemBlock } from './tickets.js';
+import { ensureTicketRollup, formatTicketRollupBlock } from '../services/ticketRollup.js';
+import { liveTicket, pendingInvitationBlock } from '../services/ticketFlow.js';
+import {
+  generateTheaterFromCommand,
+  isTheaterCommand,
+  recentMainChat,
+  recentTicketChat,
+  type TheaterHistoryItem,
+} from '../services/theaterFlow.js';
+import type { BuiltinTool } from '../tools/registry.js';
+
+export interface BuiltinToolFilterOpts {
+  /** 剧目聊天（传了 ticketId）：角色扮演场景，只放行记忆工具与船票三件套 */
+  ticketMode: boolean;
+  ragOn: boolean;
+  hasImage: boolean;
+  web: boolean;
+}
+
+/**
+ * 长对话里模型能看到哪些内置工具（2026-12-16 抽出成纯函数，便于单测实际可见性）。
+ * - ticketMode：只保留 memo_*（按 ragOn）与船票三件套 invite_ticket / revise_invitation / withdraw_invitation；
+ * - 普通长对话：来电/送礼物/派任务/三件套/读工具（read_todos / read_schedule / read_diaries / read_projects）常开；
+ *   save_courses 看是否带图；memo_* 看 ragOn；其余看 web。
+ */
+export function filterBuiltinTools(tools: BuiltinTool[], opts: BuiltinToolFilterOpts): BuiltinTool[] {
+  const { ticketMode, ragOn, hasImage, web } = opts;
+  const invitationTools = new Set(['invite_ticket', 'revise_invitation', 'withdraw_invitation']);
+  // M8（2026-12-19）：只读工具（待办 / 课表 / 日记 / 项目）在普通长对话里常开；剧目聊天不放行
+  const readTools = new Set(['read_todos', 'read_schedule', 'read_diaries', 'read_projects']);
+  return tools.filter((t) => {
+    if (ticketMode) {
+      return (t.name.startsWith('memo_') && ragOn) || invitationTools.has(t.name);
+    }
+    // 模型主动来电 / 送礼物不依赖「联网 / RAG / 带图」这些开关，长对话里始终可自主决定
+    if (t.name === 'incoming_call') return true;
+    if (invitationTools.has(t.name)) return true;
+    if (t.name === 'send_gift') return true;
+    if (t.name === 'assign_task') return true;
+    if (readTools.has(t.name)) return true;
+    // M6（2026-12-19）：任务卡 / 产出物工具在普通长对话里常开（不依赖 web/rag/hasImage）
+    if (t.name === 'task_create' || t.name === 'task_step' || t.name === 'task_finish' || t.name === 'artifact_save') {
+      return true;
+    }
+    if (t.name === 'save_courses') return hasImage;
+    if (t.name.startsWith('memo_')) return ragOn;
+    return web;
+  });
+}
+
+/**
+ * 夜航船 v4（2026-12-17）：`$暂停…` 小剧场指令的历史对话。
+ * - 剧目聊天（ticketId）：ticket_messages 最近 16 条 + 请求体里的新消息（去重）；
+ * - 普通聊天：messages 表里当前会话最近 18 条 + 请求体里的新消息（去重）。
+ * 当前这条 `$` 指令本身不放进历史（后续会作为指令单独拼在末尾）。
+ */
+function buildTheaterHistory(
+  ticketId: string | null,
+  convId: string | null,
+  messages: ChatMessage[],
+  query: string,
+): TheaterHistoryItem[] {
+  const base = ticketId ? recentTicketChat(ticketId, 16) : recentMainChat(convId, 18);
+  const out: TheaterHistoryItem[] = [...base];
+  const seen = new Set(out.map((m) => `${m.role}\u0000${m.content}`));
+  const q = query.trim();
+  for (const m of messages) {
+    if (m.role !== 'user' && m.role !== 'assistant') continue;
+    const content = typeof m.content === 'string' ? m.content : '';
+    if (!content.trim()) continue;
+    if (m.role === 'user' && content.trim() === q) continue;
+    const key = `${m.role}\u0000${content}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ role: m.role, content });
+  }
+  return out.slice(-16);
+}
 
 interface ChatStreamBody {
   messages?: ChatMessage[];
@@ -54,6 +134,11 @@ interface ChatStreamBody {
   userMessageId?: string | null;
   /** 长短对话（2026-10-28）：`false` = 短对话——不挂任何工具，并要求模型纯文本口语回复（不写 Markdown） */
   longChat?: boolean;
+  /**
+   * M5（2026-12-18）：专注模式。`true` 时 systemPrompt 在 chatModeBlock 之后追加 FOCUS_NOTE；
+   * 是否挂工具仍由 longChat 决定（前端进入专注时会把 longChat 一起置 true）。
+   */
+  focus?: boolean;
   /** 项目/知识库：只在这个 collection 里做 RAG 检索 */
   collectionId?: string | null;
   /** 深度研究：强制联网，多步搜索 + 读正文 + 引用报告 */
@@ -62,6 +147,22 @@ interface ChatStreamBody {
   documents?: { name?: string; text?: string; pages?: number; kind?: string }[];
   /** 剧目票聊天页：把该票的设定 + 选中的世界书注入 system，长期记忆仍与主 AI 共用 */
   ticketId?: string | null;
+  /**
+   * M1（2026-12-17）：`'continue'` = 「继续写」——允许 messages 末条是 assistant，
+   * 并在 systemPrompt 末尾追加「紧接上一条助手回复往下写」硬指令；其它值/不传 = 普通请求，行为不变。
+   */
+  intent?: 'continue';
+}
+
+/** M1（2026-12-17）：POST /chat/draft（「帮我写一句」代笔）请求体 */
+interface ChatDraftBody {
+  messages?: ChatMessage[];
+  model?: string;
+  stationId?: string;
+  chatMode?: string;
+  chatStyle?: string;
+  /** M4（2026-12-18）：票聊页代笔 —— 传了就把该票的设定/人格块注入 system，与 /chat/stream 票聊一致 */
+  ticketId?: string;
 }
 
 const WEB_NOTE =
@@ -69,6 +170,32 @@ const WEB_NOTE =
 
 const MEMO_NOTE =
   '你拥有长期记忆能力。对话中出现重要信息（偏好、约定、计划、经历、重要个人信息等）时，主动调用 memo_add 工具写入共享备忘录。检索到的相关知识会自动注入到对话上下文中。';
+
+/**
+ * M1（2026-12-17）：「继续写」硬指令。只在这轮请求带 `intent: 'continue'` 时追加到 systemPrompt 末尾；
+ * 普通请求绝不会出现。
+ */
+const CONTINUE_NOTE =
+  '【继续写】用户点了继续。请紧接上一条助手回复最后一句往下写：保持同一人称、语气、场景与节奏，不要重复已写内容，不要重新开头，不要复述前文，不要加“好的/继续”之类的过渡。直接续写。';
+
+/** M1（2026-12-17）：「帮我写一句」代笔系统提示（非流式；不写库、不调工具、不触发情绪/记忆） */
+const DRAFT_SYSTEM_PROMPT =
+  '用户在聊天输入框里准备打字，请你替用户写下一句要发给对方的话。要求：1–2 句、口语、贴合最近对话和对方语气；只输出要发的话本身，不要引号、不要解释、不要旁白、不要 Markdown。';
+
+/** 代笔输出清洗：去代码围栏 / 首尾引号 / 「我：」这类前缀，限长 500 字 */
+function cleanDraftText(raw: string): string {
+  let s = raw
+    .replace(/```[a-zA-Z]*\n?/g, '')
+    .replace(/```/g, '')
+    .trim();
+  s = s.replace(/^(?:我|回复|回答|建议回复|代笔|可以这样回)[：:]\s*/, '').trim();
+  s = s
+    .replace(/^["“”'‘’「」『』]+/, '')
+    .replace(/["“”'‘’「」『』]+$/, '')
+    .trim();
+  if (s.length > 500) s = s.slice(0, 500).trim();
+  return s;
+}
 
 /** 短对话模式（2026-10-28）：空心爱心 = 像发消息一样聊，不调工具；默认短句，复杂问题允许正常长文 */
 const SHORT_CHAT_NOTE =
@@ -295,6 +422,87 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true, model: model ?? null, ts: Date.now() };
   });
 
+  /**
+   * M1（2026-12-17）：POST /api/chat/draft —— 「帮我写一句」非流式代笔。
+   * body：{ messages, model?, stationId?, chatMode?, chatStyle? } → 200 { text }；失败 4xx/5xx { error, message }。
+   * 只用最近上下文调一次模型：**不写库**（不写消息 / token_usage / 记忆）、不调工具、不触发情绪/摘要。
+   */
+  app.post('/chat/draft', async (req: FastifyRequest, reply: FastifyReply) => {
+    const body = (req.body ?? {}) as ChatDraftBody;
+    // M4（2026-12-18）：票聊页代笔 —— ticketId 必须是仍存在的票，否则 404「票不存在」；不传则完全走 M1 行为。
+    const ticketId = typeof body.ticketId === 'string' && body.ticketId.trim() ? body.ticketId.trim() : null;
+    if (ticketId && !liveTicket(ticketId)) {
+      const msg = '票不存在';
+      reply.code(404).send({ error: msg, message: msg });
+      return;
+    }
+    const items = Array.isArray(body.messages) ? body.messages : [];
+    const transcript = items
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant'))
+      .map((m) => ({
+        role: m.role as 'user' | 'assistant',
+        content: typeof m.content === 'string' ? m.content.trim() : '',
+      }))
+      .filter((m) => m.content)
+      .slice(-10);
+    if (!transcript.length) {
+      const msg = 'messages 不能为空';
+      reply.code(400).send({ error: msg, message: msg });
+      return;
+    }
+
+    const { model: defaultModel } = getModelConfig();
+    const station = resolveStation(body.stationId);
+    const model = body.model?.trim() || firstModel(station) || defaultModel;
+    const viaPhone = getSettingValue<boolean>('model.viaPhone', false);
+    const adapter = viaPhone
+      ? phoneRelayAdapter(getAdapterConfig(station?.id))
+      : openaiCompatibleAdapter(getAdapterConfig(station?.id));
+
+    // 角色映射：user = 「我」（要发言的一方），assistant = 对方。只喂最近 10 条，单条截 1500 字。
+    const context = transcript
+      .map((m) => `${m.role === 'user' ? '我' : '对方'}：${m.content.slice(0, 1500)}`)
+      .join('\n');
+    // chatMode / chatStyle 只做轻量语气提示（不改变「只输出一句话本身」的要求）
+    const draftHint =
+      body.chatMode === 'intimate'
+        ? '这条可以稍长一点（2–3 句），亲密细腻一些。'
+        : body.chatMode === 'daily'
+          ? '日常轻快，1–2 句就好。'
+          : '';
+    const styleHint = body.chatStyle === 'fragmented' ? '可以像发微信一样拆成短句或两行。' : '';
+    // 票聊上下文：与 /chat/stream 的票聊人格块一致（【当前剧目】/ 参演人 / 角色身份 / 回复格式）；
+    // 放在 DRAFT_SYSTEM_PROMPT 之后，保证「替用户写下一句」仍是 system 首段（M1 测试按此识别代笔请求）。
+    const ticketBlock = ticketId ? ticketSystemBlock(ticketId) : '';
+    const system = [DRAFT_SYSTEM_PROMPT, ticketBlock, draftHint, styleHint].filter(Boolean).join('\n');
+
+    try {
+      const res = await adapter.complete(
+        {
+          model,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: `【最近对话】\n${context}\n\n请替「我」写下一句要发给对方的话。` },
+          ],
+          temperature: 0.7,
+          maxTokens: 300,
+        },
+        { signal: AbortSignal.timeout(30_000) },
+      );
+      const text = cleanDraftText(res.content ?? '');
+      if (!text) {
+        const msg = '模型没回上来，再点一次试试';
+        reply.code(502).send({ error: msg, message: msg });
+        return;
+      }
+      reply.send({ text });
+    } catch (err) {
+      console.warn('代笔生成失败：', (err as Error).message);
+      const msg = '模型没回上来，再点一次试试';
+      reply.code(502).send({ error: msg, message: msg });
+    }
+  });
+
   app.post('/chat/stream', async (req: FastifyRequest, reply: FastifyReply) => {
     const body = (req.body ?? {}) as ChatStreamBody;
     const messages = Array.isArray(body.messages) ? body.messages : [];
@@ -320,6 +528,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       .join('\n\n');
     /** 长短对话（2026-10-28）：实心爱心=长对话（工具 + Markdown，默认）；空心=短对话，像发消息一样 */
     const longChat = body.longChat !== false;
+    const focusMode = body.focus === true;
     const chatMode: ChatMode = normalizeChatMode(body.chatMode);
     const convId = body.conversationId ?? null;
 
@@ -328,6 +537,92 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     const lastUser = [...messages].reverse().find((m) => m.role === 'user');
     const query = typeof lastUser?.content === 'string' ? lastUser.content : '';
     const hasImage = Array.isArray(lastUser?.images) && (lastUser?.images?.length ?? 0) > 0;
+    // 剧目票聊天页：把该票的设定 + 选中的世界书注入 system，长期记忆仍与主 AI 共用。
+    // （2026-12-17 提前到这里：下面的 `$暂停…` 小剧场旁路也要用它。）
+    const ticketId = body.ticketId?.trim() || null;
+    // M1（2026-12-17）：「继续写」——只对这个 intent 生效；其它值一律按普通请求处理。
+    const intent = body.intent === 'continue' ? 'continue' : null;
+
+    // M6（2026-12-19）：把 collectionId 当作「当前项目」。
+    // - 传了 collectionId：projectId = collectionId；读该 collection 的 instructions（未删才生效）；
+    //   若会话存在且其 project_id 为空/不同 → 更新 conversations.project_id = collectionId；
+    // - 没传：projectId = 该会话已存的 project_id（不覆盖、不报错）。
+    const collectionId =
+      typeof body.collectionId === 'string' && body.collectionId.trim() ? body.collectionId.trim() : null;
+    const existingConv =
+      convId != null
+        ? db
+            .select({ id: conversations.id, projectId: conversations.projectId })
+            .from(conversations)
+            .where(eq(conversations.id, convId))
+            .get()
+        : undefined;
+    let projectId: string | null = existingConv?.projectId ?? null;
+    let projectInstructions = '';
+    if (collectionId) {
+      const col = db
+        .select({ instructions: ragCollections.instructions, deletedAt: ragCollections.deletedAt })
+        .from(ragCollections)
+        .where(eq(ragCollections.id, collectionId))
+        .get();
+      // 只有 collection 真实存在（未删）才把它当当前项目；不存在则回退到会话已存的 project_id（不覆盖、不报错）
+      if (col && col.deletedAt == null) {
+        projectId = collectionId;
+        projectInstructions = (col.instructions ?? '').trim();
+        if (existingConv && existingConv.projectId !== collectionId) {
+          db.update(conversations).set({ projectId: collectionId }).where(eq(conversations.id, existingConv.id)).run();
+        }
+      }
+    }
+
+    /**
+     * ── 夜航船 v4（2026-12-17）：`$暂停…` 小剧场指令旁路 ─────────────────
+     * 非流式生成一段完整小剧场 → 落一张 side 票 + 一条 source='theater' 的长期记忆
+     * → 再用 SSE 推一句短话 + 票卡（正文只存票里，不进聊天气泡/消息表）。
+     * 不调聊天模型、不跑工具、不写情绪/心潮，也不写 token_usage。
+     * 失败只回一句失败文案，不建票、不写记忆；客户端断开时中止上游生成。
+     * 注：「继续写」不走旁路（哪怕上一条 user 恰好是 `$` 指令，也要续写助手回复）。
+     */
+    if (intent !== 'continue' && isTheaterCommand(query)) {
+      reply.hijack();
+      reply.raw.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      reply.raw.flushHeaders();
+      let theaterClosed = false;
+      const theaterController = new AbortController();
+      reply.raw.on('close', () => {
+        theaterClosed = true;
+        if (!reply.raw.writableEnded) theaterController.abort();
+      });
+      const sse = (ev: Record<string, unknown>) => {
+        if (theaterClosed || reply.raw.writableEnded) return;
+        reply.raw.write(`data: ${JSON.stringify(ev)}\n\n`);
+      };
+      try {
+        const history = buildTheaterHistory(ticketId, convId, messages, query);
+        const result = await generateTheaterFromCommand({
+          command: query,
+          history,
+          ticketId,
+          chatId: convId,
+          sourceTicket: ticketId ? liveTicket(ticketId) : null,
+          signal: theaterController.signal,
+        });
+        // 契约（v4）：正文只存在船票里，不进聊天气泡；SSE 只发一句短话 + 票卡事件。
+        sse({ type: 'delta', content: '写完了。不用回我，点开看就行。' });
+        sse({ type: 'ticket_sent', ticket: result.card });
+      } catch (err) {
+        console.warn('小剧场生成失败（不建票）：', (err as Error).message);
+        if (!theaterClosed) sse({ type: 'delta', content: '这段没写成（模型没回上来），再发一次试试。' });
+      } finally {
+        if (!theaterClosed && !reply.raw.writableEnded) reply.raw.end();
+      }
+      return;
+    }
 
     /**
      * ── 前置旁路（2026-10-19）─────────────────────────────────
@@ -388,7 +683,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
 
     // 阶段 11：RAG 检索长期记忆 + Skill 上下文（rag !== false 时）
     const ragResults = ragOn
-      ? await retrieveChunks(query, { topK: 5, minScore: 0.3, collectionId: body.collectionId ?? null })
+      ? await retrieveChunks(query, { topK: 5, minScore: 0.3, collectionId })
       : [];
     const ragBlock = ragOn
       ? (() => {
@@ -446,13 +741,17 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
 
     // 世界书关键词扫描：最近 12 条消息（每条仍可按自己的 scanDepth 再截）
     // 剧目聊天时把该剧目独立聊天页的最近对白也并进来，关键词能跨页命中。
-    const ticketId = body.ticketId?.trim() || null;
     const recentMessages = [
       ...(ticketId ? ticketRecentMessages(ticketId) : []),
       ...messages.map((m) => (typeof m.content === 'string' ? m.content : '')),
     ]
       .filter(Boolean)
       .slice(-12);
+
+    // M9（2026-12-19，B4）：票聊滚动前情提要。
+    // 最近 80 条原文之外、更早的剧情压缩成一段摘要（缓存于 ticket_rollups）；这里补全/重建缓存，
+    // 失败只 warn 不挡聊天（ensureTicketRollup 内部兜底返回 null，绝不写票面任何字段）。
+    const rollup = ticketId ? await ensureTicketRollup(ticketId).catch(() => null) : null;
 
     const systemPrompt = [
       // 对白风格按请求走：同一个后端进程里，两个标签页可以各用一种口吻
@@ -464,10 +763,24 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       // 剧目票设定块：只有剧目聊天页会传 ticketId，主聊天不受影响。
       // 它是 system 上下文的一部分，长期记忆（memories / memo 工具）仍走主 AI 那一套。
       ticketId ? ticketSystemBlock(ticketId) : '',
+      // M9（2026-12-19，B4）：较早剧情的滚动摘要（最近 80 条原文之外的前情）；无摘要时为空串，零噪音。
+      rollup?.summary ? formatTicketRollupBlock(rollup.summary) : '',
+      // 夜航船船票块（2026-12-16）：不管在剧目聊天还是普通聊天，只要有一张待回应的
+      // 船票就告诉模型它的内容与处理方式（revise_invitation / withdraw_invitation）。
+      // 没有 pending 时是空串，零噪音。
+      pendingInvitationBlock(),
       chatModeBlock(chatMode),
+      // M5（2026-12-18）：专注模式提示词（只在 body.focus===true 时出现，按请求级生效）
+      focusMode ? FOCUS_NOTE : '',
+      // M6（2026-12-19）：专注模式下追加任务卡提示（在 FOCUS_NOTE 之后）
+      focusMode ? WORK_TASK_NOTE : '',
       buildMemoryContext(query),
+      // M10（2026-12-19）：后台工作线程要点回流（最近 3 条 done 线程；无则空串，零噪音）
+      buildWorkThreadContext(),
       // 心潮「此刻」块（没起心潮时是空串，零噪音；取代原来的 OB [记忆回想]）
       xinchaoNow ? formatXinchaoBlock(xinchaoNow) : '',
+      // M6（2026-12-19）：当前项目指令（collection.instructions 非空时），放在 ragBlock 之前
+      projectInstructions ? `【项目指令】\n${projectInstructions}` : '',
       ragBlock,
       buildSummaryContext(convId),
       CODE_NOTE,
@@ -486,6 +799,8 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
         : '',
       // 行为策略放最后：整轮里优先级最高、最近读到的一段行为规范
       emotionPre?.strategyBlock ?? '',
+      // M1（2026-12-17）：「继续写」硬指令只在本轮追加，放在 systemPrompt 最末尾；普通请求为空串。
+      intent === 'continue' ? CONTINUE_NOTE : '',
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -577,25 +892,30 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       // 在戏里被误触发；主聊天和普通长对话仍使用完整工具集。
       const ticketMode = !!ticketId;
       const builtin = longChat
-        ? listBuiltinTools().filter((t) => {
-            if (ticketMode) return (t.name.startsWith('memo_') && ragOn) || t.name === 'invite_ticket';
-            // 模型主动来电 / 送礼物不依赖「联网 / RAG / 带图」这些开关，长对话里始终可自主决定
-            if (t.name === 'incoming_call') return true;
-            if (t.name === 'invite_ticket') return true;
-            if (t.name === 'send_gift') return true;
-            if (t.name === 'assign_task') return true;
-            if (t.name === 'save_courses') return hasImage;
-            if (t.name.startsWith('memo_')) return ragOn;
-            return web;
-          })
+        ? filterBuiltinTools(listBuiltinTools(), { ticketMode, ragOn, hasImage, web }).filter(
+            // M5：off 的工具不暴露给模型（权限判断按当前 tool.permissions / 旧 allowList / 默认档）
+            (t) => getToolMode('builtin', t.name, undefined, !!t.requiresConfirm) !== 'off',
+          )
         : [];
       const defs = longChat
-        ? [...(ticketMode ? [] : listCodeTools().map(codeToolDef)), ...builtin.map(builtinToolDef)]
+        ? [
+            ...(ticketMode
+              ? []
+              : listCodeTools()
+                  .filter(
+                    (t) => getToolMode('code', t.name, undefined, !!t.requiresConfirm) !== 'off',
+                  )
+                  .map(codeToolDef)),
+            ...builtin.map(builtinToolDef),
+          ]
         : [];
       const resolveTool = async (name: string, args: Record<string, unknown>): Promise<string> => {
         const code = getCodeTool(name);
         if (code) {
-          if (code.requiresConfirm && !isAllowed('code', name)) {
+          // M5：code 工具按权限三档执行（off 拒绝 / ask 走确认流 / auto 直接执行）
+          const mode = getToolMode('code', name, undefined, !!code.requiresConfirm);
+          if (mode === 'off') return `工具「${name}」已被关闭，请改用其它方式完成。`;
+          if (mode === 'ask') {
             const req = requestConfirmation(name, summarizeTool(name, args));
             write({ type: 'needs_confirm', confirmId: req.id, toolName: name, summary: req.summary });
             const decision = await req.promise;
@@ -632,18 +952,36 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
         const hit = listBuiltinTools().find((b) => b.name === name);
         if (!hit) return `未知工具：${name}`;
 
-        // 改界面这类「动到用户当前观感」的工具：先弹确认条，用户点了才真正写入。
-        // 复用现有的 needs_confirm 管道，前端无需新组件；超时/拒绝则不执行。
-        if (name === 'adjust_ui' && !isAllowed('builtin', name)) {
+        // M5：内置工具按权限三档执行（含 adjust_ui —— 默认 requiresConfirm → ask，设 auto 则直接执行）。
+        // ask：先弹确认条（复用 needs_confirm 管道），用户点了才真正执行；超时/拒绝则不执行。
+        const mode = getToolMode('builtin', name, undefined, !!hit.requiresConfirm);
+        if (mode === 'off') return `工具「${name}」已被关闭，请改用其它方式完成。`;
+        if (mode === 'ask') {
           const req = requestConfirmation(name, summarizeTool(name, args));
           write({ type: 'needs_confirm', confirmId: req.id, toolName: name, summary: req.summary });
           const decision = await req.promise;
-          if (decision === 'deny') return '你拒绝了这次界面调整，外观保持不变。';
+          if (decision === 'deny') {
+            return name === 'adjust_ui'
+              ? '你拒绝了这次界面调整，外观保持不变。'
+              : `用户拒绝了工具「${name}」的执行，请改用其它方式完成。`;
+          }
         }
 
-        const r = await runTool({ kind: 'builtin', name, arguments: args, conversationId: convId });
+        const r = await runTool({
+          kind: 'builtin',
+          name,
+          arguments: args,
+          conversationId: convId,
+          ticketId,
+          projectId,
+          // 确认已在上面按 getToolMode 处理过；这里显式告知 runTool 不再重复拦 ask
+          confirm: true,
+        });
         if (r.status === 'ok') {
-          if (name === 'incoming_call') {
+          // M8（2026-12-19）：主动纪律被拒时工具返回「未执行：<原因>」——此时不写 SSE、不推送、
+          // 也不去查 gifts/tasks 最新一行（被拒的尝试没有落库）。只有真正执行才发事件。
+          const executed = !r.result.startsWith('未执行：');
+          if (executed && name === 'incoming_call') {
             // 模型自己决定要打：把意图推给前端弹来电卡片，不做任何定时 / 重试
             const callReason = String(args.reason ?? '').trim().slice(0, 80) || undefined;
             write({ type: 'incoming_call', reason: callReason });
@@ -655,7 +993,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
               tag: 'incoming',
             });
           }
-          if (name === 'send_gift') {
+          if (executed && name === 'send_gift') {
             // 模型送了礼物：把刚落库的这件推给前端挂礼物卡（礼物本体已在工具里落 gifts 表）
             const g = db.select().from(gifts).orderBy(desc(gifts.createdAt)).limit(1).all()[0];
             if (g) {
@@ -671,7 +1009,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
               });
             }
           }
-          if (name === 'assign_task') {
+          if (executed && name === 'assign_task') {
             // 模型布置了小任务：把刚落库的这条推给前端挂任务卡（灵动岛由前端 tasksStore 驱动）
             const t = db.select().from(tasks).orderBy(desc(tasks.createdAt)).limit(1).all()[0];
             if (t) {
@@ -706,6 +1044,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
           }
           return r.result;
         }
+        if (r.status === 'disabled') return `工具「${name}」已被关闭，请改用其它方式完成。`;
         if (r.status === 'needs_confirm') return `工具「${name}」需要用户确认，已跳过。`;
         return `工具执行失败：${r.message}`;
       };

@@ -27,6 +27,12 @@ const KEYS = {
   userProfile: 'profile.user',
   /** 来信已读 id：换设备后已拆过的信仍保持已读 */
   notesRead: 'notes.read',
+  /**
+   * 自动写入记忆总开关（M7，2026-12-19）：默认 true。
+   * 只在 `POST /memories/extract` 开头读取 —— false 时直接返回 `{created:[],disabled:true}`，
+   * 不调模型、不写记忆、不落 token_usage。手动新增/导入/开船/小剧场写记忆不受它影响。
+   */
+  autoMemory: 'memory.autoWrite',
 } as const;
 
 function getSetting(key: string): string | null {
@@ -72,6 +78,14 @@ export function getChatStyleMode(): ChatStyleMode {
   return normalizeChatStyle(getSettingValue<string | null>(KEYS.chatStyleMode, null));
 }
 
+/**
+ * 自动提炼记忆开关（`memory.autoWrite`，缺省 / null 均视为 true）。
+ * 供 `routes/memories.ts` 的 `POST /memories/extract` 在开头判断；PUT /settings 写入布尔值。
+ */
+export function getAutoMemoryEnabled(): boolean {
+  return getSettingValue<boolean>(KEYS.autoMemory, true) !== false;
+}
+
 export async function settingsRoutes(app: FastifyInstance): Promise<void> {
   app.get('/settings', async () => ({
     temperature: getSettingValue<number>(KEYS.temperature, 0.7),
@@ -85,6 +99,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     partnerRemark: getSettingValue<string | null>(KEYS.partnerRemark, null),
     userProfile: getSettingValue<Record<string, string> | null>(KEYS.userProfile, null),
     notesRead: getSettingValue<string[]>(KEYS.notesRead, []),
+    autoMemory: getAutoMemoryEnabled(),
   }));
 
   app.put('/settings', async (req, reply) => {
@@ -99,6 +114,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
       partnerRemark?: string;
       userProfile?: { name?: string; signature?: string; description?: string; avatar?: string; cover?: string } | null;
       notesRead?: string[];
+      autoMemory?: boolean;
     };
     // 显式校验：只认白名单里的值（兼容旧值 improv），避免前端传错把提示词切成空档
     if (
@@ -146,6 +162,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
         : [];
       setSetting(KEYS.notesRead, ids);
     }
+    if (body.autoMemory !== undefined) setSetting(KEYS.autoMemory, !!body.autoMemory);
     return { ok: true };
   });
 }

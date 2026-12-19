@@ -330,7 +330,7 @@ function DayDetailSheet({
 
       <div
         className={cn(
-          'absolute inset-x-0 bottom-0 mx-auto flex max-h-[82dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-t-[26px] border border-b-0 border-border/70 bg-surface shadow-[0_-18px_60px_rgba(0,0,0,0.22)]',
+          'absolute inset-x-0 bottom-0 mx-auto flex max-h-[82vh] max-h-[82dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-t-[26px] border border-b-0 border-border/70 bg-surface shadow-[0_-18px_60px_rgba(0,0,0,0.22)]',
           dragY > 0 ? 'transition-none' : 'transition-transform duration-300 ease-out',
           !open && 'translate-y-full',
         )}

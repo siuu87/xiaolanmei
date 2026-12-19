@@ -1,3 +1,5 @@
+import type { TicketCard } from '@/lib/api/tickets';
+
 export interface ChatPayloadMessage {
   role: 'user' | 'assistant' | 'system';
   content: string;
@@ -32,13 +34,24 @@ export interface StreamChatOptions {
   collectionId?: string | null;
   /** 深度研究：多步搜索 + 读正文 + 引用报告 */
   research?: boolean;
+  /**
+   * M5 专注模式：`true` 时后端 systemPrompt 追加 `FOCUS_NOTE`（用工具做事）。
+   * 只在专注模式下传；日常不传（不要传 false，保持与旧请求体一致）。
+   */
+  focus?: boolean;
   /** 本轮附带的文档（原文 + 页码/工作表），由后端注入系统上下文 */
   documents?: ChatDocument[];
   /** 剧目票聊天页：后端据此注入该票的设定与选中的世界书（记忆仍归主 AI） */
   ticketId?: string;
+  /**
+   * M1（A1「继续写」）：`'continue'` = 这次请求是接着最后一条 assistant 回复往下写。
+   * 后端据此允许 messages 末条是 assistant 并追加续写指令；普通聊天不要传。
+   */
+  intent?: 'continue';
   onDelta?: (text: string) => void;
   onReasoning?: (text: string) => void;
-  onToolCall?: (name: string) => void;
+  /** M5：SSE `tool_call` 的 `args` 一并透传，聊天里的工具进度卡用它显示参数摘要 */
+  onToolCall?: (name: string, args?: Record<string, unknown>) => void;
   onNeedsConfirm?: (confirmId: string, toolName: string, summary: string) => void;
   onMemoAdded?: (id: string | undefined, title: string, fromWho?: string, toWho?: string) => void;
   /** 模型自己决定「想打个电话」：后端工具 incoming_call 成功后推来的意图 */
@@ -47,6 +60,8 @@ export interface StreamChatOptions {
   onGiftSent?: (gift: { giftId: string; giftType: string; title: string }) => void;
   /** 模型布置了小任务：后端 assign_task 工具落库后推来的任务快照（挂 meta.task + 亮灵动岛） */
   onTaskSent?: (task: { taskId: string; title: string; note: string; dueAt: number }) => void;
+  /** 模型递来一张船票（`$` 小剧场 / 邀约）：挂到当前回复的 meta.ticket（夜航船 v4） */
+  onTicketSent?: (ticket: TicketCard) => void;
   onDone?: () => void;
   onError?: (message: string) => void;
 }
@@ -57,7 +72,7 @@ export interface StreamChatOptions {
  */
 export async function streamChat(
   messages: ChatPayloadMessage[],
-  { signal, conversationId, userMessageId, model, stationId, web, chatStyle, chatMode, longChat, collectionId, research, documents, ticketId, onDelta, onReasoning, onToolCall, onNeedsConfirm, onMemoAdded, onIncomingCall, onGiftSent, onTaskSent, onDone, onError }: StreamChatOptions = {},
+  { signal, conversationId, userMessageId, model, stationId, web, chatStyle, chatMode, longChat, collectionId, research, focus, documents, ticketId, intent, onDelta, onReasoning, onToolCall, onNeedsConfirm, onMemoAdded, onIncomingCall, onGiftSent, onTaskSent, onTicketSent, onDone, onError }: StreamChatOptions = {},
 ): Promise<void> {
   let res: Response;
   try {
@@ -76,8 +91,10 @@ export async function streamChat(
         ...(longChat === false ? { longChat: false } : {}),
         ...(collectionId ? { collectionId } : {}),
         ...(research ? { research: true } : {}),
+        ...(focus ? { focus: true } : {}),
         ...(documents && documents.length ? { documents } : {}),
         ...(ticketId ? { ticketId } : {}),
+        ...(intent ? { intent } : {}),
       }),
       signal,
     });
@@ -128,6 +145,7 @@ export async function streamChat(
           content?: string;
           message?: string;
           name?: string;
+          args?: Record<string, unknown>;
           confirmId?: string;
           toolName?: string;
           summary?: string;
@@ -138,6 +156,7 @@ export async function streamChat(
           reason?: string;
           gift?: { giftId?: string; giftType?: string; title?: string };
           task?: { taskId?: string; title?: string; note?: string; dueAt?: number };
+          ticket?: Partial<TicketCard>;
         };
         try {
           ev = JSON.parse(payload);
@@ -150,7 +169,7 @@ export async function streamChat(
         } else if (ev.type === 'reasoning' && typeof ev.content === 'string') {
           onReasoning?.(ev.content);
         } else if (ev.type === 'tool_call' && typeof ev.name === 'string') {
-          onToolCall?.(ev.name);
+          onToolCall?.(ev.name, ev.args);
         } else if (ev.type === 'needs_confirm' && ev.confirmId) {
           onNeedsConfirm?.(ev.confirmId, ev.toolName ?? '', ev.summary ?? '');
         } else if (ev.type === 'memo_added') {
@@ -170,6 +189,26 @@ export async function streamChat(
             note: ev.task.note ?? '',
             dueAt: ev.task.dueAt ?? 0,
           });
+        } else if (ev.type === 'ticket_sent' && ev.ticket?.ticketId) {
+          // 小剧场：后端写完正文、建好 side 票并把记忆写进去后推来票卡快照。
+          // 字段缺失时给安全默认值，保证老后端 / 半截数据也能渲染出一张卡。
+          const t = ev.ticket;
+          const ticketId = t.ticketId;
+          if (ticketId) {
+            onTicketSent?.({
+              ticketId,
+              title: t.title ?? '小剧场',
+              no: t.no ?? '',
+              mode: t.mode === 'side' ? 'side' : 'roleplay',
+              charName: t.charName ?? '',
+              userName: t.userName ?? '',
+              worldview: t.worldview ?? '',
+              category: t.category ?? '',
+              hook: t.hook ?? '',
+              ...(typeof t.storyChars === 'number' ? { storyChars: t.storyChars } : {}),
+              generatedAt: t.generatedAt ?? null,
+            });
+          }
         } else if (ev.type === 'done') {
           done = true;
           onDone?.();
@@ -194,4 +233,57 @@ export async function streamChat(
   }
 
   if (!done) onDone?.();
+}
+
+/** A1-4「帮我写一句」的入参：只带最近几条上下文，让模型替「我」写下一句要发的话。 */
+export interface DraftReplyInput {
+  messages: ChatPayloadMessage[];
+  model?: string;
+  stationId?: string;
+  chatMode?: 'daily' | 'intimate';
+  chatStyle?: 'fragmented' | 'immersive';
+  /** 剧目票聊天页：后端据此注入该票设定，替「我」写一句符合这出剧的话（M4 A1） */
+  ticketId?: string;
+}
+
+/**
+ * M1（A1-4）：调后端 `POST /api/chat/draft` 生成一句候选回复（只填输入框、不自动发送）。
+ * 失败时抛 Error（message 可直接展示给用户）。
+ */
+export async function draftReply(input: DraftReplyInput): Promise<{ text: string }> {
+  let res: Response;
+  try {
+    res = await fetch('/api/chat/draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messages: input.messages,
+        ...(input.model ? { model: input.model } : {}),
+        ...(input.stationId ? { stationId: input.stationId } : {}),
+        ...(input.chatMode ? { chatMode: input.chatMode } : {}),
+        ...(input.chatStyle ? { chatStyle: input.chatStyle } : {}),
+        ...(input.ticketId ? { ticketId: input.ticketId } : {}),
+      }),
+    });
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw new Error('已取消');
+    throw new Error(`网络错误：${(err as Error).message}`);
+  }
+  if (!res.ok) {
+    let message = `请求失败 (${res.status})`;
+    try {
+      const data = (await res.json()) as { message?: string; error?: string };
+      if (data?.message) message = data.message;
+      else if (data?.error) message = data.error;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(message);
+  }
+  try {
+    const data = (await res.json()) as { text?: string };
+    return { text: typeof data?.text === 'string' ? data.text : '' };
+  } catch {
+    throw new Error('代笔结果解析失败');
+  }
 }

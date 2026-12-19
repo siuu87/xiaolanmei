@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS messages (
   token_input INTEGER,
   token_output INTEGER,
   meta TEXT,
+  client_id TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   deleted_at INTEGER
@@ -482,7 +483,7 @@ CREATE TABLE IF NOT EXISTS moods (
   deleted_at INTEGER
 );
 
-/** 追剧片单（阶段 P2 数据单源化）：一级分类 movie/anime/show × 二级状态 planned/watched */
+/** 追剧片单（阶段 P2 数据单源化）：一级分类 movie/anime/show × 二级状态 planned/watched；url 为 M3 加的可播放直链 */
 CREATE TABLE IF NOT EXISTS watch_items (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
@@ -490,11 +491,27 @@ CREATE TABLE IF NOT EXISTS watch_items (
   status TEXT NOT NULL DEFAULT 'planned',
   poster TEXT,
   note TEXT,
+  url TEXT,
   source TEXT NOT NULL DEFAULT 'manual',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   deleted_at INTEGER
 );
+
+/** TA 陪看（M3 观影可用化）：一场一起看 = 一个 session_key；开场/聊天/短评都落这里（role: user|assistant，kind: open|chat|review） */
+CREATE TABLE IF NOT EXISTS watch_companion_messages (
+  id TEXT PRIMARY KEY,
+  session_key TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  item_id TEXT,
+  time_sec REAL NOT NULL DEFAULT 0,
+  role TEXT NOT NULL,
+  content TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'chat',
+  created_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_watch_companion_session ON watch_companion_messages(session_key, created_at);
 
 /** 酒馆小手机 · 联系人（阶段 P2 数据单源化）：基本由角色卡派生，仍整体持久化防规则变化丢数据 */
 CREATE TABLE IF NOT EXISTS phone_contacts (
@@ -922,6 +939,16 @@ CREATE TABLE IF NOT EXISTS tickets (
   user_identity TEXT NOT NULL DEFAULT '',
   worldview TEXT NOT NULL DEFAULT '',
   category TEXT NOT NULL DEFAULT '',
+  mode TEXT NOT NULL DEFAULT 'roleplay',
+  hook TEXT NOT NULL DEFAULT '',
+  world TEXT NOT NULL DEFAULT '',
+  recap TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
+  story TEXT NOT NULL DEFAULT '',
+  world_auto INTEGER NOT NULL DEFAULT 0,
+  opened_at INTEGER,
+  generated_at INTEGER,
+  memory_id TEXT,
   raw_prompt TEXT NOT NULL DEFAULT '',
   worldbook_ids TEXT NOT NULL DEFAULT '[]',
   finalized_at INTEGER,
@@ -939,6 +966,8 @@ CREATE TABLE IF NOT EXISTS ticket_messages (
   ticket_id TEXT NOT NULL,
   role TEXT NOT NULL,
   content TEXT NOT NULL DEFAULT '',
+  meta TEXT,
+  client_id TEXT,
   created_at INTEGER NOT NULL,
   deleted_at INTEGER
 );
@@ -971,15 +1000,44 @@ CREATE TABLE IF NOT EXISTS ticket_invitations (
   opening TEXT NOT NULL DEFAULT '',
   hook TEXT NOT NULL DEFAULT '',
   reason TEXT NOT NULL DEFAULT '',
+  mode TEXT NOT NULL DEFAULT 'roleplay',
+  content TEXT NOT NULL DEFAULT '',
+  world TEXT NOT NULL DEFAULT '',
+  recap TEXT NOT NULL DEFAULT '',
+  world_auto INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'pending',
   source TEXT NOT NULL DEFAULT 'ai',
   swap_count INTEGER NOT NULL DEFAULT 0,
   ticket_id TEXT,
+  source_ticket_id TEXT,
   created_at INTEGER NOT NULL,
   resolved_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_ticket_invitations_status ON ticket_invitations(status);
 `;
+
+/**
+ * 幂等迁移：M4（2026-12-18）票聊线幂等 —— ticket_messages 补 client_id（前端乐观消息幂等键），
+ * 并在 (ticket_id, client_id) 上建部分唯一索引（client_id 为空的旧消息/普通消息不参与）。
+ * 独立成函数：initDatabase() 调用它；测试可对旧库副本重复执行验证幂等。
+ */
+export function migrateTicketMessageClientId(conn: Database.Database = sqlite): void {
+  const cols = conn.prepare(`PRAGMA table_info(ticket_messages)`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === 'client_id')) {
+    try {
+      conn.exec(`ALTER TABLE ticket_messages ADD COLUMN client_id TEXT`);
+    } catch {
+      /* 列已存在/并发迁移失败都不阻断启动；新库 CREATE TABLE 里已含该列 */
+    }
+  }
+  try {
+    conn.exec(
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_ticket_messages_client_id ON ticket_messages(ticket_id, client_id) WHERE client_id IS NOT NULL`,
+    );
+  } catch {
+    /* 极端情况下老库已有重复 client_id：跳过索引，插入侧仍有应用层查重兜底 */
+  }
+}
 
 /**
  * 初始化数据库：启动时建表（幂等，CREATE TABLE IF NOT EXISTS）。
@@ -997,6 +1055,118 @@ export function initDatabase(): void {
   }
   if (!ticketCols.some((c) => c.name === 'finalize_version')) {
     sqlite.exec(`ALTER TABLE tickets ADD COLUMN finalize_version INTEGER NOT NULL DEFAULT 0`);
+  }
+
+  // 幂等迁移：老库 ticket_invitations 补 source_ticket_id（夜航船：从哪张票根点回来反馈船票）
+  const inviteCols = sqlite.prepare(`PRAGMA table_info(ticket_invitations)`).all() as { name: string }[];
+  if (!inviteCols.some((c) => c.name === 'source_ticket_id')) {
+    sqlite.exec(`ALTER TABLE ticket_invitations ADD COLUMN source_ticket_id TEXT`);
+  }
+
+  // 幂等迁移：夜航船 v4（2026-12-17）——两种票（对戏 / 小剧场）、世界观·背景、前情提要、开船状态、记忆关联
+  const v4TicketCols = sqlite.prepare(`PRAGMA table_info(tickets)`).all() as { name: string }[];
+  const v4TicketAdds: [string, string][] = [
+    ['mode', `TEXT NOT NULL DEFAULT 'roleplay'`],
+    ['hook', `TEXT NOT NULL DEFAULT ''`],
+    ['world', `TEXT NOT NULL DEFAULT ''`],
+    ['recap', `TEXT NOT NULL DEFAULT ''`],
+    ['content', `TEXT NOT NULL DEFAULT ''`],
+    ['story', `TEXT NOT NULL DEFAULT ''`],
+    ['world_auto', `INTEGER NOT NULL DEFAULT 0`],
+    ['opened_at', `INTEGER`],
+    ['generated_at', `INTEGER`],
+    ['memory_id', `TEXT`],
+  ];
+  for (const [name, def] of v4TicketAdds) {
+    if (!v4TicketCols.some((c) => c.name === name)) {
+      sqlite.exec(`ALTER TABLE tickets ADD COLUMN ${name} ${def}`);
+    }
+  }
+  const v4InviteCols = sqlite.prepare(`PRAGMA table_info(ticket_invitations)`).all() as { name: string }[];
+  const v4InviteAdds: [string, string][] = [
+    ['mode', `TEXT NOT NULL DEFAULT 'roleplay'`],
+    ['content', `TEXT NOT NULL DEFAULT ''`],
+    ['world', `TEXT NOT NULL DEFAULT ''`],
+    ['recap', `TEXT NOT NULL DEFAULT ''`],
+    ['world_auto', `INTEGER NOT NULL DEFAULT 0`],
+  ];
+  for (const [name, def] of v4InviteAdds) {
+    if (!v4InviteCols.some((c) => c.name === name)) {
+      sqlite.exec(`ALTER TABLE ticket_invitations ADD COLUMN ${name} ${def}`);
+    }
+  }
+  const v4MsgCols = sqlite.prepare(`PRAGMA table_info(ticket_messages)`).all() as { name: string }[];
+  if (!v4MsgCols.some((c) => c.name === 'meta')) {
+    sqlite.exec(`ALTER TABLE ticket_messages ADD COLUMN meta TEXT`);
+  }
+
+  // 幂等迁移：M1（2026-12-17）聊天手感 —— messages 补 client_id（前端乐观消息幂等键），
+  // 并在 (conversation_id, client_id) 上建部分唯一索引（client_id 为空的旧消息/普通消息不参与）。
+  const m1MsgCols = sqlite.prepare(`PRAGMA table_info(messages)`).all() as { name: string }[];
+  if (!m1MsgCols.some((c) => c.name === 'client_id')) {
+    try {
+      sqlite.exec(`ALTER TABLE messages ADD COLUMN client_id TEXT`);
+    } catch {
+      /* 列已存在/并发迁移失败都不阻断启动；新库 CREATE TABLE 里已含该列 */
+    }
+  }
+  try {
+    sqlite.exec(
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_id ON messages(conversation_id, client_id) WHERE client_id IS NOT NULL`,
+    );
+  } catch {
+    /* 极端情况下老库已有重复 client_id：跳过索引，插入侧仍有应用层查重兜底 */
+  }
+
+  // 幂等迁移：M3（2026-12-17）观影可用化 —— watch_items 补 url（可播放直链，旧数据为 NULL）。
+  // 新库的 CREATE TABLE 里已含该列；老库靠这里 ALTER 补上，重复执行无副作用。
+  // watch_companion_messages 表与索引由上面的 SCHEMA_SQL（CREATE ... IF NOT EXISTS）在新老库统一建好。
+  const m3WatchCols = sqlite.prepare(`PRAGMA table_info(watch_items)`).all() as { name: string }[];
+  if (!m3WatchCols.some((c) => c.name === 'url')) {
+    try {
+      sqlite.exec(`ALTER TABLE watch_items ADD COLUMN url TEXT`);
+    } catch {
+      /* 列已存在/并发迁移失败都不阻断启动；新库 CREATE TABLE 里已含该列 */
+    }
+  }
+
+  // 幂等迁移：M4（2026-12-18）票聊线 —— ticket_messages 补 client_id + (ticket_id, client_id) 部分唯一索引。
+  // 新库 CREATE TABLE 里已含该列；老库靠 ALTER 补上，重复执行无副作用。索引只在这里建、不放进
+  // SCHEMA_SQL：否则老库还没有 client_id 列时，建表 SQL 里的 CREATE INDEX 会先报 no such column。
+  migrateTicketMessageClientId(sqlite);
+
+  // 旧票迁移（幂等）：曾经聊过的旧票视为已开船；从老 raw_prompt 里把【邀约】/【开场】拆回
+  // hook（一句话）/ recap（前情提要），只补空值，不覆盖 v4 里已经填好的内容。
+  sqlite.exec(`
+    UPDATE tickets SET opened_at = created_at
+    WHERE opened_at IS NULL
+      AND EXISTS (SELECT 1 FROM ticket_messages tm WHERE tm.ticket_id = tickets.id AND tm.deleted_at IS NULL)
+  `);
+  // 旧邀请：没填 recap 时把「开场」当「前情提要」，让 v4 的统一内页有内容可看（只补空值）。
+  sqlite.exec(`
+    UPDATE ticket_invitations SET recap = opening
+    WHERE (recap IS NULL OR recap = '') AND opening IS NOT NULL AND opening <> ''
+  `);
+  const legacyTickets = sqlite
+    .prepare(`SELECT id, raw_prompt, hook, recap FROM tickets WHERE raw_prompt LIKE '%【邀约】%' OR raw_prompt LIKE '%【开场】%'`)
+    .all() as { id: string; raw_prompt: string; hook: string; recap: string }[];
+  for (const t of legacyTickets) {
+    const raw = t.raw_prompt ?? '';
+    const pick = (label: string): string => {
+      const start = raw.indexOf(`【${label}】`);
+      if (start < 0) return '';
+      const from = start + `【${label}】`.length;
+      const next = raw.indexOf('【', from);
+      return raw.slice(from, next < 0 ? undefined : next).trim();
+    };
+    const hook = pick('邀约');
+    const opening = pick('开场');
+    if (!t.hook && hook) {
+      sqlite.prepare(`UPDATE tickets SET hook = ? WHERE id = ?`).run(hook.slice(0, 240), t.id);
+    }
+    if (!t.recap && opening) {
+      sqlite.prepare(`UPDATE tickets SET recap = ? WHERE id = ?`).run(opening.slice(0, 8000), t.id);
+    }
   }
 
   // 幂等迁移：老库的 token_usage 缺 station_id 列时补上（新库已含该列）
@@ -1331,6 +1501,14 @@ export function initDatabase(): void {
   }
 
   migrateDietPersonaVars(sqlite);
+  // M6（2026-12-19）：任务卡 / 产出物 / 项目空间（新表 + 补列，全部幂等）
+  migrateM6Workbench(sqlite);
+  // M8（2026-12-19）：定时任务 / 最近主动事件（新表，全部幂等）
+  migrateM8Automation(sqlite);
+  // M9（2026-12-19）：票聊滚动摘要缓存 + 定稿来源条数（新表 + 补列，全部幂等）
+  migrateM9(sqlite);
+  // M10（2026-12-19）：工作线程 / 研究线程（新表 work_threads + work_tasks 补 taskType/sources，全部幂等）
+  migrateM10(sqlite);
 }
 
 /**
@@ -1404,5 +1582,198 @@ function migrateDietPersonaVars(conn: Database.Database): void {
         .prepare(`UPDATE prompts SET content = ?, updated_at = ? WHERE id = ?`)
         .run((row.content as string).replace(OLD_BLOCK, NEW_BLOCK), Date.now(), row.id);
     }
+  }
+}
+
+/**
+ * 幂等迁移（M6，2026-12-19）：任务卡 / 产出物 / 项目空间。
+ *
+ * - 新表全部 `CREATE TABLE IF NOT EXISTS` + `CREATE INDEX IF NOT EXISTS`；
+ * - 老库 `rag_collections` 补 `instructions`、`conversations` 补 `project_id`（先 PRAGMA 判重，再 try/catch 兜底）；
+ * - 对同一库重复执行不报错、不丢数据。独立成函数：initDatabase() 调用它，测试可重复调用验证幂等。
+ */
+export function migrateM6Workbench(conn: Database.Database = sqlite): void {
+  conn.exec(`
+CREATE TABLE IF NOT EXISTS work_tasks (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT,
+  project_id TEXT,
+  title TEXT NOT NULL,
+  goal TEXT,
+  status TEXT NOT NULL DEFAULT 'running',
+  summary TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_work_tasks_conversation_id ON work_tasks(conversation_id);
+
+CREATE TABLE IF NOT EXISTS work_task_steps (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  detail TEXT,
+  started_at INTEGER,
+  finished_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_work_task_steps_task_id ON work_task_steps(task_id);
+
+CREATE TABLE IF NOT EXISTS artifacts (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'doc',
+  lang TEXT,
+  content TEXT NOT NULL DEFAULT '',
+  version INTEGER NOT NULL DEFAULT 1,
+  conversation_id TEXT,
+  task_id TEXT,
+  project_id TEXT,
+  source TEXT NOT NULL DEFAULT 'ai',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_artifacts_conversation_id ON artifacts(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_artifacts_project_id ON artifacts(project_id);
+
+CREATE TABLE IF NOT EXISTS artifact_versions (
+  id TEXT PRIMARY KEY,
+  artifact_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  content TEXT NOT NULL,
+  note TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_artifact_versions_artifact_version ON artifact_versions(artifact_id, version);
+`);
+
+  // 老库补列：rag_collections.instructions（项目指令/风格）
+  try {
+    const ragCols = conn.prepare(`PRAGMA table_info(rag_collections)`).all() as { name: string }[];
+    if (!ragCols.some((c) => c.name === 'instructions')) {
+      conn.exec(`ALTER TABLE rag_collections ADD COLUMN instructions TEXT`);
+    }
+  } catch {
+    /* 列已存在/并发迁移失败都不阻断启动；新库由上面的 PRAGMA 判重兜底 */
+  }
+
+  // 老库补列：conversations.project_id（当前关联项目 = active collectionId）
+  try {
+    const convCols = conn.prepare(`PRAGMA table_info(conversations)`).all() as { name: string }[];
+    if (!convCols.some((c) => c.name === 'project_id')) {
+      conn.exec(`ALTER TABLE conversations ADD COLUMN project_id TEXT`);
+    }
+  } catch {
+    /* 同上 */
+  }
+}
+
+/**
+ * 幂等迁移（M8，2026-12-19）：定时任务 + 最近主动事件。
+ *
+ * - 新表全部 `CREATE TABLE IF NOT EXISTS` + `CREATE INDEX IF NOT EXISTS`；
+ * - 对同一库重复执行不报错、不丢数据；独立成函数：initDatabase() 调用它，测试可重复调用验证幂等。
+ */
+export function migrateM8Automation(conn: Database.Database = sqlite): void {
+  conn.exec(`
+CREATE TABLE IF NOT EXISTS automations (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  prompt TEXT NOT NULL DEFAULT '',
+  freq TEXT NOT NULL,
+  time TEXT NOT NULL,
+  weekday INTEGER,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_run_at INTEGER,
+  last_status TEXT,
+  last_result TEXT,
+  last_error TEXT,
+  next_run_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_automations_next_run ON automations(next_run_at);
+
+CREATE TABLE IF NOT EXISTS proactive_events (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT '',
+  read_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_proactive_events_created ON proactive_events(created_at);
+`);
+}
+
+/**
+ * 幂等迁移（M9，2026-12-19）：票聊滚动摘要缓存 + 定稿来源条数。
+ *
+ * - 新表 `ticket_rollups`：较早剧情的滚动摘要（最近 80 条原文之外的压缩缓存）；
+ *   只是缓存，删/改票聊消息或删票时由 routes/tickets.ts 删除对应行；
+ * - `tickets.finalized_source_count`：最近一次定稿依据的聊天条数（D1「来自最近 N 条」）；
+ *   旧库用 `PRAGMA table_info(tickets)` 判断后 `ALTER TABLE ADD COLUMN`，默认 0。
+ * - 对同一库重复执行不报错、不丢数据；独立成函数便于测试重复调用验证幂等。
+ */
+export function migrateM9(conn: Database.Database = sqlite): void {
+  conn.exec(`
+CREATE TABLE IF NOT EXISTS ticket_rollups (
+  ticket_id TEXT PRIMARY KEY,
+  up_to_count INTEGER NOT NULL DEFAULT 0,
+  summary TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+`);
+  const cols = conn.prepare('PRAGMA table_info(tickets)').all() as { name?: string }[];
+  if (!cols.some((c) => c.name === 'finalized_source_count')) {
+    conn.exec(`ALTER TABLE tickets ADD COLUMN finalized_source_count INTEGER NOT NULL DEFAULT 0`);
+  }
+}
+
+/**
+ * 幂等迁移（M10，2026-12-19）：后台工作线程 / 深度研究。
+ *
+ * - 新表 `work_threads`：线程标题、目标、mode（thread | research）、状态、taskId / artifactId、
+ *   要点摘要、来源 JSON、已读时间等；`idx_work_threads_created` 供列表按创建时间倒序。
+ * - `work_tasks` 补 `taskType`（task | thread | research，老数据默认 'task'）与
+ *   `sources`（JSON 数组，默认 '[]'）；旧库用 `PRAGMA table_info(work_tasks)` 判断后 ALTER。
+ * - 不重建表、不清数据；对同一库重复执行不报错、不丢数据；独立成函数便于测试重复调用验证幂等。
+ */
+export function migrateM10(conn: Database.Database = sqlite): void {
+  // 防御：work_threads 是新表；若存在旧结构（列名与 drizzle schema 的 snake_case 不一致，缺 task_id）则重建。
+  const existingThreadCols = conn.prepare('PRAGMA table_info(work_threads)').all() as { name?: string }[];
+  if (existingThreadCols.length > 0 && !existingThreadCols.some((c) => c.name === 'task_id')) {
+    conn.exec('DROP TABLE IF EXISTS work_threads');
+  }
+  conn.exec(`
+CREATE TABLE IF NOT EXISTS work_threads (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'thread',
+  status TEXT NOT NULL DEFAULT 'running',
+  task_id TEXT,
+  artifact_id TEXT,
+  summary TEXT NOT NULL DEFAULT '',
+  sources TEXT NOT NULL DEFAULT '[]',
+  conversation_id TEXT,
+  seen_at INTEGER,
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  finished_at INTEGER,
+  deleted_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_work_threads_created ON work_threads(created_at);
+`);
+  const cols = conn.prepare('PRAGMA table_info(work_tasks)').all() as { name?: string }[];
+  if (!cols.some((c) => c.name === 'task_type')) {
+    conn.exec(`ALTER TABLE work_tasks ADD COLUMN task_type TEXT NOT NULL DEFAULT 'task'`);
+  }
+  if (!cols.some((c) => c.name === 'sources')) {
+    conn.exec(`ALTER TABLE work_tasks ADD COLUMN sources TEXT NOT NULL DEFAULT '[]'`);
   }
 }

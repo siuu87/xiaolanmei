@@ -11,10 +11,13 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link2, X, Copy, Maximize2, Minimize2 } from 'lucide-react';
+import { Check, Copy, Link2, Loader2, Maximize2, Minimize2, Play, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { createTransport, makeRoomCode, type WatchTransport } from './watchRoomSync';
 import { WatchListStrip } from './WatchListStrip';
-import { useWatchListStore, type WatchItem } from './watchListStore';
+import { WatchCompanionPanel } from './WatchCompanionPanel';
+import { isPlayableUrl, normalizeCategory, useWatchListStore, type WatchItem } from './watchListStore';
+import { fetchWatchCatalog, type WatchCatalogItem } from '@/lib/api/watchCatalog';
+import { watchSessionKey } from '@/lib/api/watchCompanion';
 import { cn } from '@/lib/utils';
 
 const SOURCE_KEY = 'blueberry.watch.source.v1';
@@ -32,6 +35,10 @@ function fmt(sec: number): string {
 interface Source {
   url: string;
   title: string;
+  /** sessionKey 里的 itemId（片单条目 id / 找片目录 id）；旧数据没有 */
+  itemId?: string | null;
+  /** 找片条目的简介（opening 的上下文）；旧数据没有 */
+  description?: string;
 }
 
 function readSource(): Source | null {
@@ -54,13 +61,38 @@ function writeSource(s: Source | null) {
   }
 }
 
+/** 找片卡片的来源文案：许可 + 署名（去重，避免「CC BY 3.0 · Blender Foundation · Blender Foundation」） */
+function catalogSourceText(item: WatchCatalogItem): string {
+  const lic = (item.license ?? '').trim();
+  const cred = (item.credit ?? '').trim();
+  if (lic && cred && !lic.includes(cred) && !cred.includes(lic)) return `${lic} · ${cred}`;
+  return cred || lic || '免费片源';
+}
+
+/** 时长 mm:ss（找片卡片用） */
+function fmtDuration(sec?: number): string {
+  if (!sec || !Number.isFinite(sec) || sec <= 0) return '';
+  const t = Math.round(sec);
+  const m = Math.floor(t / 60);
+  const s = t % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+/** 同一个找片条目是否已在片单（title + url 都相同才算同一条） */
+function inWatchlist(list: WatchItem[], item: WatchCatalogItem): boolean {
+  return list.some((x) => x.title.trim() === item.title.trim() && (x.url ?? '') === item.url);
+}
+
 export function WatchPlayer({
   onBack,
   onOpenList,
+  playRequest,
 }: {
   /** 一律回 /chat（项目约定：所有页面退出都回聊天） */
   onBack: () => void;
   onOpenList: () => void;
+  /** 从片单浮层点「播放」带过来的条目（找片/片单里带 url 的片）；nonce 变化才触发 */
+  playRequest?: { item: WatchItem; nonce: number } | null;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   /** 银幕盒子：全屏 / 横屏就是把它塞进 Fullscreen，控件跟着一起浮上去 */
@@ -83,9 +115,42 @@ export function WatchPlayer({
   const [isHost, setIsHost] = useState(false);
   const [peerTime, setPeerTime] = useState<number | null>(null);
   const [toast, setToast] = useState('');
+  /** 当前 toast 的自动清除定时器：新提示顶掉旧提示时先取消旧的，避免旧定时器把新提示提前清掉 */
+  const toastTimerRef = useRef<number | undefined>(undefined);
 
   const [sourceOpen, setSourceOpen] = useState(false);
   const [urlDraft, setUrlDraft] = useState('');
+
+  /* --------------------------- M3：找片 / TA 陪看 --------------------------- */
+  /** 当前正在放的找片目录条目（没走片单时取分类 / 简介） */
+  const [catalogItem, setCatalogItem] = useState<WatchCatalogItem | null>(null);
+  /** 播放结束信号（onended / 剩余 <1s）→ 陪看自动要短评 */
+  const [endTick, setEndTick] = useState(0);
+  const endFiredRef = useRef(false);
+  /** 换好片源后自动 play 一次（点「看这部」/ 带 url 的片单卡） */
+  const pendingPlayRef = useRef(false);
+
+  // 找片面板
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQ, setFindQ] = useState('');
+  const [findCat, setFindCat] = useState('');
+  const [findItems, setFindItems] = useState<WatchCatalogItem[]>([]);
+  const [findTotal, setFindTotal] = useState(0);
+  const [findCats, setFindCats] = useState<string[]>([]);
+  const [findLoading, setFindLoading] = useState(false);
+  const [findErr, setFindErr] = useState('');
+  const findSeqRef = useRef(0);
+  /** 找片搜索防抖的定时器句柄：回车立刻查时先取消它，避免 250ms 后再重复查一次 */
+  const findTimerRef = useRef<number | undefined>(undefined);
+
+  const showToast = useCallback((msg: string, ms = 3000) => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    setToast(msg);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = undefined;
+      setToast('');
+    }, ms);
+  }, []);
 
   /* ----------------------------- 房间：从链接加入 ----------------------------- */
   useEffect(() => {
@@ -118,6 +183,30 @@ export function WatchPlayer({
     [isHost, room],
   );
 
+  /* --------------------------- 换片源并尝试播放 --------------------------- */
+  const playFromUrl = useCallback(
+    (url: string, title: string, extra?: { itemId?: string | null; description?: string }) => {
+      const next: Source = {
+        url,
+        title,
+        ...(extra?.itemId !== undefined ? { itemId: extra.itemId } : {}),
+        ...(extra?.description ? { description: extra.description } : {}),
+      };
+      pendingPlayRef.current = true;
+      endFiredRef.current = false;
+      setEndTick(0);
+      setTime(0);
+      setDuration(0);
+      setSource(next);
+      writeSource(next);
+      // 房间同步：房主换片源时告诉 TA（沿用原来的 source 事件）
+      if (isHost && room) {
+        transportRef.current?.publish({ kind: 'source', room, sender: '', title });
+      }
+    },
+    [isHost, room],
+  );
+
   /* ------------------------ 同步通道：状态对齐 + 心跳 ------------------------ */
   useEffect(() => {
     if (!room) return;
@@ -130,7 +219,7 @@ export function WatchPlayer({
         return;
       }
       if (e.kind === 'source') {
-        setToast(`TA 换成了《${e.title}》`);
+        showToast(`TA 换成了《${e.title}》`, 3200);
         return;
       }
       if (e.kind === 'state' && !isHost) {
@@ -180,6 +269,27 @@ export function WatchPlayer({
     else v.pause();
   }, [source, playing, rate]);
 
+  // 换好片源后自动播一次：点「看这部」/ 带 url 的片单卡/浮层里的「播放」都在用户手势链里。
+  // 自动播放被拦或片源报错 → 停在播放器并提示，让用户点播放键（不假装在放）。
+  useEffect(() => {
+    if (!source || !pendingPlayRef.current) return;
+    pendingPlayRef.current = false;
+    const v = videoRef.current;
+    if (!v) return;
+    void v
+      .play()
+      .then(() => {
+        setPlaying(true);
+        broadcast({ playing: true });
+      })
+      .catch(() => {
+        setPlaying(false);
+        showToast('片源已换好，点播放键开始看', 3200);
+      });
+    // 只在换片源时触发一次；broadcast/showToast 都是稳定的
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source]);
+
   /* --------------------------------- 控制 --------------------------------- */
   const seek = useCallback(
     (next: number, notify = true) => {
@@ -195,8 +305,7 @@ export function WatchPlayer({
 
   const togglePlay = () => {
     if (!source) {
-      setToast('先连接片源，进度才会跟着片子走');
-      window.setTimeout(() => setToast(''), 3200);
+      showToast('先连接片源，进度才会跟着片子走', 3200);
       return;
     }
     const next = !playing;
@@ -206,19 +315,153 @@ export function WatchPlayer({
 
   /** 片单上/下一部（原来的「上一幕/下一幕」——幕取消了，这两个键改成换片） */
   const listItems = useWatchListStore((s) => s.items);
-  const pickItem = useCallback((item: WatchItem) => {
-    setCurrentItem(item);
-    setTime(0);
-    setPlaying(false);
-    const v = videoRef.current;
-    if (v) v.currentTime = 0;
-  }, []);
+  /**
+   * 片单卡片 / 上下一部：带 url 的条目直接换片源并尝试播放（M3 可播）；
+   * 没 url 的旧条目照旧只把片名挂到银幕上，不动片源。
+   */
+  const pickItem = useCallback(
+    (item: WatchItem) => {
+      setCatalogItem(null);
+      if (isPlayableUrl(item.url)) {
+        setCurrentItem(item);
+        playFromUrl(item.url!.trim(), item.title, { itemId: item.id });
+        return;
+      }
+      pendingPlayRef.current = false;
+      setCurrentItem(item);
+      setTime(0);
+      setPlaying(false);
+      const v = videoRef.current;
+      if (v) v.currentTime = 0;
+    },
+    [playFromUrl],
+  );
   const pickSibling = (dir: -1 | 1) => {
     const list = [...listItems].sort((a, b) => b.updatedAt - a.updatedAt);
     if (!list.length) return;
     const i = currentItem ? list.findIndex((x) => x.id === currentItem.id) : -1;
     const next = list[Math.max(0, Math.min(list.length - 1, i + dir))] ?? list[0];
     if (next) pickItem(next);
+  };
+
+  // 片单浮层里点「播放」：等同点这张片单卡（同时把浮层关掉）
+  useEffect(() => {
+    if (!playRequest) return;
+    pickItem(playRequest.item);
+    // 只在新的点播请求（nonce 变）时触发
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playRequest]);
+
+  /* ------------------------------ 陪看：当前在看什么 ------------------------------ */
+  const companionTitle = currentItem?.title ?? source?.title ?? catalogItem?.title ?? '';
+  const companionItemId = currentItem?.id ?? source?.itemId ?? catalogItem?.id ?? null;
+  const companionDescription = source?.description ?? catalogItem?.description;
+  const companionActive = !!(currentItem || source);
+  const companionSessionKey =
+    companionActive && companionTitle ? watchSessionKey(companionItemId, companionTitle) : '';
+  /** 发送聊天 / 开场白时取当前 video.currentTime（无片源时为 0） */
+  const getTimeSec = useCallback(() => videoRef.current?.currentTime ?? 0, []);
+
+  /** 视频结束（onended）或剩余 <1s：给陪看一个信号，自动要短评（每段只一次） */
+  const signalEnd = useCallback(() => {
+    if (endFiredRef.current) return;
+    endFiredRef.current = true;
+    setEndTick((n) => n + 1);
+  }, []);
+
+  /* --------------------------------- 找片 --------------------------------- */
+  const loadCatalog = useCallback(async (q: string, cat: string) => {
+    const seq = ++findSeqRef.current;
+    setFindLoading(true);
+    setFindErr('');
+    try {
+      const res = await fetchWatchCatalog({ q, category: cat || undefined });
+      if (seq !== findSeqRef.current) return;
+      const items = Array.isArray(res.items) ? res.items : [];
+      setFindItems(items);
+      setFindTotal(Number.isFinite(res.total) ? res.total : items.length);
+      setFindCats((prev) => {
+        const next = [...prev];
+        for (const it of items) if (it.category && !next.includes(it.category)) next.push(it.category);
+        return next;
+      });
+    } catch (e) {
+      if (seq !== findSeqRef.current) return;
+      setFindItems([]);
+      setFindTotal(0);
+      setFindErr(e instanceof Error ? e.message : '片库暂时翻不开');
+    } finally {
+      if (seq === findSeqRef.current) setFindLoading(false);
+    }
+  }, []);
+
+  // 找片：打开 / 搜索词 / 分类变化 → 250ms 防抖查目录（回车会取消防抖、立刻查）
+  useEffect(() => {
+    if (!findOpen) return;
+    setFindLoading(true);
+    setFindErr('');
+    const id = window.setTimeout(() => {
+      findTimerRef.current = undefined;
+      void loadCatalog(findQ, findCat);
+    }, 250);
+    findTimerRef.current = id;
+    return () => {
+      window.clearTimeout(id);
+      if (findTimerRef.current === id) findTimerRef.current = undefined;
+    };
+  }, [findOpen, findQ, findCat, loadCatalog]);
+
+  useEffect(() => {
+    if (!findOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      e.preventDefault();
+      setFindOpen(false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [findOpen]);
+
+  const openFind = () => {
+    setFindQ('');
+    setFindCat('');
+    setFindErr('');
+    setFindItems([]);
+    setFindTotal(0);
+    setFindLoading(true);
+    setFindOpen(true);
+  };
+
+  /** 「看这部」：换片源 → 关找片面板 → 尝试播放（失败就停在播放器） */
+  const playCatalogItem = (item: WatchCatalogItem) => {
+    if (!isPlayableUrl(item.url)) {
+      showToast('这部片源地址不对，换一部试试');
+      return;
+    }
+    setCurrentItem(null);
+    setCatalogItem(item);
+    setFindOpen(false);
+    playFromUrl(item.url.trim(), item.title, { itemId: item.id, description: item.description });
+    showToast(`正在放映《${item.title}》`, 2200);
+  };
+
+  /** 「加入片单」：写 planned + 片源 url；同 title+url 已在片单 → 提示已在片单，不重复 */
+  const addCatalogToList = (item: WatchCatalogItem) => {
+    const store = useWatchListStore.getState();
+    if (inWatchlist(store.items, item)) {
+      showToast('这部已经在片单里了');
+      return;
+    }
+    store.add({
+      title: item.title,
+      category: normalizeCategory(item.category),
+      status: 'planned',
+      note: `来自找片 · ${catalogSourceText(item)}`,
+      source: 'manual',
+      url: item.url,
+    });
+    showToast(`已加入片单：《${item.title}》`);
   };
 
   /* --------------------------- 横屏 / 全屏观看 --------------------------- */
@@ -256,8 +499,7 @@ export function WatchPlayer({
           /* 还是不行就走下面那句提示 */
         }
       }
-      setToast('这台设备不允许全屏，可以手动把手机横过来');
-      window.setTimeout(() => setToast(''), 3200);
+      showToast('这台设备不允许全屏，可以手动把手机横过来', 3200);
     }
   };
 
@@ -285,11 +527,10 @@ export function WatchPlayer({
     const hint = isLoopback ? '（跨设备请把 localhost 换成局域网 IP）' : '';
     try {
       await navigator.clipboard.writeText(link);
-      setToast(`房间 ${code} · 链接已复制${hint}`);
+      showToast(`房间 ${code} · 链接已复制${hint}`, 4000);
     } catch {
-      setToast(`房间 ${code} · 把 ${link} 发给 TA${hint}`);
+      showToast(`房间 ${code} · 把 ${link} 发给 TA${hint}`, 4000);
     }
-    window.setTimeout(() => setToast(''), 4000);
   };
 
   /* ------------------------------ 片源连接 ------------------------------ */
@@ -302,21 +543,18 @@ export function WatchPlayer({
       setTime(0);
       setPlaying(false);
       setSourceOpen(false);
-      setToast('已回到占位画面');
-      window.setTimeout(() => setToast(''), 3000);
+      showToast('已回到占位画面');
       return;
     }
     if (!/^https?:\/\//i.test(url)) {
-      setToast('请填 http(s) 开头的视频直链');
-      window.setTimeout(() => setToast(''), 3000);
+      showToast('请填 http(s) 开头的视频直链');
       return;
     }
     const next: Source = { url, title: source?.title || '午夜场' };
     setSource(next);
     writeSource(next);
     setSourceOpen(false);
-    setToast('片源已连接');
-    window.setTimeout(() => setToast(''), 3000);
+    showToast('片源已连接');
     if (isHost && room) {
       transportRef.current?.publish({ kind: 'source', room, sender: '', title: next.title });
     }
@@ -346,7 +584,9 @@ export function WatchPlayer({
 
   return (
     <div className="relative min-h-[var(--app-h)] w-full bg-watch-bg text-watch-fg">
-      <div className="relative mx-auto flex min-h-[var(--app-h)] w-full max-w-[420px] flex-col px-[30px] pb-8 pt-[18px]">
+      <div className="relative mx-auto flex min-h-[var(--app-h)] w-full max-w-[420px] flex-col px-[30px] pb-8 pt-[18px] lg:max-w-[900px] lg:flex-row lg:items-start lg:gap-8 lg:px-8 lg:pb-12">
+        {/* 左列：播放器（移动端占满一列；桌面固定 400px，右侧是 TA 陪看侧栏） */}
+        <div className="flex w-full flex-col lg:w-[400px] lg:shrink-0 lg:px-[30px]">
         {/* 顶栏：返回圆 / 居中标题 / 右上角片源连接 */}
         <header className="relative flex h-[34px] shrink-0 items-center justify-center">
           <button
@@ -394,12 +634,20 @@ export function WatchPlayer({
                 const d = e.currentTarget.duration;
                 if (Number.isFinite(d) && d > 0) setDuration(d);
               }}
-              onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
-              onEnded={() => setPlaying(false)}
+              onTimeUpdate={(e) => {
+                const v = e.currentTarget;
+                setTime(v.currentTime);
+                const d = v.duration;
+                // 剩余 <1s 也算看完：给陪看一个结束信号（每段只触发一次）
+                if (Number.isFinite(d) && d > 0 && v.currentTime > 0 && d - v.currentTime < 1) signalEnd();
+              }}
+              onEnded={() => {
+                setPlaying(false);
+                signalEnd();
+              }}
               onError={() => {
                 setDuration(0);
-                setToast('片源加载失败，请检查地址是否可直接播放');
-                window.setTimeout(() => setToast(''), 4000);
+                showToast('片源加载失败，请检查地址是否可直接播放', 4000);
               }}
             />
           )}
@@ -479,9 +727,20 @@ export function WatchPlayer({
           )}
         </div>
 
-        {/* 正在放映胶囊 */}
-        <div className="mt-[22px] flex h-[22px] w-[96px] shrink-0 items-center justify-center rounded-[11px] bg-watch-capsule text-[11px] text-watch-gold">
-          正在放映
+        {/* 正在放映胶囊 + 找片入口 */}
+        <div className="mt-[22px] flex shrink-0 items-center justify-between gap-2">
+          <div className="flex h-[22px] w-[96px] items-center justify-center rounded-[11px] bg-watch-capsule text-[11px] text-watch-gold">
+            正在放映
+          </div>
+          <button
+            type="button"
+            data-testid="watch-find"
+            onClick={openFind}
+            aria-label="找片"
+            className="flex h-[28px] shrink-0 items-center gap-1.5 rounded-full bg-watch-gold px-3 text-[11px] font-medium text-[#2b1c0e] shadow-[0_6px_16px_-8px_rgba(0,0,0,0.8)] transition hover:brightness-105 active:scale-[0.97]"
+          >
+            <Search className="h-[13px] w-[13px]" /> 找片
+          </button>
         </div>
 
         {/* 放映框底下只写名字（2026-11-16 用户定：不要那三行「画面内容」） */}
@@ -497,6 +756,8 @@ export function WatchPlayer({
               ? `${currentItem.category === 'movie' ? '影视' : currentItem.category === 'anime' ? '动漫' : '演出'} · ${
                   currentItem.status === 'watched' ? '已经看过' : '准备看的'
                 }`
+              : catalogItem
+                ? `找片 · ${catalogItem.category} · ${catalogSourceText(catalogItem)}`
               : source
                 ? '已连接片源'
                 : '片单里挑一部，或先连接片源'}
@@ -582,7 +843,7 @@ export function WatchPlayer({
           </button>
           <button
             type="button"
-            onClick={() => (synced ? setToast(`房间 ${room} · ${isHost ? '你是房主' : '跟随 TA 中'}`) : invite())}
+            onClick={() => (synced ? showToast(`房间 ${room} · ${isHost ? '你是房主' : '跟随 TA 中'}`) : invite())}
             className="h-[30px] flex-1 rounded-[15px] bg-watch-capsule text-[11px] text-watch-played"
           >
             {synced ? '同步中' : '未同步'}
@@ -600,6 +861,25 @@ export function WatchPlayer({
         <div className="mb-2 mt-[18px] flex h-[36px] shrink-0 items-center justify-center rounded-[18px] bg-watch-capsule px-3 text-[11px] text-watch-gold">
           <span className="truncate">{socialText}</span>
         </div>
+        </div>
+
+        {/* 右列 / 播放器下方：TA 陪看（移动端可折叠；桌面是侧栏） */}
+        <aside className="mt-8 w-full lg:sticky lg:top-5 lg:mt-[54px] lg:w-[340px] lg:shrink-0 lg:self-start">
+          <WatchCompanionPanel
+            sessionKey={companionSessionKey}
+            title={companionTitle}
+            itemId={companionItemId}
+            description={companionDescription}
+            active={companionActive}
+            playing={playing}
+            endTick={endTick}
+            getTimeSec={getTimeSec}
+            currentItem={currentItem}
+            catalogItem={catalogItem}
+            sourceUrl={source?.url ?? null}
+            onToast={showToast}
+          />
+        </aside>
       </div>
 
       {/* toast */}
@@ -608,6 +888,190 @@ export function WatchPlayer({
           {toast}
         </div>
       )}
+
+      {/* 找片：整屏纯色不透明浮层（与片单浮层同一套页面底；不用半透明遮罩） */}
+      {findOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[1250] overflow-y-auto bg-page-bg text-foreground"
+            role="dialog"
+            aria-modal="true"
+            aria-label="找片"
+          >
+            <div className="page-topbar sticky top-0 z-10 flex items-center justify-between border-b px-4 py-3">
+              <span className="text-[12px] tracking-[0.2em]">找片</span>
+              <button
+                type="button"
+                onClick={() => setFindOpen(false)}
+                className="flex items-center gap-1 rounded-full bg-surface-2 px-3 py-[6px] text-[12px] text-foreground"
+              >
+                <X className="h-[13px] w-[13px]" /> 退出找片
+              </button>
+            </div>
+
+            <div className="mx-auto w-full max-w-md px-4 pb-12 pt-4">
+              {/* 搜索框：250ms 防抖；回车立刻查 */}
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  data-testid="watch-search"
+                  value={findQ}
+                  onChange={(e) => setFindQ(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      // 取消还在等的防抖，避免回车后 250ms 再重复查一次
+                      if (findTimerRef.current !== undefined) {
+                        window.clearTimeout(findTimerRef.current);
+                        findTimerRef.current = undefined;
+                      }
+                      void loadCatalog(findQ, findCat);
+                    }
+                  }}
+                  placeholder="搜片名、类型、氛围…"
+                  aria-label="搜片"
+                  autoComplete="off"
+                  className="h-[42px] w-full rounded-xl border border-border bg-surface-2 pl-9 pr-9 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus:border-gold/50"
+                />
+                {findLoading && (
+                  <Loader2 className="absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-muted-foreground" />
+                )}
+              </div>
+
+              {/* 分类 chips：按目录里出现过的中文分类动态生成 */}
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  data-testid="watch-cat"
+                  data-cat=""
+                  onClick={() => setFindCat('')}
+                  aria-pressed={findCat === ''}
+                  className={cn(
+                    'rounded-full px-3 py-1 text-[11px] transition',
+                    findCat === ''
+                      ? 'bg-gold/15 font-medium text-gold ring-1 ring-gold/40'
+                      : 'bg-surface-2 text-muted-foreground hover:bg-surface-3',
+                  )}
+                >
+                  全部
+                </button>
+                {findCats.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    data-testid="watch-cat"
+                    data-cat={c}
+                    onClick={() => setFindCat(c)}
+                    aria-pressed={findCat === c}
+                    className={cn(
+                      'rounded-full px-3 py-1 text-[11px] transition',
+                      findCat === c
+                        ? 'bg-gold/15 font-medium text-gold ring-1 ring-gold/40'
+                        : 'bg-surface-2 text-muted-foreground hover:bg-surface-3',
+                    )}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+
+              {/* 结果：错误 / 加载 / 空 / 列表 */}
+              {findErr ? (
+                <div className="mt-8 rounded-[16px] border border-border bg-card p-5 text-center" role="alert">
+                  <p className="text-[12px] text-foreground">片库暂时翻不开</p>
+                  <p className="mt-1 break-words text-[11px] text-muted-foreground">{findErr}</p>
+                  <button
+                    type="button"
+                    data-testid="watch-catalog-retry"
+                    onClick={() => void loadCatalog(findQ, findCat)}
+                    className="mx-auto mt-3 flex items-center gap-1.5 rounded-full bg-surface-2 px-4 py-1.5 text-[12px] text-foreground transition hover:bg-surface-3"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" /> 再翻一次
+                  </button>
+                </div>
+              ) : findLoading && findItems.length === 0 ? (
+                <div className="mt-10 flex flex-col items-center gap-2 text-muted-foreground">
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  <p className="text-[12px]">正在翻片库…</p>
+                </div>
+              ) : findItems.length === 0 ? (
+                <div className="mt-8 rounded-[16px] border border-dashed border-border p-6 text-center">
+                  <p className="text-[13px] text-foreground">没找到这部</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                    换个词试试，或者点「全部」看看片库里有什么。
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <p className="mt-4 text-[10px] tracking-[0.18em] text-muted-foreground">
+                    共 {Math.max(findTotal, findItems.length)} 部 · 都是可直链播放的合法免费片源
+                  </p>
+                  <ul className="mt-2 space-y-3">
+                    {findItems.map((it) => {
+                      const inList = inWatchlist(listItems, it);
+                      const dur = fmtDuration(it.durationSec);
+                      return (
+                        <li key={it.id} className="rounded-[16px] border border-border bg-card p-3">
+                          <div className="flex gap-3">
+                            <div className="flex h-[66px] w-[48px] shrink-0 items-center justify-center rounded-[8px] bg-surface-2 text-[26px] ring-1 ring-border">
+                              {it.posterEmoji || '🎬'}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                <p className="break-words text-[14px] font-medium leading-snug text-foreground">{it.title}</p>
+                                {it.titleEn && <span className="text-[10px] text-muted-foreground">{it.titleEn}</span>}
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-1">
+                                <span className="rounded-full bg-gold/15 px-2 py-[1px] text-[10px] text-gold">{it.category}</span>
+                                {dur && (
+                                  <span className="rounded-full bg-surface-2 px-2 py-[1px] text-[10px] text-muted-foreground">
+                                    时长 {dur}
+                                  </span>
+                                )}
+                                <span className="rounded-full bg-surface-2 px-2 py-[1px] text-[10px] text-muted-foreground">
+                                  {it.license || '免费片源'}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                          <p className="mt-2 break-words text-[11.5px] leading-relaxed text-muted-foreground">{it.description}</p>
+                          <p className="mt-1.5 truncate text-[10px] text-muted-foreground" title={catalogSourceText(it)}>
+                            来源：{it.credit || it.license || '免费片源'}
+                          </p>
+                          <div className="mt-2.5 flex gap-2">
+                            <button
+                              type="button"
+                              data-testid="watch-catalog-play"
+                              onClick={() => playCatalogItem(it)}
+                              className="flex h-[36px] flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-gold text-[12px] font-medium text-gold-on transition hover:brightness-105 active:scale-[0.98]"
+                            >
+                              <Play className="h-3.5 w-3.5" /> 看这部
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="watch-catalog-add"
+                              onClick={() => addCatalogToList(it)}
+                              className={cn(
+                                'flex h-[36px] flex-1 items-center justify-center gap-1.5 rounded-[10px] text-[12px] transition active:scale-[0.98]',
+                                inList
+                                  ? 'bg-surface-2 text-muted-foreground ring-1 ring-border'
+                                  : 'bg-surface-2 text-foreground ring-1 ring-border hover:bg-surface-3',
+                              )}
+                            >
+                              {inList ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                              {inList ? '已在片单' : '加入片单'}
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {/* 片源连接：整屏纯色不透明浮层 */}
       {sourceOpen &&
@@ -663,8 +1127,7 @@ export function WatchPlayer({
                     setSource(null);
                     writeSource(null);
                     setUrlDraft('');
-                    setToast('已回到占位画面');
-                    window.setTimeout(() => setToast(''), 3000);
+                    showToast('已回到占位画面');
                   }}
                   className="h-[38px] rounded-[10px] bg-watch-capsule px-4 text-[12px] text-watch-played"
                 >

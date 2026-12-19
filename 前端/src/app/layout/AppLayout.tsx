@@ -29,7 +29,7 @@ const LetterSheetModal = lazy(() =>
  *
  * 例外：酒馆小手机（/tavern）走整页沉浸替换，此时不挂聊天底座。
  *
- * 桌面（≥md）保留左侧常驻栏；抽屉与边缘手势只在移动端生效。
+ * 桌面（≥md）保留左侧常驻栏；底部是移动端导航栏。旧版左抽屉与边缘滑出手势已清理（2026-12）。
  */
 export function AppLayout() {
   const theme = useAppStore((s) => s.theme);
@@ -171,12 +171,12 @@ export function AppLayout() {
     <div
       className="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground"
       // 有 --app-h 时以它为准（键盘/地址栏变化），没有就退回 h-dvh
-      // 2026-11-24：用户手机是「系统侧滑返回」手势，不再用 overscroll-behavior-x:none
-      // 去挡它——屏幕最左缘那一划交给系统原路返回，抽屉改从最左缘往里一点起手（见 useEdgeSwipe）
+      // 2026-11-24：用户手机是「系统侧滑返回」手势，不再用 overscroll-behavior-x:none 去挡它
+      // ——屏幕最左缘那一划交给系统原路返回；旧版左抽屉与边缘滑出已删除（2026-12 清理）
       // 旧 WebView/小米浏览器不支持 100dvh 时退回 100vh；useAppHeight 会优先写 --app-h
       style={{ height: 'var(--app-h, 100vh)' }}
     >
-      {/* 桌面常驻侧栏已移除；主抽屉仍可从左侧滑出，底部是导航栏 */}
+      {/* 桌面常驻侧栏与旧版左抽屉均已移除；底部是导航栏 */}
       {/* 主区：底座 + 覆盖层 */}
       <div className="relative min-h-0 min-w-0 flex-1">
         {/* 第一层：主聊天流（只在 /chat 可见；其他路由隐藏但保持挂载，返回时不丢滚动/草稿） */}

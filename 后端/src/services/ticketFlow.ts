@@ -11,6 +11,7 @@ import { newId, now } from '../utils/id.js';
 import { openaiCompatibleAdapter } from '../adapters/openaiCompatible.js';
 import { getAdapterConfig, getModelConfig } from '../routes/stations.js';
 import { getSettingValue } from '../routes/settings.js';
+import { isMuted, isTicketMuted } from './proactive.js';
 
 /**
  * 剧目流程（2026-12-16）：
@@ -23,6 +24,7 @@ import { getSettingValue } from '../routes/settings.js';
 
 export type InvitationSource = 'ai' | 'page';
 export type InvitationStatus = 'pending' | 'accepted' | 'declined' | 'swapped';
+export type TicketMode = 'roleplay' | 'side';
 
 export interface InvitationInput {
   title?: string;
@@ -35,6 +37,21 @@ export interface InvitationInput {
   opening?: string;
   hook?: string;
   reason?: string;
+  /** 玩法：roleplay=对戏（默认）；side=小剧场（需同时给 content 指令） */
+  mode?: TicketMode;
+  /** 小剧场指令原文（mode=side 时必填） */
+  content?: string;
+  /** 世界观/背景（对戏票面 / 小剧场生成上下文） */
+  world?: string;
+  /** 前情提要（对戏票面） */
+  recap?: string;
+  /** world 是否为 AI 代填（用户手改 world 未带本字段时自动置 false） */
+  worldAuto?: boolean;
+  /**
+   * 用户从哪张剧目票根回来反馈这张船票（「回去跟 TA 说」跳回 /tickets/chat/:id）。
+   * 只在新建邀请时生效；PATCH / revise 不会改它。传了不存在的票 id 会安全落成 null。
+   */
+  sourceTicketId?: string | null;
 }
 
 export interface FinalizeFields {
@@ -45,8 +62,15 @@ export interface FinalizeFields {
   userIdentity: string;
 }
 
-type InviteRow = typeof ticketInvitations.$inferSelect;
+export type InviteRow = typeof ticketInvitations.$inferSelect;
 type TicketRow = typeof tickets.$inferSelect;
+
+/** 邀请对外 DTO：worldAuto 由库里的 0/1 转成 boolean，mode 归一为 roleplay|side。 */
+export type InvitationDTO = Omit<InviteRow, 'mode' | 'worldAuto'> & { mode: TicketMode; worldAuto: boolean };
+
+export function invitationToDTO(inv: InviteRow): InvitationDTO {
+  return { ...inv, mode: inv.mode === 'side' ? 'side' : 'roleplay', worldAuto: !!inv.worldAuto };
+}
 
 /* ------------------------------ 共性 ------------------------------ */
 
@@ -97,12 +121,20 @@ export function nextTicketNo(): string {
 
 /* ------------------------------ 邀请 ------------------------------ */
 
-/** 新邀请的硬频控；换一个（同一条邀请内重生成）不占新配额。 */
-export function invitationQuotaError(): string | null {
+/**
+ * 新邀请的硬频控；换一个（同一条邀请内重生成）不占新配额。
+ * M8（C3，2026-12-19）：source === 'ai' 时多两道静音闸——TA 说了「今天先别找我」/「最近不想开新戏」，
+ * AI 就不主动发船票；开拍页用户自己点「邀约」（source === 'page'）不受影响。
+ */
+export function invitationQuotaError(source: InvitationSource = 'ai'): string | null {
   const list = db.select().from(ticketInvitations).all();
   const pending = list.find((x) => x.status === 'pending');
   if (pending) return '已经有一张邀请在等你了，先看看那张';
   const ts = now();
+  if (source === 'ai') {
+    if (isMuted(ts)) return 'TA 说了今天先别找我，先不邀请';
+    if (isTicketMuted(ts)) return 'TA 说了最近不想开新戏，先不邀请';
+  }
   const day = 24 * 3600 * 1000;
   const fresh = list.filter((x) => x.source !== 'page' && x.status !== 'swapped');
   const createdLast24 = fresh.filter((x) => ts - x.createdAt < day);
@@ -118,26 +150,89 @@ export function invitationQuotaError(): string | null {
   return null;
 }
 
+/** 邀请可编辑字段（与 createInvitation 的 trim / 长度上限保持一致；顺序即提示/回报顺序） */
+export type InvitationFieldKey =
+  | 'title'
+  | 'worldview'
+  | 'category'
+  | 'charName'
+  | 'userName'
+  | 'charIdentity'
+  | 'userIdentity'
+  | 'opening'
+  | 'hook'
+  | 'reason'
+  | 'content'
+  | 'world'
+  | 'recap';
+
+export const INVITATION_FIELDS: { key: InvitationFieldKey; max: number; label: string }[] = [
+  { key: 'title', max: 40, label: '剧目名' },
+  { key: 'worldview', max: 40, label: '世界观' },
+  { key: 'category', max: 24, label: '分类' },
+  { key: 'charName', max: 24, label: 'AI 参演人' },
+  { key: 'userName', max: 24, label: 'TA 的参演人' },
+  { key: 'charIdentity', max: 8000, label: 'AI 身份' },
+  { key: 'userIdentity', max: 8000, label: 'TA 的身份' },
+  { key: 'opening', max: 8000, label: '开场' },
+  { key: 'hook', max: 240, label: '邀约短句' },
+  { key: 'reason', max: 120, label: '邀请理由' },
+  { key: 'content', max: 20000, label: '小剧场指令' },
+  { key: 'world', max: 8000, label: '世界观/背景' },
+  { key: 'recap', max: 8000, label: '前情提要' },
+];
+
+/** sourceTicketId 只接受真实存在（未删除）的剧目票根；不存在的 id 一律落成 null，绝不报错。 */
+function normalizeSourceTicketId(raw: unknown): string | null {
+  const id = typeof raw === 'string' ? raw.trim() : '';
+  if (!id) return null;
+  return liveTicket(id) ? id : null;
+}
+
+/** 把 boolean / 0 / 1 / '0' / '1' / 'true' / 'false' 统一成 boolean；其它值视为未提供。 */
+export function toWorldAutoFlag(raw: unknown): boolean | undefined {
+  if (typeof raw === 'boolean') return raw;
+  if (raw === 1 || raw === '1' || raw === 'true') return true;
+  if (raw === 0 || raw === '0' || raw === 'false') return false;
+  return undefined;
+}
+
 export function createInvitation(
   input: InvitationInput,
-  opts: { source?: InvitationSource; bypassQuota?: boolean; swapCount?: number } = {},
-): { ok: true; invitation: InviteRow } | { ok: false; message: string } {
+  opts: {
+    source?: InvitationSource;
+    bypassQuota?: boolean;
+    swapCount?: number;
+    sourceTicketId?: string | null;
+  } = {},
+): { ok: true; invitation: InviteRow } | { ok: false; code: 'invalid' | 'quota'; message: string } {
   const source = opts.source ?? 'ai';
+  const mode: TicketMode = input.mode === 'side' ? 'side' : 'roleplay';
+  const content = trimText(input.content, 20000);
+  if (mode === 'side' && !content) {
+    return { ok: false, code: 'invalid', message: '小剧场要给一段指令' };
+  }
+  const world = trimText(input.world, 8000);
+  const recap = trimText(input.recap, 8000);
   if (source === 'page') {
     // 手动点“邀约”时，若已有 pending 就复用；其它配额限制仍生效
     const pending = db.select().from(ticketInvitations).all().find((x) => x.status === 'pending');
     if (pending) return { ok: true, invitation: pending };
   }
   if (!opts.bypassQuota) {
-    const blocked = invitationQuotaError();
-    if (blocked) return { ok: false, message: blocked };
+    const blocked = invitationQuotaError(source === 'page' ? 'page' : 'ai');
+    if (blocked) return { ok: false, code: 'quota', message: blocked };
   }
   const cast = getTicketCast();
   const id = newId();
   const ts = now();
+  const sourceTicketId = normalizeSourceTicketId(opts.sourceTicketId ?? input.sourceTicketId ?? null);
+  const autoFlag = toWorldAutoFlag(input.worldAuto);
+  // worldAuto 规则：显式给值优先；否则 AI 邀请里给了 world → true；页面手填 → false
+  const worldAuto = autoFlag === undefined ? (source === 'ai' && !!world ? 1 : 0) : autoFlag ? 1 : 0;
   const row = {
     id,
-    title: trimText(input.title, 40) || '未命名剧目',
+    title: trimText(input.title, 40) || (mode === 'side' ? '小剧场' : '未命名剧目'),
     worldview: trimText(input.worldview, 40),
     category: trimText(input.category, 24),
     charName: trimText(input.charName, 24) || cast.charName,
@@ -147,10 +242,16 @@ export function createInvitation(
     opening: trimText(input.opening, 8000),
     hook: trimText(input.hook, 240),
     reason: trimText(input.reason, 120),
+    mode,
+    content,
+    world,
+    recap,
+    worldAuto,
     status: 'pending',
     source,
     swapCount: Math.max(0, Math.min(2, opts.swapCount ?? 0)),
     ticketId: null,
+    sourceTicketId,
     createdAt: ts,
     resolvedAt: null,
   };
@@ -169,13 +270,130 @@ export function invitationPending(): InviteRow | null {
   );
 }
 
+/** 按 id 查任意状态的邀请；不存在返回 null。 */
+export function invitationById(id: string): InviteRow | null {
+  const key = typeof id === 'string' ? id.trim() : '';
+  if (!key) return null;
+  return db.select().from(ticketInvitations).all().find((x) => x.id === key) ?? null;
+}
+
+export type InvitationUpdateCode = 'not_found' | 'not_pending' | 'empty' | 'invalid';
+
+export type InvitationUpdateResult =
+  | { ok: true; invitation: InviteRow }
+  | { ok: false; code: InvitationUpdateCode; message: string };
+
+/**
+ * 原地修改一张 pending 船票（夜航船：用户在船票详情页编辑保存，或聊天里让 AI 按反馈改）。
+ * - 只更新 input 中显式给出（!== undefined 且为字符串）的字段，trim / 截断规则与 createInvitation 一致；
+ * - title 清空回退 '未命名剧目'，charName / userName 清空回退当前装订名（与新建一致）；
+ * - 不改 status / source / swapCount / ticketId / sourceTicketId / createdAt / resolvedAt；
+ * - 一个可编辑字段都没给 → code: 'empty'；仅 pending 可改。
+ */
+export function updateInvitation(id: string, input: InvitationInput): InvitationUpdateResult {
+  const inv = invitationById(id);
+  if (!inv) return { ok: false, code: 'not_found', message: '这张船票不存在' };
+  if (inv.status !== 'pending') {
+    return { ok: false, code: 'not_pending', message: '这张船票已经处理过了，不能再改' };
+  }
+  const modeProvided = input.mode === 'roleplay' || input.mode === 'side';
+  const nextMode: TicketMode = modeProvided ? (input.mode as TicketMode) : inv.mode === 'side' ? 'side' : 'roleplay';
+  const set: Record<string, unknown> = {};
+  let cast: { charName: string; userName: string } | null = null;
+  let worldProvided = false;
+  let touched = false;
+  for (const field of INVITATION_FIELDS) {
+    const raw = (input as Record<string, unknown>)[field.key];
+    if (raw === undefined || raw === null) continue;
+    if (typeof raw !== 'string') continue;
+    touched = true;
+    let value = trimText(raw, field.max);
+    if (field.key === 'title') value = value || (nextMode === 'side' ? '小剧场' : '未命名剧目');
+    if (field.key === 'charName' || field.key === 'userName') {
+      cast ??= getTicketCast();
+      if (!value) value = field.key === 'charName' ? cast.charName : cast.userName;
+    }
+    if (field.key === 'world') worldProvided = true;
+    set[field.key] = value;
+  }
+  if (modeProvided) {
+    set.mode = nextMode;
+    touched = true;
+  }
+  const autoFlag = toWorldAutoFlag(input.worldAuto);
+  if (autoFlag !== undefined) {
+    set.worldAuto = autoFlag ? 1 : 0;
+    touched = true;
+  } else if (worldProvided) {
+    // PATCH world 且没显式带 worldAuto：视为用户手改，取消“AI 代填”标记
+    set.worldAuto = 0;
+    touched = true;
+  }
+  if (!touched) {
+    return {
+      ok: false,
+      code: 'empty',
+      message: `至少要改一个字段（${INVITATION_FIELDS.map((f) => f.key).join(' / ')} / mode / worldAuto）`,
+    };
+  }
+  const effectiveContent = typeof set.content === 'string' ? set.content : (inv.content ?? '');
+  if (nextMode === 'side' && !effectiveContent.trim()) {
+    return { ok: false, code: 'invalid', message: '小剧场要给一段指令' };
+  }
+  db.update(ticketInvitations).set(set).where(eq(ticketInvitations.id, inv.id)).run();
+  const fresh = invitationById(inv.id);
+  return { ok: true, invitation: fresh ?? { ...inv, ...(set as Partial<InviteRow>) } };
+}
+
+/** 给 AI 的系统提示块：当前有待回应的夜航船船票时注入；没有返回空串。 */
+export function pendingInvitationBlock(): string {
+  const inv = invitationPending();
+  if (!inv) return '';
+  // 身份/开场可能很长：截断注入，避免每轮 system prompt 被一张船票撑爆；截断时注明原文长度。
+  const clip = (text: string, max: number): string => {
+    const t = (text ?? '').trim();
+    if (!t) return '（未填写）';
+    if (t.length <= max) return t;
+    return `${t.slice(0, max)}…（已截断，原文共 ${t.length} 字）`;
+  };
+  const sourceLabel = inv.source === 'page' ? '夜航船新建' : 'AI 邀约';
+  const origin = inv.sourceTicketId
+    ? `；TA 是从剧目票根 ${inv.sourceTicketId} 点回来反馈这张船票的`
+    : '';
+  const mode = inv.mode === 'side' ? 'side' : 'roleplay';
+  const worldAutoNote = inv.worldAuto ? '（AI 代填，用户手改后会变成非代填）' : '';
+  return [
+    '【待回应的夜航船船票】',
+    `现在有一张已经发给 TA、还没被处理（pending）的船票，邀请 id=${inv.id}；它是戏外邀请，不属于当前聊天的剧情，不要写进剧情，也不要假装已经开演。`,
+    `玩法：${mode === 'side' ? '小剧场（mode=side，一段完整番外故事）' : '对戏（mode=roleplay，两人对演）'}`,
+    `剧目：《${inv.title || (mode === 'side' ? '小剧场' : '未命名剧目')}》；世界观=${inv.worldview || '（未填）'}；分类=${inv.category || '（未填）'}；AI 参演人=${inv.charName || '（未填）'}；TA 的参演人=${inv.userName || '（未填）'}`,
+    `来源：${sourceLabel}（source=${inv.source}）${origin}`,
+    `邀约短句（票面）：${inv.hook || '（未填）'}`,
+    `邀请理由（票面）：${inv.reason || '（未填）'}`,
+    ...(mode === 'side' ? [`【小剧场指令（content）】\n${clip(inv.content, 800)}`] : []),
+    `【世界观/背景（world）】${worldAutoNote}\n${clip(inv.world, 800)}`,
+    `【前情提要（recap）】\n${clip(inv.recap, 800)}`,
+    `【AI 身份】\n${clip(inv.charIdentity, 600)}`,
+    `【TA 的身份】\n${clip(inv.userIdentity, 600)}`,
+    `【开场】\n${clip(inv.opening, 1200)}`,
+    '',
+    '【这张船票怎么处理（必须遵守）】',
+    '1. 用户如果说这张船票哪里不对、想改成什么（改标题/玩法/世界观/背景/前情/身份/开场/短句/理由/小剧场指令等），调用 revise_invitation 原地修改对应字段：只传要改的字段和改后的值，按用户意见改；不要再用 invite_ticket 新建，也不要 revise 完又去 invite_ticket。',
+    '2. 用户如果说不要了/收回/算了，调用 withdraw_invitation 把这张 pending 船票收回。',
+    '3. 只有用户明确想要一张全新的邀请时，才在确认后调用 invite_ticket；已有这张 pending 时 invite_ticket 会被拒绝。',
+    '4. 用户也可以自己在夜航船里点开船票直接编辑保存；你改完/收回后在回复里自然说一句就好，不要念 JSON 或字段名。',
+    '5. 如果用户这轮说的和船票无关，就正常聊天，不要主动提起或改动这张船票。',
+  ].join('\n');
+}
+
 export function acceptInvitation(id: string): { ok: true; ticketId: string } | { ok: false; message: string } {
   const inv = db.select().from(ticketInvitations).all().find((x) => x.id === id);
-  if (!inv) return { ok: false, message: '这张邀请已经不在场了，回开拍看看新的' };
+  if (!inv) return { ok: false, message: '这张邀请已经不在场了，回夜航船看看新的' };
   if (inv.status !== 'pending') return { ok: false, message: '这张邀请已经处理过了' };
   const cast = getTicketCast();
   const ts = now();
   const ticketId = newId();
+  const mode: TicketMode = inv.mode === 'side' ? 'side' : 'roleplay';
   const prompt = [
     inv.hook && `【邀约】${inv.hook}`,
     inv.opening && `【开场】${inv.opening}`,
@@ -187,7 +405,7 @@ export function acceptInvitation(id: string): { ok: true; ticketId: string } | {
   db.insert(tickets)
     .values({
       id: ticketId,
-      title: inv.title || '未命名剧本',
+      title: inv.title || (mode === 'side' ? '小剧场' : '未命名剧目'),
       no: nextTicketNo(),
       charName: inv.charName || cast.charName,
       userName: inv.userName || cast.userName,
@@ -195,6 +413,12 @@ export function acceptInvitation(id: string): { ok: true; ticketId: string } | {
       userIdentity: inv.userIdentity,
       worldview: inv.worldview,
       category: inv.category,
+      mode,
+      hook: inv.hook || '',
+      world: inv.world || '',
+      recap: inv.recap || inv.opening || '',
+      content: inv.content || '',
+      worldAuto: inv.worldAuto ? 1 : 0,
       rawPrompt: prompt,
       worldbookIds: '[]',
       finalizedAt: null,
@@ -237,10 +461,20 @@ export function swapInvitation(
     .set({ status: 'swapped', resolvedAt: ts })
     .where(eq(ticketInvitations.id, id))
     .run();
-  return createInvitation(input, {
+  // 换一个：沿用旧票的玩法/小剧场指令/世界观/前情等，除非入参显式覆盖
+  const merged: InvitationInput = {
+    mode: old.mode === 'side' ? 'side' : 'roleplay',
+    content: old.content ?? '',
+    world: old.world ?? '',
+    recap: old.recap ?? '',
+    ...input,
+  };
+  const worldAuto = input.worldAuto ?? (input.world !== undefined ? false : !!old.worldAuto);
+  return createInvitation({ ...merged, worldAuto }, {
     source: old.source as InvitationSource,
     bypassQuota: true,
     swapCount: old.swapCount + 1,
+    sourceTicketId: old.sourceTicketId ?? null,
   });
 }
 
@@ -254,6 +488,10 @@ const TICKET_CONTENT_FIELDS = [
   'userIdentity',
   'worldview',
   'category',
+  'hook',
+  'world',
+  'recap',
+  'content',
   'rawPrompt',
   'worldbookIds',
 ] as const;
@@ -281,7 +519,7 @@ export function ticketContentChanged(
 
 export function clearFinalized(ticketId: string): void {
   db.update(tickets)
-    .set({ finalizedAt: null, finalizedSummary: '', updatedAt: now() })
+    .set({ finalizedAt: null, finalizedSummary: '', finalizedSourceCount: 0, updatedAt: now() })
     .where(eq(tickets.id, ticketId))
     .run();
 }
@@ -290,6 +528,8 @@ export interface FinalizeProposal {
   fields: FinalizeFields;
   summary: string;
   sourceCount: number;
+  /** M9（2026-12-19）：本次整理依据的聊天时间 = 最新一条票聊消息 createdAt；无消息则 now()。 */
+  sourceAt: number;
   truncated: boolean;
   fallback: boolean;
   note?: string;
@@ -346,13 +586,20 @@ function changedKeys(a: FinalizeFields, b: FinalizeFields): string[] {
 }
 
 /** 读完整的票聊（不只 80 条）；为模型窗口设上限，并从最新往前取。 */
-function readAllMessages(ticketId: string): { text: string; count: number; truncated: boolean } {
+function readAllMessages(ticketId: string): {
+  text: string;
+  count: number;
+  truncated: boolean;
+  lastAt: number;
+} {
   const all = db
     .select()
     .from(ticketMessages)
     .all()
     .filter((m) => m.ticketId === ticketId && m.deletedAt == null)
     .sort((a, b) => a.createdAt - b.createdAt);
+  // M9（D1）：本次整理依据的聊天时间 = 最新一条消息的 createdAt（升序最后一条）；无消息则 now()
+  const lastAt = all.length ? all[all.length - 1].createdAt : now();
   const MAX_MSGS = 160;
   const MAX_CHARS = 24000;
   let truncated = all.length > MAX_MSGS;
@@ -370,19 +617,20 @@ function readAllMessages(ticketId: string): { text: string; count: number; trunc
     lines.unshift(line);
     chars += line.length + 1;
   }
-  return { text: lines.join('\n'), count: all.length, truncated };
+  return { text: lines.join('\n'), count: all.length, truncated, lastAt };
 }
 
 export async function proposeFinalize(ticketId: string): Promise<{ ok: true; proposal: FinalizeProposal } | { ok: false; message: string }> {
   const t = liveTicket(ticketId);
   if (!t) return { ok: false, message: '这张票不存在' };
-  const { text, count, truncated } = readAllMessages(ticketId);
+  const { text, count, truncated, lastAt } = readAllMessages(ticketId);
   if (!count) return { ok: false, message: '还没有聊过，先聊几句再定稿' };
   const before = currentFields(t);
   const base: FinalizeProposal = {
     fields: before,
     summary: t.finalizedSummary || '',
     sourceCount: count,
+    sourceAt: lastAt,
     truncated,
     fallback: true,
     changedKeys: [],
@@ -422,6 +670,7 @@ export async function proposeFinalize(ticketId: string): Promise<{ ok: true; pro
         fields,
         summary: summary || t.finalizedSummary || '',
         sourceCount: count,
+        sourceAt: lastAt,
         truncated,
         fallback: false,
         changedKeys: changedKeys(before, fields),
@@ -457,12 +706,18 @@ export function applyFinalize(
   const summary = trimText(input.summary, 2000);
   const ts = now();
   const version = Math.max(0, t.finalizeVersion || 0) + 1;
+  // M9（D1）：定稿来源条数（与 ticket_finalizations.source_count 同值，0..9999）
+  // 非数字/NaN/Infinity 一律按 0 兜底（避免脏 body 写库失败），小数取整。
+  const rawSourceCount =
+    typeof input.sourceCount === 'number' && Number.isFinite(input.sourceCount) ? input.sourceCount : 0;
+  const sourceCount = Math.max(0, Math.min(9999, Math.trunc(rawSourceCount)));
   db.update(tickets)
     .set({
       ...fields,
       finalizedAt: ts,
       finalizedSummary: summary,
       finalizeVersion: version,
+      finalizedSourceCount: sourceCount,
       updatedAt: ts,
     })
     .where(eq(tickets.id, ticketId))
@@ -475,7 +730,7 @@ export function applyFinalize(
       summary,
       fields: JSON.stringify(fields),
       before: JSON.stringify(before),
-      sourceCount: Math.max(0, Math.min(9999, input.sourceCount ?? 0)),
+      sourceCount,
       createdAt: ts,
       undoneAt: null,
     })
@@ -506,9 +761,12 @@ export function undoFinalize(ticketId: string): { ok: true } | { ok: false; mess
   const prev = rows[1];
   let prevSummary = '';
   let prevAt: number | null = null;
+  let prevSourceCount = 0;
   if (prev) {
     prevSummary = prev.summary;
     prevAt = prev.createdAt;
+    // M9（D1）：撤销后恢复上一版定稿的来源条数；没有上一版则回到 0
+    prevSourceCount = Math.max(0, prev.sourceCount ?? 0);
   }
   const restored: FinalizeFields = {
     title: trimText(beforeFields.title, 40) || t.title,
@@ -522,6 +780,7 @@ export function undoFinalize(ticketId: string): { ok: true } | { ok: false; mess
       ...restored,
       finalizedAt: prevAt,
       finalizedSummary: prevSummary,
+      finalizedSourceCount: prevSourceCount,
       updatedAt: ts,
     })
     .where(eq(tickets.id, ticketId))
@@ -553,5 +812,11 @@ export function invitationToDraft(inv: InviteRow) {
     charIdentity: inv.charIdentity,
     userIdentity: inv.userIdentity,
     rawPrompt: inv.opening,
+    mode: inv.mode === 'side' ? 'side' : 'roleplay',
+    content: inv.content ?? '',
+    world: inv.world ?? '',
+    recap: inv.recap || inv.opening || '',
+    hook: inv.hook ?? '',
+    worldAuto: !!inv.worldAuto,
   };
 }

@@ -28,8 +28,10 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     let message = `请求失败 (${res.status})`;
     try {
-      const data = (await res.json()) as { message?: string };
+      // 兼容两种错误体：老路由 `{ message }`，M6 work 路由 `{ error }`
+      const data = (await res.json()) as { message?: string; error?: string };
       if (data?.message) message = data.message;
+      else if (data?.error) message = data.error;
     } catch {
       /* ignore */
     }
@@ -73,6 +75,8 @@ export const createMessage = (
     parentId: string | null;
     status?: string;
     meta?: string | null;
+    /** M1（A3 重试）：前端本地消息 id 作为幂等键；服务端已存在同一 id / clientId 时返回已有 id，不重复插入 */
+    clientId?: string;
   },
 ) =>
   request<{ id: string }>(`/api/conversations/${conversationId}/messages`, {
@@ -80,7 +84,10 @@ export const createMessage = (
     body: JSON.stringify(msg),
   });
 
-export const patchMessage = (id: string, patch: { content?: string; status?: string; meta?: string | null }) =>
+export const patchMessage = (
+  id: string,
+  patch: { content?: string; status?: string; meta?: string | null; parentId?: string | null },
+) =>
   request<{ ok: true }>(`/api/messages/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
 
 export const batchDeleteMessages = (ids: string[]) =>

@@ -16,8 +16,15 @@ import {
 import { useWakeLock } from '@/lib/useWakeLock';
 import { cn } from '@/lib/utils';
 import { listSleepAudio, uploadSleepAudio, deleteSleepAudio, type SleepAudioDTO } from '@/lib/api/sleepAudio';
-import { fetchRadioTurn, type RadioChannel, type RadioSegment } from '@/lib/api/radio';
+import {
+  fetchRadioTurn,
+  fetchRadioTts,
+  saveRadioEpisodeTurn,
+  type RadioChannel,
+  type RadioSegment,
+} from '@/lib/api/radio';
 import { useGoodnightStore } from '@/stores/goodnightStore';
+import { useStationStore } from '@/stores/stationStore';
 
 /**
  * goodnight · 电台改版 · Apple Music 现在播放式（2026-11-11）
@@ -44,6 +51,38 @@ type BedKind = 'heart';
 type AmbientKind = LayerKind | BedKind;
 
 const GN_ACCENT = 'var(--cal-accent)'; // 跟随北欧中性主题：浅色墨黑 / 深色近白
+
+/**
+ * 1 帧静音 WAV：startLive 的用户手势里先播它一下，把隐藏 audio 的自动播放「解锁」，
+ * 后面异步拿到的服务端 TTS 才不会被浏览器的自动播放策略拦。
+ */
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==';
+
+/**
+ * 取主聊当前用的站子 / 模型（与 ChatPage 同一套 localStorage 偏好：bb-station-id / bb-model）。
+ * 站子被删时和主聊一致回退到第一个启用站；拿不到（没配过站子 / 列表还没加载）就返回空对象，
+ * 调用方只传 topic，让后端用默认配置。
+ */
+function resolveRadioStationModel(): { stationId?: string; model?: string } {
+  const list = useStationStore.getState().stations;
+  if (!list.length) return {};
+  let sid: string | null = null;
+  let mdl: string | null = null;
+  try {
+    sid = localStorage.getItem('bb-station-id');
+    mdl = localStorage.getItem('bb-model');
+  } catch {
+    /* ignore */
+  }
+  let st = sid ? list.find((s) => s.id === sid) ?? null : null;
+  if (sid && !st) {
+    st = list.find((s) => s.enabled) ?? null;
+    mdl = st?.models[0] ?? null;
+  }
+  if (!st) return {};
+  if (!mdl || !st.models.includes(mdl)) mdl = st.models[0] ?? null;
+  return { stationId: st.id, ...(mdl ? { model: mdl } : {}) };
+}
 
 function formatTime(sec: number | null): string {
   if (sec == null || !Number.isFinite(sec)) return '--:--';
@@ -127,6 +166,10 @@ export function GoodnightPage() {
   const [line, setLine] = useState('');
   const [status, setStatus] = useState('');
   const [showName, setShowName] = useState('深夜电台');
+  /** 模型失败原因（仅 `source==='local'` 且带 error 时）：显示在状态行下方 + 「重试」 */
+  const [modelError, setModelError] = useState<string | null>(null);
+  /** 服务端 TTS 与浏览器语音都不可用时的「一次性提示」 */
+  const [voiceHint, setVoiceHint] = useState('');
   /** 今晚想听什么：与 chat 共用同一份状态（goodnightStore），单一数据源 */
   const request = useGoodnightStore((s) => s.request);
   const setRequest = useGoodnightStore((s) => s.setRequest);
@@ -161,6 +204,18 @@ export function GoodnightPage() {
   const levelsRef = useRef(levels);
   const tokenRef = useRef(0);
   const lastLineRef = useRef('');
+  /** 隐藏 audio：播服务端 TTS 的人声（与回放用的 audioRef 分开，互不影响） */
+  const liveAudioRef = useRef<HTMLAudioElement | null>(null);
+  /** 当前这句 live TTS 的结束回调（停止/切台/重试时用来立刻结束等待，避免干等 30s 兜底） */
+  const liveAudioFinishRef = useRef<((ok: boolean) => void) | null>(null);
+  /** 直播每轮的「回合号」：重试时 +1，让正在念的存稿 / 等 TTS 的这轮提前收尾、立刻进下一轮 */
+  const abortTurnRef = useRef(0);
+  /** 循环在 2.2s 间隔里等待时的唤醒函数：重试 / 停止 / 切台时立刻打断 sleep */
+  const retryRef = useRef<(() => void) | null>(null);
+  /** 本场直播的往期 episodeId（'re' + 开播时间）；切话题 / 重新开播换新的 */
+  const episodeIdRef = useRef('');
+  /** 语音回退提示只弹一次 */
+  const voiceHintRef = useRef(false);
 
   const playingRef = useRef(false);
   const modeRef = useRef(mode);
@@ -184,9 +239,24 @@ export function GoodnightPage() {
     setLoading(false);
   }, []);
 
+  /** 静默刷新往期列表（自动存成功后用：不闪「加载中」、不清空现有列表） */
+  const refreshItems = useCallback(async () => {
+    try {
+      setItems(await listSleepAudio());
+    } catch {
+      /* 刷新失败不打扰：下一轮/下次进入会再拉 */
+    }
+  }, []);
+
   useEffect(() => {
     void load();
   }, [load]);
+
+  // 站子列表：App 启动时一般已经拉过（App.tsx）；没拉过（直接深链进电台）就补一次；
+  // 拿不到站子时 resolveRadioStationModel 返回空对象，只传 topic 给后端。
+  useEffect(() => {
+    if (!useStationStore.getState().loaded) void useStationStore.getState().load();
+  }, []);
 
   /* ── Web Audio：环境声 ──────────────────────────────── */
   function getCtx(): AudioContext {
@@ -273,6 +343,8 @@ export function GoodnightPage() {
   useEffect(() => {
     if (gainRef.current) gainRef.current.gain.value = ambientVolume * 0.8;
     if (audioRef.current) audioRef.current.volume = ambientVolume;
+    // 音量滑杆同时作用于直播的人声（服务端 TTS 隐藏 audio）
+    if (liveAudioRef.current) liveAudioRef.current.volume = Math.min(1, Math.max(0, ambientVolume));
   }, [ambientVolume]);
 
   /* ── TTS：Web Speech ───────────────────────────────── */
@@ -323,8 +395,86 @@ export function GoodnightPage() {
     });
   }
 
+  /**
+   * 停掉隐藏 audio 的 live TTS：pause + 清 src，并立刻结束「等 ended」的等待。
+   * 所有停止 / 切台 / 重试 / 卸载路径都要过这里（与 token 校验一起防串音）。
+   */
+  function stopLiveAudio() {
+    liveAudioFinishRef.current?.(false);
+    const a = liveAudioRef.current;
+    if (!a) return;
+    try {
+      a.pause();
+      a.onended = null;
+      a.onerror = null;
+      a.removeAttribute('src');
+      a.load();
+    } catch {
+      /* noop */
+    }
+  }
+
+  /**
+   * 播服务端 TTS 的 WAV（隐藏 audio）：
+   * - volume 跟随「音量」滑杆（ambientVolumeRef；滑杆拖动时由 effect 实时同步）；
+   * - 等 ended；30s 还没结束就兜底收尾（并 pause，避免下一句叠音）；
+   * - 返回 true=播完（或被兜底结束），false=播放失败 / 被 stopLiveAudio 打断（调用方据此退回浏览器语音或收手）。
+   */
+  function playLiveAudio(url: string): Promise<boolean> {
+    const a = liveAudioRef.current;
+    if (!a) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      let timer = 0;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        if (liveAudioFinishRef.current === finish) liveAudioFinishRef.current = null;
+        resolve(ok);
+      };
+      liveAudioFinishRef.current = finish;
+      a.onended = () => {
+        a.onended = null;
+        a.onerror = null;
+        finish(true);
+      };
+      a.onerror = () => {
+        a.onended = null;
+        a.onerror = null;
+        finish(false);
+      };
+      // 30s 兜底：WAV 异常 / ended 不触发时别让直播卡死在这一句上
+      timer = window.setTimeout(() => {
+        try {
+          a.pause();
+        } catch {
+          /* noop */
+        }
+        finish(true);
+      }, 30_000);
+      a.muted = false;
+      a.volume = Math.min(1, Math.max(0, ambientVolumeRef.current));
+      a.src = url;
+      try {
+        a.currentTime = 0;
+      } catch {
+        /* 还没 metadata 时可能抛错，忽略 */
+      }
+      const p = a.play();
+      if (p && typeof p.catch === 'function') {
+        // 自动播放被拦 / 源不可达 / 解码失败 → 交给调用方退回 speechSynthesis
+        p.catch(() => finish(false));
+      }
+    });
+  }
+
   const stopVoice = useCallback(() => {
     tokenRef.current += 1;
+    abortTurnRef.current += 1;
+    retryRef.current?.();
+    retryRef.current = null;
+    stopLiveAudio();
     try {
       window.speechSynthesis?.cancel();
     } catch {
@@ -332,12 +482,19 @@ export function GoodnightPage() {
     }
     setLine('');
     setStatus('');
+    setModelError(null);
+    setVoiceHint('');
+    voiceHintRef.current = false;
   }, []);
 
   // 卸载时清场
   useEffect(() => {
     return () => {
       tokenRef.current += 1;
+      abortTurnRef.current += 1;
+      retryRef.current?.();
+      retryRef.current = null;
+      stopLiveAudio();
       try {
         window.speechSynthesis?.cancel();
       } catch {
@@ -366,16 +523,52 @@ export function GoodnightPage() {
   }, []);
 
   /* ── 直播循环（他的话） ─────────────────────────────── */
-  async function speakSegments(segments: RadioSegment[], token: number): Promise<void> {
+  /**
+   * 念一句：服务端 TTS 优先 → 浏览器 speechSynthesis → 都没有就显示文字 + 一次性提示。
+   * `turnMark` 是这一轮的回合号：重试/停止后它变了就尽快收手，别继续念。
+   */
+  async function speakOne(text: string, tone: string | undefined, token: number, turnMark: number): Promise<void> {
+    const clean = text.trim();
+    if (!clean) return;
+    setLine(text);
+    lastLineRef.current = clean;
+    const alive = () =>
+      token === tokenRef.current && abortTurnRef.current === turnMark && playingRef.current && modeRef.current === 'live';
+
+    // 1) 服务端 TTS（Windows OneCore）：隐藏 audio 播 WAV，声音更稳、不依赖浏览器语音包
+    try {
+      const tts = await fetchRadioTts({ text: clean });
+      if (!alive()) return;
+      const ok = await playLiveAudio(tts.url);
+      if (ok) return;
+    } catch {
+      /* 本机语音服务不可用 / 合成失败 / 超时 → 退回浏览器语音 */
+    }
+    if (!alive()) return;
+
+    // 2) 浏览器 speechSynthesis
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      await speakText(text, {
+        rate: tone === '耳语' ? 0.78 : tone === '低声' ? 0.84 : 0.9,
+        pitch: tone === '耳语' ? 1.04 : 0.92,
+        volume: tone === '耳语' ? voiceVolumeRef.current * 0.75 : voiceVolumeRef.current,
+      });
+      return;
+    }
+
+    // 3) 两样都没有：文字已经显示在封面（setLine）上，给一次性提示，按字数留阅读时间
+    if (!voiceHintRef.current) {
+      voiceHintRef.current = true;
+      setVoiceHint('这个浏览器没有语音，文字已显示');
+    }
+    await new Promise<void>((r) => window.setTimeout(() => r(), Math.min(6000, Math.max(1200, clean.length * 160))));
+  }
+
+  async function speakSegments(segments: RadioSegment[], token: number, turnMark: number): Promise<void> {
     for (const seg of segments) {
-      if (token !== tokenRef.current || !playingRef.current || modeRef.current !== 'live') return;
+      if (token !== tokenRef.current || abortTurnRef.current !== turnMark || !playingRef.current || modeRef.current !== 'live') return;
       if (seg.type === 'speak') {
-        setLine(seg.text);
-        await speakText(seg.text, {
-          rate: seg.tone === '耳语' ? 0.78 : seg.tone === '低声' ? 0.84 : 0.9,
-          pitch: seg.tone === '耳语' ? 1.04 : 0.92,
-          volume: seg.tone === '耳语' ? voiceVolumeRef.current * 0.75 : voiceVolumeRef.current,
-        });
+        await speakOne(seg.text, seg.tone, token, turnMark);
       } else if (seg.type === 'pause') {
         await new Promise<void>((r) => window.setTimeout(() => r(), seg.ms));
       } else if (seg.type === 'se') {
@@ -384,6 +577,23 @@ export function GoodnightPage() {
         setStatus(`♪ ${seg.name}${seg.artist ? ` · ${seg.artist}` : ''}`);
       }
     }
+  }
+
+  /** 轮间等待 2.2s：可被「重试」/ 停止 / 切台立刻打断（retryRef 存唤醒函数） */
+  function waitForNextTurn(ms: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      let timer = 0;
+      const wake = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        if (retryRef.current === wake) retryRef.current = null;
+        resolve();
+      };
+      timer = window.setTimeout(wake, ms);
+      retryRef.current = wake;
+    });
   }
 
   async function runTalkLoop(token: number) {
@@ -396,24 +606,61 @@ export function GoodnightPage() {
       if (cur !== activeTopic) {
         activeTopic = cur;
         history = '';
+        // 切话题 = 新的一场：往期另起一条 episode，别把两个话题拼进同一个录音
+        episodeIdRef.current = 're' + Date.now();
         setShowName(cur ? (cur.length > 40 ? `${cur.slice(0, 40)}…` : cur) : '深夜电台');
         setStatus('换了个话题，重新调频…');
       }
+      const turnMark = abortTurnRef.current;
       try {
-        const res = await fetchRadioTurn({ channel: 'talk', history, topic: activeTopic || undefined });
-        setStatus(res.source === 'llm' ? '' : '模型不在，先念一段存稿');
-        await speakSegments(res.segments, token);
-        history = `${history}\n${res.script}`.slice(-1600);
+        // 站子/模型跟主聊同一套偏好；拿不到就只传 topic，后端用默认配置
+        const res = await fetchRadioTurn({
+          channel: 'talk',
+          history,
+          topic: activeTopic || undefined,
+          ...resolveRadioStationModel(),
+        });
+        // 模型失败要看得见原因：source==='local' 且带 error → 状态行 + 小字原因 + 「重试」
+        if (res.source === 'llm') {
+          setStatus('');
+          setModelError(null);
+        } else {
+          setStatus('模型不在，先念一段存稿');
+          setModelError(res.error ?? null);
+        }
+        await speakSegments(res.segments, token, turnMark);
+        // 被「重试」打断的这一轮：不记历史、不存往期，立刻进下一轮
+        if (abortTurnRef.current === turnMark) {
+          history = `${history}\n${res.script}`.slice(-1600);
+          // 往期自动存：fire-and-forget，不挡下一轮；成功后静默刷新往期列表，失败只 console.warn 不打扰
+          const hasSpeak = res.segments.some((s) => s.type === 'speak' && s.text.trim());
+          if (hasSpeak) {
+            const episodeId = episodeIdRef.current;
+            const saveTopic = activeTopic || '深夜电台';
+            void saveRadioEpisodeTurn({ episodeId, channel: 'talk', topic: saveTopic, segments: res.segments })
+              .then(() => {
+                if (token === tokenRef.current) void refreshItems();
+              })
+              .catch((err) => console.warn('[radio] 往期自动存失败：', (err as Error).message));
+          }
+        }
       } catch {
+        // 网络 / 接口异常（含 5xx）：提示并继续循环；仍在播放就下一轮再试
         setStatus('信号有点弱，再试一次…');
       }
       if (token !== tokenRef.current || !playingRef.current || modeRef.current !== 'live') return;
-      await new Promise<void>((r) => window.setTimeout(() => r(), 2200));
+      // 重试打断：跳过 2.2s 间隔，马上再请求一轮
+      if (abortTurnRef.current !== turnMark) continue;
+      await waitForNextTurn(2200);
     }
   }
 
   const startLive = useCallback(() => {
     tokenRef.current += 1;
+    abortTurnRef.current += 1;
+    retryRef.current?.();
+    retryRef.current = null;
+    stopLiveAudio();
     try {
       window.speechSynthesis?.cancel();
     } catch {
@@ -424,11 +671,39 @@ export function GoodnightPage() {
     setPlaying(true);
     playingRef.current = true;
     setLine('');
+    setModelError(null);
+    setVoiceHint('');
+    voiceHintRef.current = false;
+    // 每场直播一条往期：'re' + 开播时间；切话题 / 重开播换新的 episode
+    episodeIdRef.current = 're' + Date.now();
     setStatus('正在调频…');
     // 台名在他播出时写好：用你「今天想听什么」的请求作为台名
     const want = request.trim();
     setShowName(want ? (want.length > 40 ? `${want.slice(0, 40)}…` : want) : '深夜电台');
     soloLayer('wind', 0.5);
+    // 用户点「播放」是手势：先对隐藏 audio 播一下 1 帧静音 WAV 解锁自动播放（若可），
+    // 后面异步拿到 TTS 再播才不被浏览器的自动播放策略拦；解锁失败也不影响（真正播放时失败会退回浏览器语音）。
+    const liveAudio = liveAudioRef.current;
+    if (liveAudio) {
+      liveAudio.muted = true;
+      liveAudio.src = SILENT_WAV;
+      void liveAudio
+        .play()
+        .then(() => {
+          // 如果真正的 TTS 已经开始播（playLiveAudio 会把 muted 置回 false 并换 src），别动它
+          if (!liveAudio.muted) return;
+          try {
+            liveAudio.pause();
+            liveAudio.removeAttribute('src');
+            liveAudio.load();
+          } catch {
+            /* noop */
+          }
+        })
+        .catch(() => {
+          liveAudio.muted = false;
+        });
+    }
     const token = tokenRef.current;
     void runTalkLoop(token);
   }, [soloLayer, request]);
@@ -443,6 +718,24 @@ export function GoodnightPage() {
     if (playing && mode === 'live') stopLive();
     else startLive();
   }, [playing, mode, startLive, stopLive]);
+
+  /**
+   * 「重试」：尽快再请求一轮 —— 打断当前这句（存稿可能正在念 / 正在等 TTS）和 2.2s 间隔，
+   * 让直播循环立刻调下一轮；成功（llm）会播新稿并清掉提示，仍失败就更新提示。
+   */
+  const onRetryModel = useCallback(() => {
+    if (modeRef.current !== 'live' || !playingRef.current) return;
+    setModelError(null);
+    setStatus('正在重试…');
+    stopLiveAudio();
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {
+      /* noop */
+    }
+    abortTurnRef.current += 1;
+    retryRef.current?.();
+  }, []);
 
   // 睡眠定时：到点停掉直播/回放 + 环境声，避免整夜播
   useEffect(() => {
@@ -522,7 +815,8 @@ export function GoodnightPage() {
     } else {
       const first = items[0];
       if (first) enterReplay(first);
-      else setStatus('还没有往期录音，先「+ 添加」一段');
+      // 与往期列表空态同一句话：现在开播也会自动存往期，空态不只引导「添加」
+      else setStatus('还没有往期，先开播或添加一段');
     }
   }, [mode, items, enterReplay, stopVoice]);
 
@@ -601,6 +895,8 @@ export function GoodnightPage() {
   return (
     <div className="goodnight-page relative min-h-full text-foreground">
       <audio ref={audioRef} preload="metadata" />
+      {/* 服务端 TTS 人声：隐藏 audio，由 liveAudioRef 控制；与回放用的 audioRef 分开，互不影响 */}
+      <audio ref={liveAudioRef} preload="auto" className="hidden" aria-hidden="true" />
 
       {/* ── 顶栏 ── */}
       <div className="flex items-center justify-between px-5 pt-4">
@@ -694,8 +990,30 @@ export function GoodnightPage() {
             </div>
             <div className="flex justify-between text-[11px] tabular-nums text-black/50 dark:text-white/50">
               <span className="font-semibold text-black/70 dark:text-white/70">直播中</span>
-              <span>{status || '他的声音，正在说'}</span>
+              <span data-testid="gn-live-status">{status || '他的声音，正在说'}</span>
             </div>
+            {/* 模型失败：状态行已有「模型不在，先念一段存稿」，这里再给小字原因 + 重试 */}
+            {modelError && (
+              <div
+                data-testid="gn-model-error"
+                className="flex items-start justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] leading-snug text-amber-700 dark:text-amber-300"
+              >
+                <span className="min-w-0 flex-1 break-words">{modelError}</span>
+                <button
+                  type="button"
+                  data-testid="gn-model-retry"
+                  onClick={onRetryModel}
+                  className="shrink-0 rounded-full border border-amber-500/35 px-2.5 py-0.5 text-[11px] font-medium transition active:scale-95"
+                >
+                  重试
+                </button>
+              </div>
+            )}
+            {voiceHint && (
+              <p data-testid="gn-voice-hint" className="text-[11px] text-black/45 dark:text-white/45">
+                {voiceHint}
+              </p>
+            )}
           </div>
         )}
 
@@ -864,7 +1182,7 @@ export function GoodnightPage() {
             <p className="py-6 text-center text-[13px] text-black/40 dark:text-white/40">加载中…</p>
           ) : items.length === 0 ? (
             <p className="py-6 text-center text-[13px] text-black/40 dark:text-white/40">
-              还没有往期录音，点「+ 添加」存一段哄睡音频
+              还没有往期，先开播或添加一段
             </p>
           ) : (
             <ul className="flex flex-col gap-2">

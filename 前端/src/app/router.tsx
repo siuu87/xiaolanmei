@@ -54,12 +54,16 @@ const ProjectsPage = lazyPage(() => import('@/features/projects/ProjectsPage'), 
 const ProjectDetailPage = lazyPage(() => import('@/features/projects/ProjectDetailPage'), 'ProjectDetailPage');
 const UserProfilePage = lazyPage(() => import('@/features/profile/UserProfilePage'), 'UserProfilePage');
 const McpPage = lazyPage(() => import('@/features/mcp/McpPage'), 'McpPage');
+// M5 工作台（`/workbench`：任务与产出 / 项目空间 / 定时任务 / 记忆中心 / 能力与权限）
+const WorkbenchPage = lazyPage(() => import('@/features/workbench/WorkbenchPage'), 'WorkbenchPage');
 const CharacterPage = lazyPage(() => import('@/features/chat/CharacterPage'), 'CharacterPage');
 const CallsPage = lazyPage(() => import('@/features/chat/CallsPage'), 'CallsPage');
 const CallDetailPage = lazyPage(() => import('@/features/chat/CallsPage'), 'CallDetailPage');
-// 纪念票夹：票夹 → 票摞 → 单票详情 → 联系人窗口 → 剧目独立聊天页
+// 夜航船：票夹 → 票摞 → 票内页 / 小剧场阅读页 → 联系人窗口 → 剧目独立聊天页
 const TicketsPage = lazyPage(() => import('@/features/tickets/TicketsPage'), 'TicketsPage');
+const TicketInvitationPage = lazyPage(() => import('@/features/tickets/TicketInvitationPage'), 'TicketInvitationPage');
 const TicketDetailPage = lazyPage(() => import('@/features/tickets/TicketDetailPage'), 'TicketDetailPage');
+const TheaterReadPage = lazyPage(() => import('@/features/tickets/TheaterReadPage'), 'TheaterReadPage');
 const TicketContactsPage = lazyPage(() => import('@/features/tickets/TicketContactsPage'), 'TicketContactsPage');
 const TicketChatPage = lazyPage(() => import('@/features/tickets/TicketChatPage'), 'TicketChatPage');
 
@@ -125,11 +129,13 @@ export const router = createBrowserRouter([
       { path: 'read/:id', element: withSuspense(<BookReaderPage />) },
       { path: 'settings', element: withSuspense(<SettingsPage />) },
       { path: 'mcp', element: withSuspense(<McpPage />) },
+      // M5 工作台：抽屉「工作台」卡 / 设置「工具与权限」/ 聊天顶栏与专注条进入；`?tab=` 选分区
+      { path: 'workbench', element: withSuspense(<WorkbenchPage />) },
       // 详情子页（非 Tab）。gallery 入口在 together；diary 归抽屉「生活小趣味」，路由本身不变。
       { path: 'diary', element: withSuspense(<DiaryPage />) },
       { path: 'diary/stats', element: withSuspense(<DiaryStatsPage />) },
       { path: 'timeline', element: withSuspense(<TimelinePage />) },
-      // 开拍并入拾光的剧本票根（/tickets）；旧地址保留跳转
+      // 旧「开拍」并入拾光的夜航船（/tickets）；旧地址保留跳转
       { path: 'kaipai', element: <Navigate to="/tickets" replace /> },
       { path: 'ledger', element: withSuspense(<LedgerPage />) },
       { path: 'habits', element: withSuspense(<HabitsPage />) },
@@ -157,10 +163,13 @@ export const router = createBrowserRouter([
       // 通话记录两级页（设计稿 130:4 / 126:58；入口在角色页 / 我的页统计卡「通话」）
       { path: 'calls', element: withSuspense(<CallsPage />) },
       { path: 'calls/:id', element: withSuspense(<CallDetailPage />) },
-      // 纪念票夹（静态段 chat 优先于 :id，React Router 会自己按权重排）
+      // 夜航船（静态段 chat / invitations / read 优先于 :id，React Router 会自己按权重排）
       { path: 'tickets', element: withSuspense(<TicketsPage />) },
       { path: 'tickets/chat', element: withSuspense(<TicketContactsPage />) },
       { path: 'tickets/chat/:id', element: withSuspense(<TicketChatPage />) },
+      { path: 'tickets/invitations/:id', element: withSuspense(<TicketInvitationPage />) },
+      // 小剧场阅读页（v4）：放在 tickets/:id 前面，避免被当成票内页
+      { path: 'tickets/:id/read', element: withSuspense(<TheaterReadPage />) },
       { path: 'tickets/:id', element: withSuspense(<TicketDetailPage />) },
       // 兜底：未知路径（含已移除的旧路由）回聊天底座，避免客户端 404，也不把人扔回首页
       { path: '*', element: <Navigate to="/chat" replace /> },

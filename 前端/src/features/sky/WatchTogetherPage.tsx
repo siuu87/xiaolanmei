@@ -5,17 +5,24 @@
  * 原「电视机 + 片单管理」没有删，收进底部「放映厅片单」整屏浮层里，
  * 对应设计稿说明⑤：不邀 TA 时播放逻辑不变，「一起看」是同界面的同步增强。
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useBack } from '@/lib/navigateBack';
 import { X } from 'lucide-react';
 import { WatchPlayer } from './WatchPlayer';
 import { WatchlistTV } from './WatchlistTV';
 import { WatchlistPage } from './WatchlistPage';
+import type { WatchItem } from './watchListStore';
 
 export function WatchTogetherPage() {
   const goBack = useBack();
   const [listOpen, setListOpen] = useState(false);
+  /** 片单浮层里点「播放」：把条目交给播放器（关浮层 → 换片源 → 试播） */
+  const [playRequest, setPlayRequest] = useState<{ item: WatchItem; nonce: number } | null>(null);
+  const playFromList = useCallback((item: WatchItem) => {
+    setListOpen(false);
+    setPlayRequest({ item, nonce: Date.now() });
+  }, []);
 
   // Esc 在 window capture 阶段截住，避免冒泡到常驻聊天底座的全局监听
   useEffect(() => {
@@ -32,7 +39,7 @@ export function WatchTogetherPage() {
 
   return (
     <>
-      <WatchPlayer onBack={goBack} onOpenList={() => setListOpen(true)} />
+      <WatchPlayer onBack={goBack} onOpenList={() => setListOpen(true)} playRequest={playRequest} />
 
       {/* 片单：整屏纯色不透明浮层（不用半透明遮罩 / backdrop-blur） */}
       {listOpen &&
@@ -49,10 +56,10 @@ export function WatchTogetherPage() {
               </button>
             </div>
             <div className="mx-auto w-full max-w-md px-4 py-6">
-              <WatchlistTV hidePageButton />
+              <WatchlistTV hidePageButton onPlayItem={playFromList} />
               <div className="mt-8">
                 <p className="mb-3 text-center text-[10px] tracking-[0.35em] text-muted-foreground">片单</p>
-                <WatchlistPage inline />
+                <WatchlistPage inline onPlayItem={playFromList} />
               </div>
             </div>
           </div>,

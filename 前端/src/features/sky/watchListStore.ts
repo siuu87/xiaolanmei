@@ -29,10 +29,17 @@ export interface WatchItem {
   /** 海报图：data URL 或图片链接 */
   poster?: string;
   note?: string;
+  /** 片源直链（M3 找片 / 手动连接片源）；旧数据为空 = 没有可播片源 */
+  url?: string | null;
   createdAt: number;
   updatedAt: number;
   /** 来源：手动录入 / AI 对话整理 */
   source: 'manual' | 'ai';
+}
+
+/** 条目是否带可直接播放的 http(s) 片源（无 url 的旧条目照旧只挂片名） */
+export function isPlayableUrl(url?: string | null): boolean {
+  return typeof url === 'string' && /^https?:\/\//i.test(url.trim());
 }
 
 export const CATEGORIES: { key: WatchCategory; label: string; hint: string }[] = [

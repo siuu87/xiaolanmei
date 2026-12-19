@@ -83,12 +83,19 @@ export function radioUserContext(input: {
   bookTitle?: string;
   chapterText?: string;
   mood?: string;
+  /** 今晚想听什么（2026-12-17 M2）：用户自己填的话题，模型要自然接住 */
+  topic?: string;
 }): string {
   const lines: string[] = [];
   if (input.bookTitle) lines.push(`正在读的书：《${input.bookTitle}》`);
   if (input.chapterText) lines.push(`这一段正文：\n${input.chapterText.slice(0, 4000)}`);
   if (input.history) lines.push(`上一段你说过：\n${input.history.slice(-1500)}`);
   if (input.mood) lines.push(`现在的氛围：${input.mood}`);
+  if (input.topic?.trim()) {
+    lines.push(
+      `TA 今晚想听：${input.topic.trim()}\n请自然回应用户想听的内容（聊它 / 唱它 / 讲它），不要提「话题」二字。`,
+    );
+  }
   if (input.note?.trim()) lines.push(`TA 刚递来一张纸条：${input.note.trim()}\n请在下一段里自然回应它，不要生硬地说「我收到纸条了」。`);
   if (lines.length === 0) lines.push('现在开播。先说第一句。');
   return lines.join('\n\n');

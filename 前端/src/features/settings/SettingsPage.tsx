@@ -5,6 +5,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Check,
+  ChevronRight,
   Database,
   Eye,
   Globe,
@@ -22,6 +23,7 @@ import {
   Trash2,
   Brain,
   Bot,
+  Wrench,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -41,6 +43,7 @@ import { IOSSettingGroup } from '@/components/ios/IOSSettingGroup';
 import { IOSSettingItem } from '@/components/ios/IOSSettingItem';
 import { OpenClawSection } from './OpenClawSection';
 import { NotificationSection } from './NotificationSection';
+import { ProactiveSection } from './ProactiveSection';
 import { AboutSection } from './AboutSection';
 
 interface ModelFormState {
@@ -469,6 +472,27 @@ export function SettingsPage({
           onClick={() => navigate('/projects')}
         />
 
+        {/* M5 工作台：工具三档权限（自动 / 先问我 / 关闭）+ 今日调用记录。
+            用原生 button 行（与 IOSSettingItem 同款视觉）是为了让 data-testid
+            落在可点击元素本身；IOSSettingItem 不透传 testid。 */}
+        <button
+          type="button"
+          data-testid="settings-tools-entry"
+          onClick={() => navigate('/workbench?tab=tools')}
+          className="flex w-full items-center gap-3 px-4 py-3 text-left transition outline-none active:bg-muted focus-visible:bg-muted"
+        >
+          <span className="jp-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] bg-teal-500 text-primary-foreground">
+            <Wrench className="h-4 w-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[16px] leading-tight text-foreground">能力与权限</span>
+            <span className="mt-0.5 block text-[13px] text-muted-foreground">
+              自动 / 先问我 / 关闭 · 工具清单 · 调用记录
+            </span>
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+        </button>
+
         <IOSSettingItem
           icon={<BarChart3 className="h-4 w-4" />}
           iconBg="bg-emerald-500"
@@ -765,6 +789,11 @@ export function SettingsPage({
 
       {/* ============ 3.5 手机通知 ============ */}
       <NotificationSection />
+
+      <div className="h-5" />
+
+      {/* ============ 3.6 TA 主动找我（M8） ============ */}
+      <ProactiveSection />
 
       <div className="h-5" />
 

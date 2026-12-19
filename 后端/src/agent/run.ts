@@ -3,7 +3,7 @@ import type { ChatMessage, ToolDef, Usage } from '../adapters/types.js';
 import { runAgentLoop } from './loop.js';
 import { listCodeTools, getCodeTool, codeToolDef } from './codeTools.js';
 import { listBuiltinTools, builtinToolDef } from '../tools/registry.js';
-import { runTool, logToolCall, isAllowed } from '../services/toolRunner.js';
+import { runTool, logToolCall, getToolMode } from '../services/toolRunner.js';
 import { requestConfirmation } from '../services/confirmations.js';
 import { getModelConfig, getAdapterConfig } from '../routes/stations.js';
 import { workspaceRoot } from './workspace.js';
@@ -69,8 +69,10 @@ export async function runCodingAgent(opts: CodingAgentOptions): Promise<void> {
   const resolveTool = async (name: string, args: Record<string, unknown>): Promise<string> => {
     const code = getCodeTool(name);
     if (code) {
-      // 写 / 命令类需确认（允许列表可免）
-      if (code.requiresConfirm && !isAllowed('code', name)) {
+      // M5：code 工具按权限三档执行（off 拒绝 / ask 走确认流 / auto 直接执行）
+      const mode = getToolMode('code', name, undefined, !!code.requiresConfirm);
+      if (mode === 'off') return `工具「${name}」已被关闭，请改用其它方式完成。`;
+      if (mode === 'ask') {
         const req = requestConfirmation(name, summarize(name, args));
         onEvent({ type: 'needs_confirm', confirmId: req.id, toolName: name, summary: req.summary });
         const decision = await req.promise;
@@ -109,6 +111,7 @@ export async function runCodingAgent(opts: CodingAgentOptions): Promise<void> {
     // 其余为内置联网工具（web_fetch / web_search）
     const r = await runTool({ kind: 'builtin', name, arguments: args, conversationId, agentTaskId: taskId });
     if (r.status === 'ok') return r.result;
+    if (r.status === 'disabled') return `工具「${name}」已被关闭，请改用其它方式完成。`;
     if (r.status === 'needs_confirm') return `工具「${name}」需要确认，已跳过。`;
     return `工具执行失败：${r.message}`;
   };

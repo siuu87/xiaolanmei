@@ -18,6 +18,8 @@ export const conversations = sqliteTable('conversations', {
   title: text('title').notNull(),
   model: text('model'),
   systemPromptOverride: text('system_prompt_override'),
+  /** M6（2026-12-19）：当前关联项目 = 活跃的 rag collection id（可空） */
+  projectId: text('project_id'),
   activeMessageId: text('active_message_id'),
   pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at').notNull(),
@@ -36,6 +38,7 @@ export const messages = sqliteTable('messages', {
   tokenInput: integer('token_input'),
   tokenOutput: integer('token_output'),
   meta: text('meta'), // JSON：附件引用、tool calls 等
+  clientId: text('client_id'), // M1：前端乐观消息幂等键（同会话内唯一，可空）
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
   deletedAt: integer('deleted_at'),
@@ -577,7 +580,8 @@ export const moods = sqliteTable('moods', {
   deletedAt: integer('deleted_at'),
 });
 
-/** 追剧片单（阶段 P2 数据单源化）：一级分类 × 二级状态；poster 可能是 data URL */
+/** 追剧片单（阶段 P2 数据单源化）：一级分类 × 二级状态；poster 可能是 data URL。
+ *  M3（2026-12-17）：url = 可播放直链（http/https，找片/片单点播用；旧数据为 NULL）。 */
 export const watchItems = sqliteTable('watch_items', {
   id: text('id').primaryKey(),
   title: text('title').notNull(),
@@ -585,9 +589,29 @@ export const watchItems = sqliteTable('watch_items', {
   status: text('status').notNull().default('planned'), // planned 准备看的 | watched 看完的
   poster: text('poster'),
   note: text('note'),
+  url: text('url'), // M3：可播放直链（http(s)），旧数据/无片源为 NULL
   source: text('source').notNull().default('manual'), // manual | ai
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
+  deletedAt: integer('deleted_at'),
+});
+
+/**
+ * TA 陪看（M3 观影可用化，2026-12-17）：一场一起看 = 一个 session_key
+ * （`watch-${itemId || title}-${YYYY-MM-DD}`），开场白 / 聊天 / 短评都落这里。
+ * kind: open 开场白 | chat 聊天 | review 看完短评；role: user（TA）| assistant（白起）。
+ * time_sec 记录说这句话时视频进度（秒），短评固定 0。
+ */
+export const watchCompanionMessages = sqliteTable('watch_companion_messages', {
+  id: text('id').primaryKey(),
+  sessionKey: text('session_key').notNull(),
+  title: text('title').notNull().default(''),
+  itemId: text('item_id'),
+  timeSec: real('time_sec').notNull().default(0),
+  role: text('role').notNull(), // user | assistant
+  content: text('content').notNull(),
+  kind: text('kind').notNull().default('chat'), // open | chat | review
+  createdAt: integer('created_at').notNull(),
   deletedAt: integer('deleted_at'),
 });
 
@@ -697,6 +721,8 @@ export const ragCollections = sqliteTable('rag_collections', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   description: text('description'),
+  /** M6（2026-12-19）：项目指令 / 风格；默认空串或 null，读时 ?? '' */
+  instructions: text('instructions'),
   color: text('color'),
   embeddingModel: text('embedding_model'),
   createdAt: integer('created_at').notNull(),
@@ -1128,11 +1154,26 @@ export const tickets = sqliteTable('tickets', {
   userIdentity: text('user_identity').notNull().default(''), // user 身份
   worldview: text('worldview').notNull().default(''), // 世界观
   category: text('category').notNull().default(''), // 分类
+  /**
+   * 夜航船 v4（2026-12-17）：两种票共用一套票面。
+   * roleplay = 对戏（默认）；side = 小剧场（聊天里发 $ 指令生成，人物可空）。
+   */
+  mode: text('mode').notNull().default('roleplay'), // roleplay | side
+  hook: text('hook').notNull().default(''), // 一句话（印在票上）
+  world: text('world').notNull().default(''), // 世界观 / 背景
+  recap: text('recap').notNull().default(''), // 前情提要
+  content: text('content').notNull().default(''), // 小剧场：指令原文
+  story: text('story').notNull().default(''), // 小剧场：生成的正文
+  worldAuto: integer('world_auto').notNull().default(0), // 世界观/背景是否 AI 补全
+  openedAt: integer('opened_at'), // 开船时间；null = 待开船（旧票迁移时回填 created_at）
+  generatedAt: integer('generated_at'), // 小剧场生成时间
+  memoryId: text('memory_id'), // 关联的长期记忆（memories.id）；重新生成/改票时同步更新
   rawPrompt: text('raw_prompt').notNull().default(''), // 导入的一大段提示词
   worldbookIds: text('worldbook_ids').notNull().default('[]'), // JSON: string[]
   finalizedAt: integer('finalized_at'), // 最近一次定稿时间；null = 未定稿
   finalizedSummary: text('finalized_summary').notNull().default(''), // 定稿摘要（作为最高优先级 canon 注入）
   finalizeVersion: integer('finalize_version').notNull().default(0), // 定稿版本（只增不减，用于撤销/回退）
+  finalizedSourceCount: integer('finalized_source_count').notNull().default(0), // M9：最近一次定稿依据的聊天条数（来自最近 N 条）
   sortOrder: integer('sort_order').notNull().default(0),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
@@ -1151,6 +1192,8 @@ export const ticketMessages = sqliteTable('ticket_messages', {
   ticketId: text('ticket_id').notNull(),
   role: text('role').notNull(), // user | assistant
   content: text('content').notNull().default(''),
+  meta: text('meta'), // JSON：挂在这条消息上的票卡等（{ ticket: TicketCard }）
+  clientId: text('client_id'), // 前端乐观消息幂等键；同票同 clientId 只落一条（M4，2026-12-18）
   createdAt: integer('created_at').notNull(),
   deletedAt: integer('deleted_at'),
 });
@@ -1174,6 +1217,20 @@ export const ticketFinalizations = sqliteTable('ticket_finalizations', {
 });
 
 /**
+ * 票聊滚动摘要缓存（M9，2026-12-19）。
+ *
+ * 票聊只带最近 80 条原文进上下文；更早的剧情由这里存一份滚动摘要（`up_to_count` =
+ * 摘要覆盖到的较早消息条数，即 `总条数 - 80`）。**只是缓存**，不写 `tickets.recap` /
+ * `tickets.updatedAt` 等任何票面字段；删/改消息或删票时由 `routes/tickets.ts` 清掉。
+ */
+export const ticketRollups = sqliteTable('ticket_rollups', {
+  ticketId: text('ticket_id').primaryKey(),
+  upToCount: integer('up_to_count').notNull().default(0),
+  summary: text('summary').notNull().default(''),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+/**
  * 戏外邀请（2026-12-16）：AI / 开拍页生成一张“预留票根”。
  *
  * 邀请不写进 ticket_messages、不占 80 条；用户点「开拍」才真正建票，
@@ -1191,10 +1248,130 @@ export const ticketInvitations = sqliteTable('ticket_invitations', {
   opening: text('opening').notNull().default(''),
   hook: text('hook').notNull().default(''),
   reason: text('reason').notNull().default(''),
+  mode: text('mode').notNull().default('roleplay'), // roleplay | side
+  content: text('content').notNull().default(''), // 小剧场：指令
+  world: text('world').notNull().default(''), // 世界观 / 背景
+  recap: text('recap').notNull().default(''), // 前情提要
+  worldAuto: integer('world_auto').notNull().default(0),
   status: text('status').notNull().default('pending'), // pending | accepted | declined | swapped
   source: text('source').notNull().default('ai'), // ai | page
   swapCount: integer('swap_count').notNull().default(0),
   ticketId: text('ticket_id'),
+  /** 用户从哪张剧目票根回来反馈这张船票（「回去跟 TA 说」跳回 /tickets/chat/:id）；可空 */
+  sourceTicketId: text('source_ticket_id'),
   createdAt: integer('created_at').notNull(),
   resolvedAt: integer('resolved_at'),
+});
+
+/* ───────────────────────── M6（2026-12-19）：任务卡 / 产出物 ───────────────────────── */
+
+/** 任务卡（专注模式多步任务）：status = running | paused | done | cancelled | failed */
+export const workTasks = sqliteTable('work_tasks', {
+  id: text('id').primaryKey(),
+  conversationId: text('conversation_id'),
+  projectId: text('project_id'),
+  title: text('title').notNull(),
+  goal: text('goal'),
+  status: text('status').notNull().default('running'),
+  summary: text('summary'),
+  /** M10（2026-12-19）：任务来源：task=聊天/M6 普通任务 | thread=工作线程 | research=深度研究 */
+  taskType: text('task_type').notNull().default('task'),
+  /** M10（2026-12-19）：来源链接 JSON 数组 [{url,title}]（研究线程收尾回填） */
+  sources: text('sources').notNull().default('[]'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  deletedAt: integer('deleted_at'),
+});
+
+/** 任务卡步骤：idx 从 0 起（工具参数 step 为 1-based）；status = pending | running | done | failed | skipped */
+export const workTaskSteps = sqliteTable('work_task_steps', {
+  id: text('id').primaryKey(),
+  taskId: text('task_id').notNull(),
+  idx: integer('idx').notNull(),
+  title: text('title').notNull(),
+  status: text('status').notNull().default('pending'),
+  detail: text('detail'),
+  startedAt: integer('started_at'),
+  finishedAt: integer('finished_at'),
+});
+
+/** 产出物：kind = doc 文稿/markdown | table 表格 | code 代码 | html 可预览网页 | svg 可预览图；source = ai | manual */
+export const artifacts = sqliteTable('artifacts', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  kind: text('kind').notNull().default('doc'),
+  lang: text('lang'),
+  content: text('content').notNull().default(''),
+  version: integer('version').notNull().default(1),
+  conversationId: text('conversation_id'),
+  taskId: text('task_id'),
+  projectId: text('project_id'),
+  source: text('source').notNull().default('ai'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  deletedAt: integer('deleted_at'),
+});
+
+/** 产出物历史版本：(artifact_id, version) 唯一 */
+export const artifactVersions = sqliteTable('artifact_versions', {
+  id: text('id').primaryKey(),
+  artifactId: text('artifact_id').notNull(),
+  version: integer('version').notNull(),
+  content: text('content').notNull(),
+  note: text('note'),
+  createdAt: integer('created_at').notNull(),
+});
+
+/* ───────────────────────── M10（2026-12-19）：后台工作线程 / 深度研究 ───────────────────────── */
+
+/** 后台工作线程（E7 并行线程 / E10 深度研究）：mode = thread | research；status = running | done | error | stopped */
+export const workThreads = sqliteTable('work_threads', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  prompt: text('prompt').notNull(),
+  mode: text('mode').notNull().default('thread'),
+  status: text('status').notNull().default('running'),
+  taskId: text('task_id'),
+  artifactId: text('artifact_id'),
+  summary: text('summary').notNull().default(''),
+  sources: text('sources').notNull().default('[]'),
+  conversationId: text('conversation_id'),
+  /** 已读时间：unread = seenAt == null && status !== 'running' */
+  seenAt: integer('seen_at'),
+  error: text('error'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  finishedAt: integer('finished_at'),
+  deletedAt: integer('deleted_at'),
+});
+
+/* ───────────────────────── M8（2026-12-19）：定时任务 / 最近主动 ───────────────────────── */
+
+/** 定时任务：kind = todo_summary | weekly_report | weather | custom；freq = daily | weekly；time 为本地 'HH:MM'；weekday 0=周日…6=周六（daily 为 null） */
+export const automations = sqliteTable('automations', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  kind: text('kind').notNull(),
+  prompt: text('prompt').notNull().default(''),
+  freq: text('freq').notNull(),
+  time: text('time').notNull(),
+  weekday: integer('weekday'),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  lastRunAt: integer('last_run_at'),
+  lastStatus: text('last_status'),
+  lastResult: text('last_result'),
+  lastError: text('last_error'),
+  nextRunAt: integer('next_run_at').notNull(),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+/** 「最近主动」事件（C4）：type = call | gift | task | ticket | timer；title/detail 给列表展示；readAt 为 null 即未读 */
+export const proactiveEvents = sqliteTable('proactive_events', {
+  id: text('id').primaryKey(),
+  type: text('type').notNull(),
+  title: text('title').notNull().default(''),
+  detail: text('detail').notNull().default(''),
+  readAt: integer('read_at'),
+  createdAt: integer('created_at').notNull(),
 });

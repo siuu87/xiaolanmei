@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2, Sparkles } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowRight, Plus, Pencil, Trash2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
@@ -25,11 +26,35 @@ const CATEGORY_LABEL: Record<MemoryCategory, string> = {
 };
 const CATEGORY_CLS: Record<MemoryCategory, string> = {
   fact: 'bg-primary/15 text-primary',
-  event: 'bg-amber-400/15 text-amber-300',
-  relation: 'bg-rose-400/15 text-rose-300',
-  anchor: 'bg-rose-400/20 text-rose-200',
+  event: 'bg-amber-400/15 text-amber-700 dark:text-amber-300',
+  relation: 'bg-rose-400/15 text-rose-700 dark:text-rose-300',
+  anchor: 'bg-rose-400/20 text-rose-700 dark:text-rose-200',
 };
 const CATEGORIES: MemoryCategory[] = ['fact', 'event', 'relation', 'anchor'];
+
+/** 记忆来源标签（M7：手动 / 自动 / 对戏 / 小剧场 / 项目） */
+const SOURCE_LABEL: Record<string, string> = {
+  manual: '手动',
+  model: '自动',
+  ticket: '对戏',
+  theater: '小剧场',
+  project: '项目',
+};
+const SOURCE_CLS: Record<string, string> = {
+  manual: 'bg-sky-400/15 text-sky-700 dark:text-sky-300',
+  model: 'bg-muted text-muted-foreground',
+  ticket: 'bg-violet-400/15 text-violet-700 dark:text-violet-300',
+  theater: 'bg-amber-400/15 text-amber-700 dark:text-amber-300',
+  project: 'bg-emerald-400/15 text-emerald-700 dark:text-emerald-300',
+};
+const sourceLabel = (s: string): string => SOURCE_LABEL[s] ?? (s || '未知');
+
+function fmtDate(ts: number): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '—';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
 
 const inputCls =
   'w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary';
@@ -45,6 +70,7 @@ function fmtTime(ts: number): string {
 
 /** 记忆与摘要面板：手动记忆 CRUD + 模型自动记忆查看 + 滚动摘要（内嵌在「我的」页）。 */
 export function MemoryPanel() {
+  const navigate = useNavigate();
   const conversation = useChatStore((s) => s.conversation);
   const chatLoaded = useChatStore((s) => s.loaded);
   const loadChat = useChatStore((s) => s.load);
@@ -169,6 +195,22 @@ export function MemoryPanel() {
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
+          {/* M7：集中管理入口 */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2">
+            <p className="min-w-0 text-[11px] leading-5 text-foreground/80">
+              搜索、定稿、导出导入和自动写入开关，都在「工作台 → 记忆中心」。
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="memory-panel-to-center"
+              onClick={() => navigate('/workbench?tab=memory')}
+              className="shrink-0"
+            >
+              <ArrowRight className="h-3.5 w-3.5" /> 去记忆中心
+            </Button>
+          </div>
+
           {/* 分类筛选 */}
           <div className="flex gap-2">
             {(['all', ...CATEGORIES] as const).map((c) => (
@@ -203,16 +245,22 @@ export function MemoryPanel() {
                   )}
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className={cn('shrink-0 rounded px-1.5 py-0.5 text-[10px]', CATEGORY_CLS[m.category])}>
                         {CATEGORY_LABEL[m.category]}
                       </span>
-                      {m.source === 'model' && (
-                        <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                          <Sparkles className="mr-0.5 inline h-2.5 w-2.5" />
-                          自动
-                        </span>
-                      )}
+                      <span
+                        className={cn(
+                          'inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px]',
+                          SOURCE_CLS[m.source] ?? 'bg-muted text-muted-foreground',
+                        )}
+                      >
+                        {m.source === 'model' && <Sparkles className="mr-0.5 h-2.5 w-2.5" />}
+                        {sourceLabel(m.source)}
+                      </span>
+                      <span className="ml-auto shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                        {fmtDate(m.createdAt)}
+                      </span>
                     </div>
                     <p className="mt-1 text-sm leading-6 text-foreground/90">{m.content}</p>
                   </div>

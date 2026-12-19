@@ -2,14 +2,31 @@ import type { ToolDef } from '../adapters/types.js';
 import { phoneHub } from '../phoneControl/hub.js';
 import { eq, isNull, desc } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { courses, ragDocuments, ragChunks, ragDocumentCollections, profiles, pluginWishlist, gifts, tasks, todos } from '../db/schema.js';
+import { courses, ragDocuments, ragChunks, ragDocumentCollections, ragCollections, conversations, timetableConfig, diaries, profiles, pluginWishlist, gifts, tasks, todos, workTasks, workTaskSteps, artifacts, artifactVersions } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
 import { addOpenSourceProject, refreshOpenSource } from '../routes/openSource.js';
 import { setSetting } from '../routes/settings.js';
 import { indexDocument, updateDocument } from '../services/ragService.js';
 import { listAiGames, saveAiGame } from '../services/gameStore.js';
 import { ACCENTS, BUBBLES, patchUiPreset, readUiPreset } from '../services/uiPreset.js';
-import { createInvitation, invitationPending } from '../services/ticketFlow.js';
+import {
+  callQuotaError,
+  gateProactive,
+  giftQuotaError,
+  localDateKey,
+  localDateKeyLoose,
+  recordProactiveEvent,
+  taskQuotaError,
+} from '../services/proactive.js';
+import {
+  INVITATION_FIELDS,
+  createInvitation,
+  declineInvitation,
+  invitationPending,
+  updateInvitation,
+  type InvitationFieldKey,
+  type InvitationInput,
+} from '../services/ticketFlow.js';
 
 /**
  * 内置工具（阶段 9 自主联网）：读网页 / 联网搜索 / 保存课程表。
@@ -18,13 +35,22 @@ import { createInvitation, invitationPending } from '../services/ticketFlow.js';
  * MCP 工具在 mcp/client.ts 里以同样形状注册，走同一套执行/权限层。
  */
 
+/** 工具执行上下文：由 toolRunner / chat 传入；剧目票 id、会话 id、当前项目 id（没有则为 null）。 */
+export interface ToolContext {
+  ticketId?: string | null;
+  /** M6（2026-12-19）：任务卡 / 产出物归属的会话 id */
+  conversationId?: string | null;
+  /** M6（2026-12-19）：任务卡 / 产出物归属的项目 id（= 活跃 collectionId 或会话已关联的 project_id） */
+  projectId?: string | null;
+}
+
 export interface BuiltinTool {
   name: string;
   description: string;
   parameters: Record<string, unknown>; // JSON Schema
   /** 是否需要用户确认（内置只读工具均为 false） */
   requiresConfirm: boolean;
-  execute(args: Record<string, unknown>): Promise<string>;
+  execute(args: Record<string, unknown>, ctx?: ToolContext): Promise<string>;
 }
 
 function htmlToText(html: string): string {
@@ -869,54 +895,221 @@ const incomingCall: BuiltinTool = {
   requiresConfirm: false,
   async execute(args) {
     const reason = String(args.reason ?? '').trim().slice(0, 80);
+    const blocked = gateProactive('call') ?? callQuotaError();
+    if (blocked) return '未执行：' + blocked;
+    recordProactiveEvent('call', '来电', reason || '想和你说说话');
     return reason ? `已发起一通来电（${reason}）。等 TA 接。` : '已发起一通来电。等 TA 接。';
   },
 };
 
 /**
  * 戏外邀约（2026-12-16）：AI 主动邀请用户开一出新戏。
- * 只生成一张“预留票根”放在 /tickets 开拍页，不写进聊天、不占 80 条、不发系统推送。
+ * 只生成一张“夜航船船票”放在 /tickets 开拍页，不写进聊天、不占 80 条、不发系统推送。
  */
 const inviteTicket: BuiltinTool = {
   name: 'invite_ticket',
   description:
-    '当你想主动邀请 TA 开一出新的“开拍”剧目时调用：你们聊到某个场景/关系/画面很适合演出来，或你单纯想约 TA 进一出新戏。' +
-    '调用后 TA 的开拍页会多出一张预留票根，TA 可以点“开拍”、换一个或先不了；TA 不点开拍前，这出戏不会开始，也不会出现在你们的聊天里。' +
-    '**戏外行为**：邀请是戏外邀请，不要把它写进当前剧情，也不要在当前回复里假装已经开演；调用后用一两句自然的话告诉 TA“我放了一张邀请在开拍里”，不要念 JSON。' +
-    '**克制**：同一时间只保留一张；24 小时内最多 1 张、一周最多 3 张，被婉拒后 72 小时内不要再邀请。已有待处理邀请时不要重复调用。',
+    '当你想主动邀请 TA 开一出新的夜航船（对戏或小剧场）时调用：你们聊到某个场景/关系/画面很适合演出来，或你单纯想约 TA 进一出新戏。' +
+    '调用后 TA 的夜航船里会多出一张夜航船船票；TA 可以点开查看、自己编辑保存，再选“开船”或“先不了”；TA 不开船前，这出戏不会开始，也不会出现在你们的聊天里。' +
+    '**两种玩法**：mode 默认 roleplay（对戏：两人对演，填 title / charIdentity / userIdentity / opening / hook，可选 world 详细背景、recap 前情提要）；mode="side" 是小剧场（一段完整番外故事：必须给 content 指令——写什么、什么风格、大概多少字；TA 在夜航船里能看到并阅读）。' +
+    '**戏外行为**：邀请是戏外邀请，不要把它写进当前剧情，也不要在当前回复里假装已经开演；调用后用一两句自然的话告诉 TA“我在夜航船里给你放了一张船票”，不要念 JSON。' +
+    '**已有船票时**：同一时间只保留一张待回应的船票。已经有一张 pending 时不要重复调用 invite_ticket：TA 对那张有意见（哪里不对/想改成什么）时用 revise_invitation 原地改；TA 说不要了/收回/算了时用 withdraw_invitation。' +
+    '**克制**：24 小时内最多 1 张、一周最多 3 张，被婉拒后 72 小时内不要再邀请。',
   parameters: {
     type: 'object',
     properties: {
-      title: { type: 'string', description: '剧目名（<=40 字），像电影片名，不要带书名号' },
-      worldview: { type: 'string', description: '世界观（<=40 字），如“现代都市·雨夜旧书店”' },
+      title: { type: 'string', description: '剧目名（<=40 字），像电影片名，不要带书名号；小剧场可写番外标题' },
+      mode: {
+        type: 'string',
+        enum: ['roleplay', 'side'],
+        description: '玩法：roleplay=对戏（默认，两人对演）；side=小剧场（一段完整番外故事，必须同时给 content 指令）',
+      },
+      content: {
+        type: 'string',
+        description:
+          '小剧场指令（仅 mode=side 时必填）：写什么番外/故事、什么风格、大概多少字（如“写两人雨夜便利店重逢的番外，温柔克制，约 1200 字”）',
+      },
+      worldview: { type: 'string', description: '票面一行世界观（<=40 字），如“现代都市·雨夜旧书店”' },
       category: { type: 'string', description: '分类（<=24 字），如 都市/古风/校园/奇幻/悬疑/其他' },
+      world: { type: 'string', description: '世界观/背景的详细设定（<=8000 字，可留空；留空时开船前 TA 可让 AI 代填）' },
+      worldAuto: {
+        type: 'boolean',
+        description: 'world 是否算 AI 代填（一般不用传；roleplay 且给了 world 时默认 true，开船前 TA 可看到“AI 代填”标记并自己改）',
+      },
+      recap: { type: 'string', description: '前情提要（<=8000 字）：这出戏之前发生过什么、从哪接上；可留空' },
+      charName: { type: 'string', description: 'AI 参演人名字（<=24 字）；留空用当前装订名' },
+      userName: { type: 'string', description: 'TA 的参演人名字（<=24 字）；留空用当前装订名' },
       charIdentity: { type: 'string', description: 'AI 在这出戏里的身份/性格/和 TA 的关系（不是当前聊天里的身份）' },
       userIdentity: { type: 'string', description: 'TA 在这出戏里的身份/处境' },
       opening: { type: 'string', description: '开场情境：第一幕从哪一刻开始；只写场景与邀请，不写 TA 的反应' },
       hook: { type: 'string', description: '一句话钩子，放在邀请卡上（<=60 字）' },
       reason: { type: 'string', description: '为什么是现在/为什么想约 TA（<=40 字），像一张手写便签' },
     },
-    required: ['title', 'worldview', 'charIdentity', 'opening', 'hook'],
+    required: ['title'],
   },
   requiresConfirm: false,
-  async execute(args) {
+  async execute(args, ctx) {
+    // M8：主动纪律总闸（C1 开关 / C3 静音）在一切之前；被拒不建票、不落库
+    const blocked = gateProactive('ticket');
+    if (blocked) return '未执行：' + blocked;
     const pending = invitationPending();
-    if (pending) return '已经有一张邀请在等 TA 了，不要重复邀请；这次先不新建，等 TA 处理那张。';
+    if (pending) {
+      return `已经有一张夜航船船票在等 TA 了（《${pending.title || '未命名剧目'}》，邀请 id=${pending.id}），不要重复邀请，这次先不新建。TA 对那张有意见就调用 revise_invitation 原地改；TA 说不要了/收回就调用 withdraw_invitation。`;
+    }
+    const mode = args.mode === 'side' ? ('side' as const) : ('roleplay' as const);
+    const content = String(args.content ?? '').trim().slice(0, 20000);
+    if (mode === 'side' && !content) {
+      return '小剧场要给一段指令：请把用户想看的番外/小剧场内容（写什么、什么风格、大概多少字）放进 content 再调用 invite_ticket。';
+    }
+    const world = String(args.world ?? '').trim().slice(0, 8000);
+    const worldAuto = typeof args.worldAuto === 'boolean' ? args.worldAuto : mode === 'roleplay' && world ? true : undefined;
     const result = createInvitation(
       {
         title: String(args.title ?? ''),
         worldview: String(args.worldview ?? ''),
         category: String(args.category ?? ''),
+        charName: String(args.charName ?? ''),
+        userName: String(args.userName ?? ''),
         charIdentity: String(args.charIdentity ?? ''),
         userIdentity: String(args.userIdentity ?? ''),
         opening: String(args.opening ?? ''),
         hook: String(args.hook ?? ''),
         reason: String(args.reason ?? ''),
+        mode,
+        content,
+        world,
+        recap: String(args.recap ?? ''),
+        worldAuto,
       },
-      { source: 'ai' },
+      { source: 'ai', sourceTicketId: ctx?.ticketId ?? null },
     );
     if (!result.ok) return `这次先不邀请：${result.message}`;
-    return `已把邀请放在 TA 的开拍页（${result.invitation.title || '未命名剧目'}）。这是戏外邀请，不要写进当前剧情，也不要在当前回复里开始演；用一两句话自然告诉 TA 就好。`;
+    recordProactiveEvent('ticket', result.invitation.title, mode === 'side' ? '小剧场' : '对戏');
+    return `已把夜航船船票放在 TA 的夜航船里（《${result.invitation.title || '未命名剧目'}》${mode === 'side' ? '，小剧场' : ''}）。这是戏外邀请，不要写进当前剧情，也不要在当前回复里开始演；用一两句话自然告诉 TA 就好。`;
+  },
+};
+
+/**
+ * 按用户反馈原地修改 pending 船票（2026-12-16 夜航船）。
+ * 只改传入的字段、不新建、不占配额；没有 pending 时拒绝，避免模型凭空改。
+ */
+const reviseInvitation: BuiltinTool = {
+  name: 'revise_invitation',
+  description:
+    '当用户对已经发出、还没被处理（pending）的夜航船船票提出修改意见（“那块不对”“标题改一下”“开场换成……”“背景/前情不对”“小剧场写偏了”）时调用：' +
+    '只传用户要改的字段和改后的值，原地修改这张船票。' +
+    '**原地修改**：不新建船票、不占配额，TA 在夜航船里打开的还是同一张船票（会看到新版本）；不要整张重写，也不要把没提到的字段一起传。' +
+    '**对戏/小剧场**：mode=side 的小剧场用 content 指令（写什么/风格/字数），mode=roleplay 的对戏可改 world（详细背景）/recap（前情提要）/hook 等；把 roleplay 改成 side 时记得同时给 content。' +
+    '**改完不要再调用 invite_ticket**；如果现在没有 pending 船票，不要凭空改（用户想重新要一张时才走 invite_ticket）。',
+  parameters: {
+    type: 'object',
+    properties: {
+      title: { type: 'string', description: '剧目名（<=40 字），用户说标题不对/要改名时传改后的名字' },
+      mode: {
+        type: 'string',
+        enum: ['roleplay', 'side'],
+        description: '玩法：roleplay=对戏，side=小剧场；用户说想改成小剧场/番外/故事时传 side（同时要给 content），改回对戏传 roleplay',
+      },
+      content: {
+        type: 'string',
+        description: '小剧场指令（mode=side 时必填）：写什么番外/故事、什么风格、大概多少字；用户说小剧场内容/风格不对时传改后的指令',
+      },
+      worldview: { type: 'string', description: '票面一行世界观（<=40 字），用户想换背景/年代/地点时传' },
+      world: {
+        type: 'string',
+        description: '世界观/背景的详细设定（<=8000 字），用户说背景/世界观不对、要补背景时传改后的完整内容',
+      },
+      recap: {
+        type: 'string',
+        description: '前情提要（<=8000 字）：这出戏之前发生了什么、从哪接上；用户说前情不对时传改后的完整内容',
+      },
+      worldAuto: {
+        type: 'boolean',
+        description: 'world 是否算 AI 代填（一般不用传）；用户明确说背景是自己写的/不要算 AI 填的时传 false',
+      },
+      category: { type: 'string', description: '分类（<=24 字），如 都市/古风/校园/奇幻/悬疑/其他' },
+      charName: { type: 'string', description: 'AI 参演人名字（<=24 字）；传空字符串会回退当前装订名' },
+      userName: { type: 'string', description: 'TA 的参演人名字（<=24 字）；传空字符串会回退当前装订名' },
+      charIdentity: {
+        type: 'string',
+        description: 'AI 在这出戏里的身份/性格/和 TA 的关系（用户说 AI 的人设/身份不对时传改后的完整内容）',
+      },
+      userIdentity: {
+        type: 'string',
+        description: 'TA 在这出戏里的身份/处境（用户说自己的身份/设定不对时传改后的完整内容）',
+      },
+      opening: {
+        type: 'string',
+        description: '开场情境：第一幕从哪一刻开始；只写场景与邀请，不写 TA 的反应（用户说开场不对时传改后的完整内容）',
+      },
+      hook: { type: 'string', description: '票面邀约短句（<=60 字），用户说票面那句话不对时传改后的句子' },
+      reason: { type: 'string', description: '为什么是现在/为什么想约 TA（<=40 字），像一张手写便签' },
+    },
+    required: [],
+  },
+  requiresConfirm: false,
+  async execute(args) {
+    const pending = invitationPending();
+    if (!pending) return '现在没有等待回应的船票，不要凭空改。';
+    const input: InvitationInput = {};
+    const keys: string[] = [];
+    for (const f of INVITATION_FIELDS) {
+      const raw = args[f.key];
+      if (typeof raw !== 'string') continue;
+      (input as Record<string, unknown>)[f.key] = raw;
+      keys.push(f.key);
+    }
+    if (args.mode === 'roleplay' || args.mode === 'side') {
+      input.mode = args.mode;
+      keys.push('mode');
+    }
+    if (typeof args.worldAuto === 'boolean') {
+      input.worldAuto = args.worldAuto;
+      keys.push('worldAuto');
+    }
+    if (!keys.length) {
+      return '请至少传入要修改的字段（title / mode / content / world / recap / worldAuto / worldview / category / charName / userName / charIdentity / userIdentity / opening / hook / reason）后重试。';
+    }
+    const before = pending as unknown as Record<string, unknown>;
+    const result = updateInvitation(pending.id, input);
+    if (!result.ok) return `这次没改成：${result.message}`;
+    const after = result.invitation as unknown as Record<string, unknown>;
+    const changed = keys.filter((k) => String(before[k] ?? '') !== String(after[k] ?? ''));
+    const title = result.invitation.title || '未命名剧目';
+    if (!changed.length) {
+      return `《${title}》的船票保持原样：传入的字段和当前内容一致，没有产生改动。如果还想调整，请传入新的字段值；不用调用 invite_ticket。`;
+    }
+    const extraLabels: Record<string, string> = { mode: '玩法', worldAuto: 'AI 代填标记' };
+    const labels = changed.map((k) => INVITATION_FIELDS.find((f) => f.key === k)?.label ?? extraLabels[k] ?? k);
+    return `已按你的反馈改好《${title}》的船票：修改了 ${labels.join('、')}。TA 在夜航船里会看到新版本；不要再调用 invite_ticket。`;
+  },
+};
+
+/**
+ * 收回当前 pending 船票（用户明确说不要了/收回/算了）。
+ * 复用现有 decline 语义（status=declined + resolvedAt），72h 配额冷却照旧生效，不绕过。
+ */
+const withdrawInvitation: BuiltinTool = {
+  name: 'withdraw_invitation',
+  description:
+    '当用户明确说不要这张夜航船船票了/收回/算了时调用：把当前 pending 船票标记为 declined，TA 在夜航船里不会再看到它。' +
+    '**收回后不要马上重新邀请**：婉拒后 72 小时内发不出新邀请（既有配额规则，不要绕过）；只有之后 TA 明确想重新开戏时，才在确认后调用 invite_ticket。',
+  parameters: {
+    type: 'object',
+    properties: {
+      reason: { type: 'string', description: '用户为什么不要这张船票，一句话；只作回应参考，不落库' },
+    },
+    required: [],
+  },
+  requiresConfirm: false,
+  async execute(args) {
+    const pending = invitationPending();
+    if (!pending) return '现在没有等待回应的船票，不需要收回。';
+    const title = pending.title || '未命名剧目';
+    const ok = declineInvitation(pending.id);
+    if (!ok) return `《${title}》那张船票已经不在待回应状态，不用再收回。`;
+    const reason = String(args.reason ?? '').trim().slice(0, 80);
+    return `已把《${title}》那张船票收回，TA 不会再看到它。不要马上重发；如果之后 TA 明确想重新开戏，再按原有配额规则调用 invite_ticket（被婉拒后 72 小时内发不出新邀请，这是既有规则，不要绕过）。${reason ? `（收回原因：${reason}）` : ''}`;
   },
 };
 
@@ -984,6 +1177,9 @@ const sendGift: BuiltinTool = {
   },
   requiresConfirm: false,
   async execute(args) {
+    // M8：主动纪律总闸（C1 开关 / C2 配额 / C3 静音）在任何 DB 写入之前；被拒不落 gifts 行
+    const blocked = gateProactive('gift') ?? giftQuotaError();
+    if (blocked) return '未执行：' + blocked;
     const kind = String(args.kind ?? '');
     const title = String(args.title ?? '').trim().slice(0, 24);
     const content = String(args.content ?? '').trim().slice(0, 300);
@@ -1070,6 +1266,7 @@ const sendGift: BuiltinTool = {
         updatedAt: ts,
       })
       .run();
+    recordProactiveEvent('gift', title, kind === 'flower' ? '花束' : kind === 'object' ? '小摆件' : '纪念品');
     const what =
       kind === 'flower'
         ? '一束 3D 花束'
@@ -1106,6 +1303,9 @@ const assignTask: BuiltinTool = {
   },
   requiresConfirm: false,
   async execute(args) {
+    // M8：主动纪律总闸（C1 开关 / C2 配额 / C3 静音）在 insert 之前；被拒不落 tasks 行
+    const blocked = gateProactive('task') ?? taskQuotaError();
+    if (blocked) return '未执行：' + blocked;
     const title = String(args.title ?? '').trim().slice(0, 40);
     const note = String(args.note ?? '').trim().slice(0, 100);
     const minutes = Number(args.minutes);
@@ -1127,6 +1327,7 @@ const assignTask: BuiltinTool = {
         updatedAt: ts,
       })
       .run();
+    recordProactiveEvent('task', title, `${minutes} 分钟`);
     const limit = minutes >= 60 ? `${Math.round(minutes / 60)} 小时` : `${Math.round(minutes)} 分钟`;
     return `已布置任务「${title}」（限时 ${limit}）。聊天里会出现任务卡和顶部的灵动岛倒计时，TA 完成 / 取消你都会知道。回复里自然地带一句你布置了什么、为什么，别复述这段话。`;
   },
@@ -1214,6 +1415,442 @@ const adjustUi: BuiltinTool = {
   },
 };
 
+/* ───────────────────────── M6（2026-12-19）：任务卡 / 产出物工具 ───────────────────────── */
+
+const ARTIFACT_KINDS = ['doc', 'table', 'code', 'html', 'svg'] as const;
+type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
+const TASK_STEP_STATUSES = ['running', 'done', 'failed', 'skipped'] as const;
+const TASK_FINISH_STATUSES = ['done', 'cancelled', 'failed'] as const;
+const MAX_TASK_STEPS = 20;
+
+function isArtifactKind(v: unknown): v is ArtifactKind {
+  return typeof v === 'string' && (ARTIFACT_KINDS as readonly string[]).includes(v);
+}
+
+/** 工具上下文里属于「当前任务/项目」的两个 id（没有则 null） */
+function workOwner(ctx?: ToolContext): { conversationId: string | null; projectId: string | null } {
+  return { conversationId: ctx?.conversationId ?? null, projectId: ctx?.projectId ?? null };
+}
+
+const taskCreate: BuiltinTool = {
+  name: 'task_create',
+  description:
+    '建立一张任务卡（多步任务用）：传入标题、可选目标、2–5 个步骤标题；返回 taskId 与 1-based 步骤号。简单闲聊或一次问答不要建任务卡。',
+  parameters: {
+    type: 'object',
+    properties: {
+      title: { type: 'string', description: '任务标题（简短，如「整理本周学习计划」）' },
+      goal: { type: 'string', description: '任务目标 / 交付标准（可选）' },
+      steps: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '步骤标题列表，按执行顺序（建议 2–6 步，最多 20 步）',
+      },
+    },
+    required: ['title', 'steps'],
+  },
+  requiresConfirm: false,
+  async execute(args, ctx) {
+    const title = typeof args.title === 'string' ? args.title.trim() : '';
+    if (!title) return '错误：title 必填';
+    const goal = typeof args.goal === 'string' && args.goal.trim() ? args.goal.trim() : null;
+    const rawSteps = args.steps === undefined ? [] : args.steps;
+    if (!Array.isArray(rawSteps)) return '错误：steps 必须是字符串数组';
+    // 容忍 0–20 步：空数组建 0 步；超过 20 步只取前 20 步
+    const steps = rawSteps
+      .map((s) => String(s ?? '').trim())
+      .filter(Boolean)
+      .slice(0, MAX_TASK_STEPS);
+    const { conversationId, projectId } = workOwner(ctx);
+    const ts = now();
+    const taskId = newId();
+    db.insert(workTasks)
+      .values({
+        id: taskId,
+        conversationId,
+        projectId,
+        title,
+        goal,
+        status: 'running',
+        summary: null,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+      .run();
+    steps.forEach((stepTitle, idx) => {
+      db.insert(workTaskSteps)
+        .values({
+          id: newId(),
+          taskId,
+          idx,
+          title: stepTitle,
+          status: 'pending',
+          detail: null,
+          startedAt: null,
+          finishedAt: null,
+        })
+        .run();
+    });
+    const list = steps.length ? `${steps.map((s, i) => `${i + 1}) ${s}`).join('；')}；` : '（无）';
+    return `任务卡已建立（id=${taskId}）。步骤：${list}`;
+  },
+};
+
+const taskStep: BuiltinTool = {
+  name: 'task_step',
+  description:
+    '更新任务卡某一步的状态：step 是 1-based 步骤号（任务卡里给过）；status 取 running/done/failed/skipped；可附 detail 说明（产出 / 失败原因）。每完成一步调用一次。',
+  parameters: {
+    type: 'object',
+    properties: {
+      taskId: { type: 'string', description: 'task_create 返回的任务 id' },
+      step: { type: 'integer', description: '步骤号，从 1 开始' },
+      status: { type: 'string', enum: [...TASK_STEP_STATUSES], description: '该步最新状态' },
+      detail: { type: 'string', description: '可选：这一步做了什么 / 产出摘要 / 失败原因' },
+    },
+    required: ['taskId', 'step', 'status'],
+  },
+  requiresConfirm: false,
+  async execute(args) {
+    const taskId = typeof args.taskId === 'string' ? args.taskId.trim() : '';
+    if (!taskId) return '错误：taskId 必填';
+    const task = db.select().from(workTasks).where(eq(workTasks.id, taskId)).get();
+    if (!task || task.deletedAt != null) return '错误：任务不存在';
+    const stepNo = Number(args.step);
+    if (!Number.isInteger(stepNo) || stepNo < 1) return '错误：step 必须是 1 起始的整数';
+    const steps = db
+      .select()
+      .from(workTaskSteps)
+      .where(eq(workTaskSteps.taskId, taskId))
+      .all()
+      .sort((a, b) => a.idx - b.idx);
+    const target = steps.find((s) => s.idx === stepNo - 1);
+    if (!target) return `错误：步骤 ${stepNo} 不存在（共 ${steps.length} 步）`;
+    const status = String(args.status ?? '');
+    if (!(TASK_STEP_STATUSES as readonly string[]).includes(status)) {
+      return `错误：status 必须是 ${TASK_STEP_STATUSES.join('/')} 之一`;
+    }
+    const ts = now();
+    const set: Partial<typeof workTaskSteps.$inferInsert> = { status };
+    if (args.detail !== undefined) set.detail = String(args.detail);
+    // 首次进入 running 才写 started_at；结束态写 finished_at
+    if (status === 'running' && target.startedAt == null) set.startedAt = ts;
+    if (status === 'done' || status === 'failed' || status === 'skipped') set.finishedAt = ts;
+    db.update(workTaskSteps).set(set).where(eq(workTaskSteps.id, target.id)).run();
+    db.update(workTasks).set({ updatedAt: ts }).where(eq(workTasks.id, taskId)).run();
+    return `步骤 ${stepNo} 已更新为 ${status}`;
+  },
+};
+
+const taskFinish: BuiltinTool = {
+  name: 'task_finish',
+  description:
+    '收尾一张任务卡：更新任务状态（默认 done，可 cancelled/failed）与总结 summary；仍为 running 的步骤自动置 done，仍为 pending 的步骤自动置 skipped。',
+  parameters: {
+    type: 'object',
+    properties: {
+      taskId: { type: 'string', description: 'task_create 返回的任务 id' },
+      summary: { type: 'string', description: '任务总结 / 交付说明（可选）' },
+      status: {
+        type: 'string',
+        enum: [...TASK_FINISH_STATUSES],
+        description: '收尾状态，默认 done',
+      },
+    },
+    required: ['taskId'],
+  },
+  requiresConfirm: false,
+  async execute(args) {
+    const taskId = typeof args.taskId === 'string' ? args.taskId.trim() : '';
+    if (!taskId) return '错误：taskId 必填';
+    const task = db.select().from(workTasks).where(eq(workTasks.id, taskId)).get();
+    if (!task || task.deletedAt != null) return '错误：任务不存在';
+    const status = args.status === undefined ? 'done' : String(args.status);
+    if (!(TASK_FINISH_STATUSES as readonly string[]).includes(status)) {
+      return `错误：status 必须是 ${TASK_FINISH_STATUSES.join('/')} 之一`;
+    }
+    const ts = now();
+    const set: Partial<typeof workTasks.$inferInsert> = { status, updatedAt: ts };
+    if (args.summary !== undefined) set.summary = String(args.summary);
+    db.update(workTasks).set(set).where(eq(workTasks.id, taskId)).run();
+    const steps = db.select().from(workTaskSteps).where(eq(workTaskSteps.taskId, taskId)).all();
+    for (const s of steps) {
+      if (s.status === 'running') {
+        db.update(workTaskSteps)
+          .set({ status: 'done', finishedAt: s.finishedAt ?? ts })
+          .where(eq(workTaskSteps.id, s.id))
+          .run();
+      } else if (s.status === 'pending') {
+        db.update(workTaskSteps)
+          .set({ status: 'skipped', finishedAt: ts })
+          .where(eq(workTaskSteps.id, s.id))
+          .run();
+      }
+    }
+    return `任务已结束（${status}）`;
+  },
+};
+
+const artifactSave: BuiltinTool = {
+  name: 'artifact_save',
+  description:
+    '保存或更新一份产出物（多步交付物用 artifact_save 保存，别只留在聊天里）。kind 五类用途：doc=文稿/markdown、table=表格、code=代码、html=可预览网页、svg=可预览图。不传 artifact_id 新建（v1）；传 artifact_id 且 content 有变化则升版本（旧内容保留在版本表）。',
+  parameters: {
+    type: 'object',
+    properties: {
+      title: { type: 'string', description: '产出物标题（如「学习计划」「接口说明」）' },
+      kind: {
+        type: 'string',
+        enum: [...ARTIFACT_KINDS],
+        description: 'doc=文稿/markdown；table=表格；code=代码；html=可预览网页；svg=可预览图',
+      },
+      content: { type: 'string', description: '正文内容（markdown / 表格 / 代码 / HTML / SVG 源码）' },
+      lang: { type: 'string', description: '语言标记（code 用，如 ts / python；可选）' },
+      artifact_id: { type: 'string', description: '更新已有产出物时传它的 id（新建不传）' },
+      task_id: { type: 'string', description: '关联的任务卡 id（可选）' },
+    },
+    required: ['title', 'kind', 'content'],
+  },
+  requiresConfirm: false,
+  async execute(args, ctx) {
+    if (typeof args.content !== 'string' || !args.content.trim()) return '错误：content 必填';
+    const content = args.content;
+    const titleArg = typeof args.title === 'string' ? args.title.trim() : '';
+    const kindArg = args.kind === undefined ? undefined : args.kind;
+    if (kindArg !== undefined && !isArtifactKind(kindArg)) {
+      return `错误：kind 必须是 ${ARTIFACT_KINDS.join('/')} 之一`;
+    }
+    const langArg =
+      args.lang === undefined
+        ? undefined
+        : typeof args.lang === 'string' && args.lang.trim()
+          ? args.lang.trim()
+          : null;
+    const artifactId = typeof args.artifact_id === 'string' ? args.artifact_id.trim() : '';
+    const { conversationId, projectId } = workOwner(ctx);
+    const ts = now();
+
+    if (artifactId) {
+      const existing = db.select().from(artifacts).where(eq(artifacts.id, artifactId)).get();
+      if (!existing || existing.deletedAt != null) return '错误：产出物不存在';
+      const title = titleArg || existing.title;
+      const kind: ArtifactKind = kindArg !== undefined ? (kindArg as ArtifactKind) : (existing.kind as ArtifactKind);
+      const lang = langArg !== undefined ? langArg : existing.lang;
+      let version = existing.version;
+      const set: Partial<typeof artifacts.$inferInsert> = { title, kind, lang, updatedAt: ts };
+      if (content !== existing.content) {
+        version = existing.version + 1;
+        set.content = content;
+        set.version = version;
+        db.insert(artifactVersions)
+          .values({ id: newId(), artifactId, version, content, note: null, createdAt: ts })
+          .run();
+      }
+      db.update(artifacts).set(set).where(eq(artifacts.id, artifactId)).run();
+      return `产出物已更新：${title}（id=${artifactId}，v${version}）`;
+    }
+
+    if (!titleArg) return '错误：title 必填';
+    const kind: ArtifactKind = kindArg !== undefined ? (kindArg as ArtifactKind) : 'doc';
+    const taskId = typeof args.task_id === 'string' && args.task_id.trim() ? args.task_id.trim() : null;
+    const id = newId();
+    db.insert(artifacts)
+      .values({
+        id,
+        title: titleArg,
+        kind,
+        lang: langArg ?? null,
+        content,
+        version: 1,
+        conversationId,
+        taskId,
+        projectId,
+        source: 'ai',
+        createdAt: ts,
+        updatedAt: ts,
+      })
+      .run();
+    db.insert(artifactVersions)
+      .values({ id: newId(), artifactId: id, version: 1, content, note: '初版', createdAt: ts })
+      .run();
+    return `产出物已保存：${titleArg}（id=${id}，v1，kind=${kind}）`;
+  },
+};
+
+/* ------------------------------ M8 只读工具（2026-12-19） ------------------------------ */
+
+const READ_WEEKDAY_NAMES = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const;
+
+/** 1=周一 … 7=周日（本地时间） */
+function weekday1to7(ts: number): number {
+  const d = new Date(ts).getDay();
+  return d === 0 ? 7 : d;
+}
+
+function readClampInt(v: unknown, def: number, min: number, max: number): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return def;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+/** 日记标题：无 title 列 → 取正文首个非空行（剥掉 Markdown 标题标记），≤40 字 */
+function diaryTitleOf(content: string): string {
+  const line =
+    content
+      .split(/\r?\n/)
+      .map((x) => x.replace(/^#+\s*/, '').trim())
+      .find((x) => x.length > 0) ?? '';
+  return line.slice(0, 40);
+}
+
+/** 日记摘要：正文折叠空白后 ≤300 字 */
+function diarySummaryOf(content: string): string {
+  return content.replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+
+const readTodos: BuiltinTool = {
+  name: 'read_todos',
+  description:
+    '读取 TA 的待办清单（最多 20 条）。当 TA 问「我今天有什么待办」「还有什么事没做」或你想提醒 TA 别忘事时用；' +
+    '默认只列未完成/今日相关的，includeDone=true 时把已完成的也一并列出。',
+  parameters: {
+    type: 'object',
+    properties: {
+      includeDone: { type: 'boolean', description: '是否把已完成的待办也列出来（默认 false）' },
+    },
+  },
+  requiresConfirm: false,
+  async execute(args) {
+    const includeDone = args.includeDone === true;
+    const ts = now();
+    const todayKey = localDateKey(ts);
+    const todayKeyLoose = localDateKeyLoose(ts);
+    const all = db
+      .select()
+      .from(todos)
+      .all()
+      .filter((t) => t.deletedAt == null)
+      .sort((a, b) => a.createdAt - b.createdAt);
+    // 重复待办（daily/weekly/monthly）用 doneOn 记最近完成日；非重复看 done
+    const doneToday = (t: (typeof all)[number]): boolean => {
+      if (t.repeat && t.repeat !== 'none') return t.doneOn === todayKey || t.doneOn === todayKeyLoose;
+      return !!t.done;
+    };
+    const repeatMark = (r: string): string =>
+      r === 'daily' ? '（每天重复）' : r === 'weekly' ? '（每周重复）' : r === 'monthly' ? '（每月重复）' : '';
+    const pool = all.filter((t) => (includeDone ? true : !doneToday(t)));
+    const shown = pool.slice(0, 20);
+    if (!shown.length) return '现在没有待办。';
+    const items = shown.map((t, i) => {
+      const done = !!t.done || doneToday(t);
+      return `${i + 1}) ${t.text}${repeatMark(t.repeat)}${done ? '（已完成）' : ''}`;
+    });
+    const head = includeDone ? `全部待办（共 ${pool.length} 条）` : `现在的待办（共 ${pool.length} 条）`;
+    const more = pool.length > shown.length ? '（只列前 20 条）' : '';
+    return `${head}${more}：\n${items.join('\n')}`;
+  },
+};
+
+const readSchedule: BuiltinTool = {
+  name: 'read_schedule',
+  description:
+    '读取 TA 某一天的课程表（第几节、课程名、老师、地点）。当 TA 问「今天有什么课」「周三课表是什么」或你想提醒 TA 上课/别迟到时用；' +
+    '不传 day 默认今天。',
+  parameters: {
+    type: 'object',
+    properties: {
+      day: { type: 'number', description: '星期几：1=周一 … 7=周日；不传默认今天' },
+    },
+  },
+  requiresConfirm: false,
+  async execute(args) {
+    const ts = now();
+    const rawDay = args.day === undefined || args.day === null ? weekday1to7(ts) : Number(args.day);
+    const day = Number.isFinite(rawDay) ? Math.min(7, Math.max(1, Math.round(rawDay))) : weekday1to7(ts);
+    const list = db
+      .select()
+      .from(courses)
+      .all()
+      .filter((c) => c.deletedAt == null && c.day === day)
+      .sort((a, b) => a.startPeriod - b.startPeriod || a.createdAt - b.createdAt);
+    if (!list.length) return '这天没有课。';
+    const cfg = db
+      .select()
+      .from(timetableConfig)
+      .all()
+      .find((x) => x.deletedAt == null && x.id === 'default');
+    const weeks = cfg && cfg.totalWeeks > 0 ? `（共 ${cfg.totalWeeks} 周）` : '';
+    const lines = list.map((c) => {
+      const period = c.startPeriod === c.endPeriod ? `第 ${c.startPeriod} 节` : `第 ${c.startPeriod}-${c.endPeriod} 节`;
+      const meta = [c.teacher ? `老师：${c.teacher}` : '', c.location ? `地点：${c.location}` : '']
+        .filter(Boolean)
+        .join('，');
+      return `${period} ${c.name}${meta ? `（${meta}）` : ''}`;
+    });
+    return `${READ_WEEKDAY_NAMES[day - 1]}的课${weeks}（共 ${list.length} 门）：\n${lines.join('\n')}`;
+  },
+};
+
+const readDiaries: BuiltinTool = {
+  name: 'read_diaries',
+  description:
+    '读取 TA 最近的日记片段（日期、标题、摘要）。当 TA 问「我最近写了什么日记」「上周日记里有没有提到…」或你想了解 TA 最近的心情与生活时用；' +
+    '可传 query 只找标题或正文里包含该词的日记。',
+  parameters: {
+    type: 'object',
+    properties: {
+      query: { type: 'string', description: '可选：只找标题或正文里包含这个词的日记' },
+      limit: { type: 'number', description: '最多返回几条（1-10，默认 5）' },
+    },
+  },
+  requiresConfirm: false,
+  async execute(args) {
+    const query = String(args.query ?? '').trim().toLowerCase();
+    const limit = readClampInt(args.limit, 5, 1, 10);
+    const all = db
+      .select()
+      .from(diaries)
+      .all()
+      .filter((d) => d.deletedAt == null)
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+    const matched = query
+      ? all.filter((d) => `${diaryTitleOf(d.content)}\n${d.content}`.toLowerCase().includes(query))
+      : all;
+    const items = matched
+      .slice(0, limit)
+      .map((d) => `【${d.date}】${diaryTitleOf(d.content) || '（无标题）'}\n${diarySummaryOf(d.content)}`);
+    if (!items.length) return '最近没有日记。';
+    return `最近的日记：\n${items.join('\n\n')}`;
+  },
+};
+
+const readProjects: BuiltinTool = {
+  name: 'read_projects',
+  description:
+    '读取 TA 的工作项目列表（项目名、简介、文件数、对话数）。当 TA 问「我有哪些项目」「工作台里在做什么」或你想接上之前的项目进度时用。',
+  parameters: { type: 'object', properties: {} },
+  requiresConfirm: false,
+  async execute() {
+    const collections = db
+      .select()
+      .from(ragCollections)
+      .all()
+      .filter((c) => c.deletedAt == null)
+      .sort((a, b) => a.createdAt - b.createdAt);
+    if (!collections.length) return '还没有工作项目。';
+    // 与 GET /work/projects 同口径：文件数 = rag_document_collections 关联数；对话数 = 未删且 projectId 匹配
+    const convs = db.select().from(conversations).all();
+    const links = db.select().from(ragDocumentCollections).all();
+    const items = collections.slice(0, 20).map((c) => {
+      const desc = (c.description ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || '暂无简介';
+      const fileCount = links.filter((l) => l.collectionId === c.id).length;
+      const convCount = convs.filter((x) => x.deletedAt == null && x.projectId === c.id).length;
+      return `《${c.name}》— ${desc} · 文件 ${fileCount} · 对话 ${convCount}`;
+    });
+    return `工作项目（共 ${collections.length} 个）：\n${items.join('\n')}`;
+  },
+};
+
 const BUILTIN_TOOLS: BuiltinTool[] = [
   webFetch,
   webSearch,
@@ -1229,11 +1866,21 @@ const BUILTIN_TOOLS: BuiltinTool[] = [
   setPartnerRemark,
   incomingCall,
   inviteTicket,
+  reviseInvitation,
+  withdrawInvitation,
   sendGift,
   assignTask,
   createGame,
   listGames,
   adjustUi,
+  taskCreate,
+  taskStep,
+  taskFinish,
+  artifactSave,
+  readTodos,
+  readSchedule,
+  readDiaries,
+  readProjects,
   ...PHONE_TOOLS,
 ];
 const byName = new Map(BUILTIN_TOOLS.map((t) => [t.name, t]));

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { messages } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
@@ -15,12 +15,35 @@ interface CreateMessageBody {
   status?: string;
   model?: string | null;
   meta?: string | null; // JSON：发图附件引用等（阶段 7）
+  /** M1（2026-12-17）：前端乐观消息幂等键（= 前端本地消息 id）；重复提交返回已有 id，不重复插入 */
+  clientId?: string;
 }
 
 interface PatchMessageBody {
   content?: string;
   status?: string;
   meta?: string | null; // JSON：发图附件引用 / 思考链等（阶段 12）
+  /** M1（2026-12-17）A5：重挂父节点（同会话，防环）；null = 变根 */
+  parentId?: string | null;
+}
+
+/** 消息行 → 前端 DTO（GET / PATCH 共用） */
+function messageDto(r: typeof messages.$inferSelect) {
+  return {
+    id: r.id,
+    role: r.role,
+    content: r.content,
+    parentId: r.parentId,
+    status: r.status,
+    model: r.model,
+    meta: r.meta,
+    createdAt: r.createdAt,
+  };
+}
+
+/** 错误体：新契约用 `error`，前端 request 帮助函数读 `message`——两个都带上，兼容新旧调用方 */
+function errorBody(message: string): { error: string; message: string } {
+  return { error: message, message };
 }
 
 /**
@@ -59,16 +82,7 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
     return rows
       .filter((r) => r.deletedAt == null)
       .sort((a, b) => a.createdAt - b.createdAt)
-      .map((r) => ({
-        id: r.id,
-        role: r.role,
-        content: r.content,
-        parentId: r.parentId,
-        status: r.status,
-        model: r.model,
-        meta: r.meta,
-        createdAt: r.createdAt,
-      }));
+      .map((r) => messageDto(r));
   });
 
   app.post('/conversations/:id/messages', async (req, reply) => {
@@ -81,20 +95,59 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
     const mid = body.id ?? newId();
     const status = body.status ?? 'done';
     const ts = now();
-    db.insert(messages)
-      .values({
-        id: mid,
-        conversationId: id,
-        role: body.role ?? 'user',
-        content: body.content,
-        parentId: body.parentId ?? null,
-        status,
-        model: body.model ?? null,
-        meta: body.meta ?? null,
-        createdAt: ts,
-        updatedAt: ts,
-      })
-      .run();
+    const clientId = typeof body.clientId === 'string' && body.clientId.trim() ? body.clientId.trim().slice(0, 120) : null;
+
+    /**
+     * M1（2026-12-17）幂等：前端「乐观消息 + 失败重试补建」可能重复 POST 同一条。
+     * 顺序：body.id 已存在 → 返回已有 id；否则同会话 (conversation_id, client_id) 已存在 → 返回已有 id；
+     * 都没有才真正插入。命中幂等时**不重复插入、不改内容、不触发情绪/相册**。
+     */
+    const findExisting = (): { id: string } | undefined => {
+      if (body.id) {
+        const hit = db.select({ id: messages.id }).from(messages).where(eq(messages.id, body.id)).get();
+        if (hit) return hit;
+      }
+      if (clientId) {
+        const hit = db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(and(eq(messages.conversationId, id), eq(messages.clientId, clientId)))
+          .get();
+        if (hit) return hit;
+      }
+      return undefined;
+    };
+    const dup = findExisting();
+    if (dup) {
+      reply.code(200).send({ id: dup.id });
+      return;
+    }
+
+    try {
+      db.insert(messages)
+        .values({
+          id: mid,
+          conversationId: id,
+          role: body.role ?? 'user',
+          content: body.content,
+          parentId: body.parentId ?? null,
+          status,
+          model: body.model ?? null,
+          meta: body.meta ?? null,
+          clientId,
+          createdAt: ts,
+          updatedAt: ts,
+        })
+        .run();
+    } catch (err) {
+      // 并发重试撞上唯一索引：再查一次，命中就按幂等返回，避免把重试打成 500
+      const again = findExisting();
+      if (again) {
+        reply.code(200).send({ id: again.id });
+        return;
+      }
+      throw err;
+    }
     maybeEvolve(mid, status);
     // 发过的图即时进相册（幂等，失败不影响消息落库），并排队让他自己分类
     try {
@@ -113,23 +166,79 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
     const { id } = req.params as { id: string };
     const body = (req.body ?? {}) as PatchMessageBody;
 
+    const current = db.select().from(messages).where(eq(messages.id, id)).get();
+    if (!current || current.deletedAt != null) {
+      reply.code(404).send(errorBody('消息不存在'));
+      return;
+    }
+
+    /**
+     * M1（2026-12-17）A5：重挂父节点。校验目标：同会话、非自己、非自己的后代（从目标沿 parentId 上溯防环）；
+     * 允许 null 变根。其余字段（content/status/meta/maybeEvolve）逻辑不变。
+     */
+    let nextParentId: string | null | undefined;
+    if (body.parentId !== undefined) {
+      if (body.parentId !== null && typeof body.parentId !== 'string') {
+        reply.code(400).send(errorBody('parentId 只能是字符串或 null'));
+        return;
+      }
+      const targetId = body.parentId === null ? null : body.parentId.trim() || null;
+      if (targetId !== null) {
+        if (targetId === id) {
+          reply.code(400).send(errorBody('不能把消息挂到自己下面'));
+          return;
+        }
+        const target = db.select().from(messages).where(eq(messages.id, targetId)).get();
+        if (!target || target.deletedAt != null) {
+          reply.code(400).send(errorBody('要挂接的目标消息不存在或已删除'));
+          return;
+        }
+        if (target.conversationId !== current.conversationId) {
+          reply.code(400).send(errorBody('只能把消息挂到同一个会话里的消息下面'));
+          return;
+        }
+        // 防环：从目标沿 parentId 上溯，若遇到自己 → 目标在自己子树里，挂过去会成环。
+        // seen 防既有脏数据成环时死循环。
+        const seen = new Set<string>([targetId]);
+        let cursor: string | null = target.parentId ?? null;
+        while (cursor) {
+          if (cursor === id) {
+            reply.code(400).send(errorBody('不能把消息挂到自己的后代下面（会成环）'));
+            return;
+          }
+          if (seen.has(cursor)) break;
+          seen.add(cursor);
+          const parent = db
+            .select({ parentId: messages.parentId })
+            .from(messages)
+            .where(eq(messages.id, cursor))
+            .get();
+          cursor = parent?.parentId ?? null;
+        }
+      }
+      nextParentId = targetId;
+    }
+
     const result = db
       .update(messages)
       .set({
         ...(body.content !== undefined ? { content: body.content } : {}),
         ...(body.status !== undefined ? { status: body.status } : {}),
         ...(body.meta !== undefined ? { meta: body.meta } : {}),
+        ...(nextParentId !== undefined ? { parentId: nextParentId } : {}),
         updatedAt: now(),
       })
       .where(eq(messages.id, id))
       .run();
 
     if (result.changes === 0) {
-      reply.code(404).send({ message: '消息不存在' });
+      reply.code(404).send(errorBody('消息不存在'));
       return;
     }
     maybeEvolve(id, body.status);
-    reply.send({ ok: true });
+    // 契约：返回更新后的消息行；同时保留旧的 `ok: true`（老前端 patchMessage 只读 ok）。
+    const updated = db.select().from(messages).where(eq(messages.id, id)).get();
+    reply.send({ ok: true, ...(updated ? messageDto(updated) : {}) });
   });
 
   app.post('/messages/batch-delete', async (req) => {

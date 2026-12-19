@@ -5,11 +5,11 @@ import { PageShell } from '@/components/PageShell';
 import { listTicketMessages, listTickets, type TicketDTO } from '@/lib/api/tickets';
 
 /**
- * 快速进聊天的「联系人窗口」 `/tickets/chat`（2026-12-15）。
+ * 快速进聊天的「联系人窗口」 `/tickets/chat`（2026-12-15；v4 起归夜航船）。
  *
  * 照聊天通讯录的样子：居中标题 + 搜索框 + 一整张圆角卡片列表，
- * 每个剧目是一行「联系人」，副标题写世界观 · 分类和这出剧最近一句话；
- * 点一行直接进**这个剧目自己的聊天页**。这里只列剧目，不放主聊天入口。
+ * 每张船票是一行「联系人」，副标题写世界观 · 分类和这场戏最近一句话；
+ * 点一行直接进**这张船票自己的聊天页**。这里只列船票，不放主聊天入口。
  */
 export function TicketContactsPage() {
   const navigate = useNavigate();
@@ -61,7 +61,7 @@ export function TicketContactsPage() {
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="搜索剧目 / 世界观 / 参演人"
+          placeholder="搜索船票 / 世界观 / 参演人"
           className="h-full flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
         />
         {query && (
@@ -74,19 +74,19 @@ export function TicketContactsPage() {
       {err && <p className="mt-2 text-[11.5px] text-destructive">{err}</p>}
 
       <div className="mb-2 mt-3 flex items-center gap-2 px-0.5">
-        <span className="text-[10.5px] tracking-[0.18em] text-muted-foreground">剧目 · TICKETS</span>
+        <span className="text-[10.5px] tracking-[0.18em] text-muted-foreground">船票 · TICKETS</span>
         <span className="h-px flex-1 bg-border/70" aria-hidden />
-        <span className="text-[10.5px] text-muted-foreground">{list.length} 出</span>
+        <span className="text-[10.5px] text-muted-foreground">{list.length} 张</span>
       </div>
 
       {list.length === 0 ? (
         <div className="rounded-[14px] bg-surface px-6 py-9 text-center shadow-sm">
           <TicketIcon className="mx-auto h-7 w-7 text-muted-foreground" strokeWidth={1.6} />
           <p className="mt-3 text-[14px] font-medium text-foreground">
-            {query ? '没有匹配的剧目' : '还没有剧目'}
+            {query ? '没有匹配的船票' : '还没有船票'}
           </p>
           <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
-            {query ? '换个关键词试试' : '回开拍新建一个剧本，它就会出现在这里。'}
+            {query ? '换个关键词试试' : '回夜航船新建一张船票，它就会出现在这里。'}
           </p>
           {!query && (
             <button
@@ -94,7 +94,7 @@ export function TicketContactsPage() {
               onClick={() => navigate('/tickets')}
               className="mt-4 rounded-full bg-foreground px-4 py-2 text-[12px] text-background"
             >
-              回开拍
+              回夜航船
             </button>
           )}
         </div>
@@ -116,7 +116,7 @@ export function TicketContactsPage() {
               >
                 <span className="truncate text-[14px] font-medium text-foreground">{t.title}</span>
                 <span className="mt-0.5 truncate text-[11.5px] text-muted-foreground">
-                  {lastLines[t.id] || [t.worldview || '未归类', t.category].filter(Boolean).join(' · ') || '还没开演'}
+                  {lastLines[t.id] || [t.worldview || '未归类', t.category].filter(Boolean).join(' · ') || '还没开船'}
                 </span>
               </span>
               <MessageCircle className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -126,7 +126,7 @@ export function TicketContactsPage() {
       )}
 
       <p className="mt-4 px-1 text-[10.5px] leading-relaxed text-muted-foreground">
-        每出剧目有自己的聊天页；但聊出来的事仍会进主 AI 的记忆里，记忆不分家。
+        每张船票有自己的聊天页；但聊出来的事仍会进主 AI 的记忆里，记忆不分家。
       </p>
     </PageShell>
   );

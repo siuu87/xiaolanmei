@@ -37,6 +37,8 @@ import { periodRoutes } from './routes/period.js';
 import { moodRoutes } from './routes/moods.js';
 import { watchlistRoutes } from './routes/watchlist.js';
 import { watchRoomRoutes } from './routes/watchRoom.js';
+import { watchCatalogRoutes } from './routes/watchCatalog.js';
+import { watchCompanionRoutes } from './routes/watchCompanion.js';
 import { courseRoutes } from './routes/courses.js';
 import { timetableConfigRoutes } from './routes/timetableConfig.js';
 import { stickerRoutes } from './routes/stickers.js';
@@ -71,6 +73,11 @@ import { weatherRoutes } from './routes/weather.js';
 import { userProfileRoutes } from './routes/userProfile.js';
 import { heatmapRoutes } from './routes/heatmap.js';
 import { ticketRoutes } from './routes/tickets.js';
+import { workRoutes } from './routes/work.js';
+import { automationRoutes } from './routes/automations.js';
+import { proactiveRoutes } from './routes/proactive.js';
+import { workThreadRoutes } from './routes/workThreads.js';
+import { recoverStaleWorkRuns } from './services/workRunner.js';
 import { startUserProfileScheduler } from './services/userProfileAuto.js';
 import { rememberMeProxyRoutes } from './routes/rememberMeProxy.js';
 import { seedBuiltinSkills } from './services/skillEngine.js';
@@ -78,6 +85,7 @@ import { seedPersonaModules } from './persona/seed.js';
 import { startMailScheduler } from './services/mailScheduler.js';
 import { startGalleryAutoClassify } from './services/galleryAI.js';
 import { startDiaryMomentScheduler } from './services/diaryMomentAuto.js';
+import { startAutomationScheduler } from './services/automationRunner.js';
 
 async function main(): Promise<void> {
   // 初始化数据库（建表，幂等）
@@ -130,6 +138,8 @@ async function main(): Promise<void> {
   await app.register(moodRoutes, { prefix: '/api' });
   await app.register(watchlistRoutes, { prefix: '/api' });
   await app.register(watchRoomRoutes, { prefix: '/api' });
+  await app.register(watchCatalogRoutes, { prefix: '/api' });
+  await app.register(watchCompanionRoutes, { prefix: '/api' });
   await app.register(courseRoutes, { prefix: '/api' });
   await app.register(timetableConfigRoutes, { prefix: '/api' });
   await app.register(stickerRoutes, { prefix: '/api' });
@@ -164,6 +174,11 @@ async function main(): Promise<void> {
   await app.register(userProfileRoutes, { prefix: '/api' });
   await app.register(heatmapRoutes, { prefix: '/api' });
   await app.register(ticketRoutes, { prefix: '/api' });
+  await app.register(workRoutes, { prefix: '/api' });
+  await app.register(automationRoutes, { prefix: '/api' });
+  await app.register(proactiveRoutes, { prefix: '/api' });
+  // M10（2026-12-19）：后台工作线程 / 深度研究路由（E7 + E10）
+  await app.register(workThreadRoutes, { prefix: '/api' });
 
   // Remember-Me 反向代理（记忆相册）：浏览器走 3001，后端转发到内部 8787 侧车。
   // 必须在 SPA fallback 之前注册，路径 /dashboard、/dashboard/static/*、/api/v1/* 才不会被回退成 index.html。
@@ -201,6 +216,10 @@ async function main(): Promise<void> {
   // 相册：新图自动分类 + 每 5 分钟补一次积压（没配识图模型会静默跳过）
   startGalleryAutoClassify();
   startUserProfileScheduler();
+  // M8（2026-12-19）：定时任务调度器（每 60s 扫一次到期的自动任务；安静时段定时消息顺延到早上）
+  startAutomationScheduler();
+  // M10（2026-12-19）：启动恢复——上次进程退出时仍 running 的后台线程 / 步骤收敛为 error / failed / skipped
+  recoverStaleWorkRuns();
 }
 
 main().catch((err) => {

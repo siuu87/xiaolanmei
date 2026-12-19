@@ -7,12 +7,13 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Search, Loader2, Pencil, Trash2, Check, X, RefreshCw, Sparkles } from 'lucide-react';
+import { ArrowLeft, Search, Loader2, Pencil, Play, Trash2, Check, X, RefreshCw, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   useWatchListStore,
   CATEGORIES,
   STATUSES,
+  isPlayableUrl,
   tintOf,
   type WatchCategory,
   type WatchStatus,
@@ -34,7 +35,16 @@ function intervalLabel(m: number): string {
   return m < 60 ? `${m} 分钟` : `${m / 60} 小时`;
 }
 
-export function WatchlistPage({ onClose, inline = false }: { onClose?: () => void; inline?: boolean }) {
+export function WatchlistPage({
+  onClose,
+  inline = false,
+  onPlayItem,
+}: {
+  onClose?: () => void;
+  inline?: boolean;
+  /** 带 url 的条目点「播放」→ 交给播放器（片单浮层/独立页里用）；不传则不显示播放键 */
+  onPlayItem?: (item: WatchItem) => void;
+}) {
   const items = useWatchListStore((s) => s.items);
   const load = useWatchListStore((s) => s.load);
   const update = useWatchListStore((s) => s.update);
@@ -309,6 +319,9 @@ export function WatchlistPage({ onClose, inline = false }: { onClose?: () => voi
                             {it.source === 'ai' && (
                               <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] text-violet-600 dark:text-violet-300">自动加入</span>
                             )}
+                            {isPlayableUrl(it.url) && (
+                              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-600 dark:text-emerald-300">可播</span>
+                            )}
                           </div>
                           {it.note && <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">{it.note}</p>}
                         </>
@@ -317,6 +330,18 @@ export function WatchlistPage({ onClose, inline = false }: { onClose?: () => voi
 
                     {!on && (
                       <div className="flex shrink-0 flex-col gap-1">
+                        {isPlayableUrl(it.url) && onPlayItem && (
+                          <button
+                            type="button"
+                            data-testid="watch-list-play"
+                            onClick={() => onPlayItem(it)}
+                            aria-label={`播放 ${it.title}`}
+                            title="播放"
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-gold transition hover:bg-gold/10"
+                          >
+                            <Play className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => startEdit(it)}

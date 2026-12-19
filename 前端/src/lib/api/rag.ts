@@ -41,6 +41,8 @@ export interface RagCollectionDTO {
   name: string;
   description: string | null;
   color: string | null;
+  /** M6 项目指令 / 风格：在该项目里聊天时拼进 system prompt */
+  instructions?: string;
   documentCount: number;
   createdAt: number;
   updatedAt: number;
@@ -48,8 +50,23 @@ export interface RagCollectionDTO {
 
 export const listRagCollections = () => request<RagCollectionDTO[]>('/api/rag/collections');
 
-export const createRagCollection = (input: { name: string; description?: string; color?: string }) =>
+export const createRagCollection = (input: {
+  name: string;
+  description?: string;
+  color?: string;
+  instructions?: string;
+}) =>
   request<{ id: string }>('/api/rag/collections', { method: 'POST', body: JSON.stringify(input) });
+
+/** M6：更新项目（含 instructions 项目指令；允许置空） */
+export const updateRagCollection = (
+  id: string,
+  patch: Partial<{ name: string; description: string; color: string; instructions: string }>,
+) =>
+  request<{ ok?: boolean }>(`/api/rag/collections/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
 
 export const deleteRagCollection = (id: string) =>
   request<{ ok: true }>(`/api/rag/collections/${id}`, { method: 'DELETE' });

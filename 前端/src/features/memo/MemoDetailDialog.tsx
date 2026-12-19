@@ -20,10 +20,15 @@ export function MemoDetailDialog({
 }) {
   const [content, setContent] = useState(memo.content);
   const [busy, setBusy] = useState(false);
+  /** P1-3：删除二次确认（原「删除」一触即永久删便签） */
+  const [confirmDel, setConfirmDel] = useState(false);
   const isUnfiled = memo.status === 'unfiled';
 
   useEffect(() => {
-    if (open) setContent(memo.content);
+    if (open) {
+      setContent(memo.content);
+      setConfirmDel(false);
+    }
   }, [open, memo.content]);
 
   const save = async () => {
@@ -85,17 +90,62 @@ export function MemoDetailDialog({
           placeholder="记下要记住的内容…"
         />
         <DialogFooter>
-          <Button variant="destructive" onClick={() => void remove()} disabled={busy}>
-            删除
-          </Button>
-          {isUnfiled && (
-            <Button variant="outline" onClick={() => void archive()} disabled={busy}>
-              归档
-            </Button>
+          {confirmDel ? (
+            <>
+              <span role="status" className="mr-auto self-center text-[12.5px] text-destructive">
+                删除后不可恢复，确定吗？
+              </span>
+              <Button
+                variant="outline"
+                className="h-10"
+                data-testid="memo-delete-cancel"
+                onClick={() => setConfirmDel(false)}
+                disabled={busy}
+              >
+                取消
+              </Button>
+              <Button
+                variant="destructive"
+                className="h-10"
+                data-testid="memo-delete-confirm"
+                onClick={() => void remove()}
+                disabled={busy}
+              >
+                确认删除
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                variant="destructive"
+                className="h-10"
+                data-testid="memo-delete"
+                onClick={() => setConfirmDel(true)}
+                disabled={busy}
+              >
+                删除
+              </Button>
+              {isUnfiled && (
+                <Button
+                  variant="outline"
+                  className="h-10"
+                  data-testid="memo-archive"
+                  onClick={() => void archive()}
+                  disabled={busy}
+                >
+                  归档
+                </Button>
+              )}
+              <Button
+                className="h-10"
+                data-testid="memo-save"
+                onClick={() => void save()}
+                disabled={!content.trim() || busy}
+              >
+                保存
+              </Button>
+            </>
           )}
-          <Button onClick={() => void save()} disabled={!content.trim() || busy}>
-            保存
-          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

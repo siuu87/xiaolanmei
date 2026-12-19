@@ -3,27 +3,32 @@ import { cn } from '@/lib/utils';
 import type { TicketDTO } from '@/lib/api/tickets';
 
 /**
- * 单张纪念票（参考图三）。
+ * 单张夜航船票（黑白原版，v4 沿用）。
  *
  * 左边黑票身 + 右边白票根，交界处两枚凹口、票根三边打孔齿；
  * 全部用一张 SVG 画出来，缩放不糊，也不依赖任何图片资源。
  *
- * 与参考图的三处差别是需求定死的：
- * 1. 中间那行最大的衬线大字不再是 FLIGHT TICKEN，而是**剧目名**；
+ * 票面内容与参考图的差别是需求定死的：
+ * 1. 中间那行最大的衬线大字不再是 FLIGHT TICKEN，而是**票名**；
  * 2. PARTY A / PARTY B 的「姓名 / NAME」位置写 **AI 的名字 / 我的名字**（两位参演人）；
- * 3. 白票根上写**世界观与分类**，点它能回到开拍按世界观筛选查看。
+ * 3. 白票根上写**世界观与分类**，点它能回夜航船按世界观筛选查看。
+ * v4 新增：标题下、参演人上方多一行「一句话」（hook，可空、裁到 22 字）；
+ * 票面恒黑白，不随深浅主题变色。
  */
 export type TicketFace = Pick<
   TicketDTO,
   'title' | 'no' | 'charName' | 'userName' | 'worldview' | 'category'
->;
+> & {
+  /** 印在票面标题下面的一句话（可空，空就不占行） */
+  hook?: string;
+};
 
 interface TicketArtProps {
   ticket: TicketFace;
   /** 票根用的 id（生成条码用；列表里传票的 id） */
   seed?: string;
   className?: string;
-  /** 点白票根：回开拍按世界观筛选 */
+  /** 点白票根：回夜航船按世界观筛选 */
   onStubClick?: () => void;
 }
 
@@ -80,13 +85,14 @@ export function TicketArt({ ticket, seed, className, onStubClick }: TicketArtPro
   const wv = ticket.worldview || '未归类';
   const wvMid = Math.ceil(wv.length / 2);
   const wvLines = wv.length > 8 ? [wv.slice(0, wvMid), wv.slice(wvMid)] : [wv];
+  const hook = (ticket.hook || '').trim();
 
   return (
     <svg
       viewBox={`0 0 ${W} ${H}`}
       className={cn('block w-full', className)}
       role="img"
-      aria-label={`剧目票 ${ticket.title || '未命名剧目'}`}
+      aria-label={`夜航船票 ${ticket.title || '未命名剧目'}`}
       data-testid="ticket-art"
     >
       <defs>
@@ -152,6 +158,21 @@ export function TicketArt({ ticket, seed, className, onStubClick }: TicketArtPro
         >
           {clip(ticket.title || '未命名剧目', 14)}
         </text>
+
+        {/* v4：一句话（标题下、参演人上方；空就不占行） */}
+        {hook ? (
+          <text
+            x="390"
+            y="182"
+            textAnchor="middle"
+            fontSize="15"
+            letterSpacing="0.5"
+            fillOpacity="0.72"
+            data-testid="ticket-hook-text"
+          >
+            {clip(hook, 22)}
+          </text>
+        ) : null}
 
         <text x="146" y="198" fontSize="14" letterSpacing="2" fillOpacity="0.82">
           参演人 / CAST
@@ -231,8 +252,9 @@ export function TicketArt({ ticket, seed, className, onStubClick }: TicketArtPro
           strokeWidth="1.2"
           strokeDasharray="4 4"
         />
+        {/* P2-9：票根上的「点此归类」原本 11px/0.6 透明度几乎看不见，加粗放大提对比 */}
         {onStubClick && (
-          <text x="870" y="280" textAnchor="middle" fontSize="11" letterSpacing="1" fillOpacity="0.6">
+          <text x="870" y="280" textAnchor="middle" fontSize="12" fontWeight="600" letterSpacing="1" fillOpacity="0.95">
             点此归类
           </text>
         )}
@@ -240,3 +262,5 @@ export function TicketArt({ ticket, seed, className, onStubClick }: TicketArtPro
     </svg>
   );
 }
+
+export default TicketArt;

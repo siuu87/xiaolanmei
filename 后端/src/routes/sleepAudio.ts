@@ -5,6 +5,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { sleepAudio } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
+import { env } from '../config/env.js';
 
 /**
  * 晚安页音频（together → goodnight）：用户导入的哄睡 / 陪睡音频。
@@ -14,8 +15,11 @@ import { newId, now } from '../utils/id.js';
  * 白噪音由前端 Web Audio 实时生成，不进这个通道。
  *
  * 软删：DELETE 只置 deleted_at，不删磁盘文件（同一文件可能被多个会话引用，留着无害）。
+ *
+ * 2026-12-17 M2：音频目录改为跟随 DATABASE_PATH 所在目录（生产 cwd=后端 时仍是 后端/data/sleep-audio；
+ * 测试用临时库时自动落到临时目录，避免测试往真 data/ 写文件）。电台小剧场旁白 ep-*.wav 也写这里。
  */
-const UPLOAD_DIR = path.resolve(process.cwd(), 'data', 'sleep-audio');
+const UPLOAD_DIR = path.resolve(path.dirname(path.resolve(env.databasePath)), 'sleep-audio');
 
 const AUDIO_MIME: Record<string, string> = {
   'audio/mpeg': 'mp3',
@@ -40,7 +44,8 @@ interface SleepAudioBody {
   duration?: number;
 }
 
-function toDTO(r: typeof sleepAudio.$inferSelect) {
+/** sleep_audio 行 → 前端 DTO（radio.ts 的 episodes/turn 也复用这个形状） */
+export function toSleepAudioDTO(r: typeof sleepAudio.$inferSelect) {
   return {
     id: r.id,
     title: r.title,
@@ -67,7 +72,7 @@ export async function sleepAudioRoutes(app: FastifyInstance): Promise<void> {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
   /** 列表：只读库，不含已软删项 */
-  app.get('/sleep-audio', async () => liveRows().map(toDTO));
+  app.get('/sleep-audio', async () => liveRows().map(toSleepAudioDTO));
 
   /** 上传：接收 base64 音频，落盘 + 写库 */
   app.post('/sleep-audio', async (req, reply) => {
@@ -118,7 +123,7 @@ export async function sleepAudioRoutes(app: FastifyInstance): Promise<void> {
       .run();
 
     const row = db.select().from(sleepAudio).all().find((r) => r.id === id)!;
-    reply.code(201).send(toDTO(row));
+    reply.code(201).send(toSleepAudioDTO(row));
   });
 
   app.delete('/sleep-audio/:id', async (req, reply) => {

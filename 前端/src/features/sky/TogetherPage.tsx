@@ -33,9 +33,10 @@ const BLOCKS: TogetherBlock[] = [
   { key: 'gifts', label: 'gifts', hint: '礼物盒 · 拆一份', to: '/gifts', icon: Gift },
   { key: 'games', label: 'games', hint: '游戏屋 · 一起玩', to: '/games', icon: Gamepad2 },
   { key: 'goodnight', label: 'goodnight', hint: '晚安 · 哄睡陪睡', to: '/goodnight', icon: Moon },
-  // 开拍（2026-12-15）：收进拾光滚轮；不是钱包，是剧本票根。
+  // 夜航船（2026-12-15 原「开拍」，2026-12-17 v4 改名）：收进拾光滚轮；不是钱包，是船票。
+  // key 仍叫 kaipai（旧数据 / 记忆里的标识不动），只改给人看的 label / hint。
   // 从滚轮进来后按 useBack 原路返回 /together，不改「退出回 /chat」的兜底。
-  { key: 'kaipai', label: 'kaipai', hint: '开拍 · 剧本票根', to: '/tickets', icon: Clapperboard },
+  { key: 'kaipai', label: '夜航船', hint: '对戏 · 小剧场', to: '/tickets', icon: Clapperboard },
 ];
 
 const ITEM_H = 82;

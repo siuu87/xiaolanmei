@@ -20,6 +20,8 @@ export interface AppSettingsDTO {
   viaPhone?: boolean;
   /** 说话风格，缺省视作 `immersive` */
   chatStyleMode?: ChatStyleMode;
+  /** 自动写入记忆：开 = 聊天/对戏里自动提炼并写入；缺省视作 true */
+  autoMemory: boolean;
   /**
    * 伴侣备注（聊天顶栏显示的名字）。
    * `null` = 从没设过（前端保留本地值）；`''` = 用户主动清空。
@@ -47,6 +49,7 @@ export interface AppSettingsInput {
   visionApiKey?: string | null;
   viaPhone?: boolean;
   chatStyleMode?: ChatStyleMode;
+  autoMemory?: boolean;
   partnerRemark?: string;
   userProfile?: UserProfileCloud;
   notesRead?: string[];
