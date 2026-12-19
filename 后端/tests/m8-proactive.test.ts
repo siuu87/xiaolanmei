@@ -232,7 +232,11 @@ test('PROACTIVE_QUIET_WINDOW 运行期读取：安静时段只拦来电，改 en
 });
 
 test('配额：来电 1 小时 / 今日 2 通；礼物今日 1 份；任务今日 2 个', () => {
-  const ts = now();
+  // 基准用「今天本地中午」而不是 now()：否则凌晨 0–3 点跑测试时 ts-3h 会落到昨天，
+  // 「今天已 2 通」断言会随挂钟时间抖动（2026-12-20 00:19 实测踩到过一次）。
+  const noon = new Date();
+  noon.setHours(12, 0, 0, 0);
+  const ts = noon.getTime();
   assert.equal(callQuotaError(ts), null);
   recordProactiveEvent('call', '来电', '', ts - 10 * 60_000);
   assert.equal(callQuotaError(ts), '刚打过一通电话，一小时内先不重复打。');
