@@ -316,11 +316,13 @@ export function TicketsPage() {
           </div>
         ) : (
           <div data-testid="ticket-stack" className="relative pt-1.5">
+            {/* 左竖栏后内容区变窄（390 屏为 334），票面等比缩小（高 ~96）；重叠从 11px 收到 6px，
+                否则第 2/3 张右侧「世界观」stub 会被上一张票盖住（点不到本行）。 */}
             {rows.map((row, i) => (
               <div
                 key={row.key}
                 data-testid={row.rowTestId}
-                className={cn('relative', i > 0 && '-mt-[11px]')}
+                className={cn('relative', i > 0 && '-mt-[6px]')}
                 style={{
                   zIndex: rows.length - i,
                   transform: `rotate(${i % 2 === 0 ? -0.6 : 0.7}deg) translateX(${(i % 3) * 4 - 4}px)`,

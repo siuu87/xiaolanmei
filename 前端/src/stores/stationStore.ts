@@ -8,11 +8,28 @@ import {
   type StationInput,
 } from '@/lib/api/stations';
 
+/** 从 localStorage 读上次选的站子/模型（SSR/隐私模式下静默回落 null） */
+function readLS(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
 interface StationState {
   stations: Station[];
   loaded: boolean;
   /** 列表请求失败过（后端没起来 / 网络断）：用来区分「真没配」和「读不到」 */
   loadError: boolean;
+  /**
+   * 当前选中的站子 / 模型（2026-12-19 从左竖栏模型选择器共用）：
+   * 原先是 ChatPage 的局部 state，模型入口搬进左竖栏后提到 store，
+   * 聊天页与竖栏读同一份；仍存 localStorage `bb-station-id` / `bb-model`。
+   */
+  selectedStationId: string | null;
+  selectedModel: string | null;
+  setSelected: (sid: string | null, m: string | null) => void;
   load: () => Promise<void>;
   addStation: (input: StationInput) => Promise<void>;
   updateStation: (id: string, patch: Partial<StationInput>) => Promise<void>;
@@ -27,6 +44,20 @@ export const useStationStore = create<StationState>((set, get) => ({
   stations: [],
   loaded: false,
   loadError: false,
+  selectedStationId: readLS('bb-station-id'),
+  selectedModel: readLS('bb-model'),
+
+  setSelected: (sid, m) => {
+    set({ selectedStationId: sid, selectedModel: m });
+    try {
+      if (sid) localStorage.setItem('bb-station-id', sid);
+      else localStorage.removeItem('bb-station-id');
+      if (m) localStorage.setItem('bb-model', m);
+      else localStorage.removeItem('bb-model');
+    } catch {
+      /* ignore */
+    }
+  },
 
   load: async () => {
     try {

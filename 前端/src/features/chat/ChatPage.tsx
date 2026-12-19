@@ -9,14 +9,12 @@ import {
   RefreshCw,
   Undo2,
   Reply,
-  Search,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
   Check,
   X,
   Copy,
-  MessagesSquare,
   Globe,
   Phone,
   Plus,
@@ -39,9 +37,7 @@ import {
   Gift,
   Timer,
   Volume2,
-  ListTodo,
   Clapperboard,
-  Briefcase,
   GitBranch,
   Wrench,
   Target,
@@ -95,7 +91,6 @@ import { useVoiceCaption } from '@/lib/caption/useVoiceCaption';
 import { useMomentsStore } from '@/features/moments/momentsStore';
 import { useSpeechRecognition } from '@/lib/useSpeechRecognition';
 import { HEALTH_TEXT, useModelHealth } from './modelHealth';
-import { ModelPicker } from './ModelPicker';
 import { MoodPopover } from './MoodPopover';
 import { ChatSheet } from './ChatSheet';
 import type { CallResult } from './CallOverlay';
@@ -113,6 +108,7 @@ import { useTimetableStore } from '@/features/schedule/timetableStore';
 import { useProfileStore } from '@/stores/profileStore';
 import { useProjectStore } from '@/features/projects/projectStore';
 import { useStationStore } from '@/stores/stationStore';
+import { useRailStore } from '@/stores/railStore';
 import { useChatStyle, CHAT_STYLE_STORAGE_KEY } from '@/stores/chatStyleStore';
 import { useDietStore } from '@/features/diet/dietStore';
 import { useTasksStore } from './tasksStore';
@@ -1320,33 +1316,10 @@ export function ChatPage() {
   useEffect(() => {
     useChatStyle.getState().setMode(chatMode === 'intimate' ? 'immersive' : 'fragmented');
   }, [chatMode]);
-  const [stationId, setStationId] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem('bb-station-id');
-    } catch {
-      return null;
-    }
-  });
-  const [model, setModel] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem('bb-model');
-    } catch {
-      return null;
-    }
-  });
-  /** 记住上次站子/模型，重开页面不跳回“默认” */
-  const chooseModel = (sid: string | null, m: string | null) => {
-    setStationId(sid);
-    setModel(m);
-    try {
-      if (sid) localStorage.setItem('bb-station-id', sid);
-      else localStorage.removeItem('bb-station-id');
-      if (m) localStorage.setItem('bb-model', m);
-      else localStorage.removeItem('bb-model');
-    } catch {
-      /* ignore */
-    }
-  };
+  // 2026-12-19：站子/模型选择提到 stationStore —— 聊天页与左竖栏的模型入口共用同一份（仍存 localStorage）
+  const stationId = useStationStore((s) => s.selectedStationId);
+  const model = useStationStore((s) => s.selectedModel);
+  const chooseModel = useStationStore((s) => s.setSelected);
   const stations = useStationStore((s) => s.stations);
   // 站子被删/模型被下架时，回退到该站第一个可用模型，避免发消息才报错
   useEffect(() => {
@@ -2648,6 +2621,51 @@ export function ChatPage() {
     .filter(Boolean)
     .join(' · ')}`;
 
+  // 2026-12-19 左竖栏（LeftRail）：顶栏控件搬进竖栏后，由竖栏发意图、这里消费；
+  // 同时把对话模式/专注/线程小点/产出物数量镜像给竖栏显示激活态。
+  const railIntent = useRailStore((s) => s.intent);
+  const railSeq = useRailStore((s) => s.seq);
+  const railSync = useRailStore((s) => s.sync);
+  const railHandledSeq = useRef(0);
+  useEffect(() => {
+    railSync({
+      mode: chatMode,
+      focus: focusMode,
+      threadsDot: threadRunningCount > 0 || threadUnreadCount > 0,
+      artifactsCount: workArtifacts.length,
+    });
+  }, [railSync, chatMode, focusMode, threadRunningCount, threadUnreadCount, workArtifacts.length]);
+  useEffect(() => {
+    if (!railIntent || railSeq === railHandledSeq.current) return;
+    railHandledSeq.current = railSeq;
+    switch (railIntent) {
+      case 'search':
+        setSearchOpen(true);
+        break;
+      case 'call':
+        startCall('voice');
+        break;
+      case 'todo':
+        setTodoOpen(true);
+        break;
+      case 'threads':
+        openThreads();
+        break;
+      case 'artifacts':
+        setArtifactDrawer({ openId: null });
+        break;
+      case 'toggle-mode':
+        toggleChatMode();
+        break;
+      case 'focus':
+        toggleFocusMode();
+        break;
+    }
+    useRailStore.getState().clearIntent();
+    // 只在竖栏发来新意图时触发一次；回调取当次渲染的最新闭包
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [railIntent, railSeq]);
+
   return (
     <div
       className="relative flex h-full flex-col bg-chat-bg text-foreground"
@@ -2705,53 +2723,7 @@ export function ChatPage() {
         // 刘海 / 挖孔 / 全屏时把按钮往下压，别被状态栏盖住（普通标签页 --safe-t = 0，布局不变）
         style={{ paddingTop: 'var(--safe-t, 0px)' }}
       >
-        {/* 左上角菜单：今日小票（AI 记下的 / 手动待办），不挤占发言方式按钮 */}
-        <button
-          type="button"
-          onClick={() => setTodoOpen(true)}
-          aria-label="今日待办小票"
-          title="今日待办小票"
-          data-testid="chat-todo-button"
-          className="pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition hover:bg-chat-line active:scale-95"
-        >
-          <ListTodo className="h-[18px] w-[18px]" strokeWidth={1.7} />
-        </button>
-        {/* 模型：从输入条挪到顶栏，输入区只留说话 */}
-        <ModelPicker
-          variant="icon"
-          stationId={stationId}
-          model={model}
-          onChange={(sid, m) => {
-            chooseModel(sid, m);
-          }}
-          onBeforeOpen={() => {
-            setAttachOpen(false);
-            setStickerOpen(false);
-            setToolsOpen(false);
-          }}
-        />
-        {/* 对话模式：日常短气泡 / 私密深聊长气泡；一个按钮切换 */}
-        <button
-          type="button"
-          onClick={toggleChatMode}
-          aria-pressed={chatMode === 'intimate'}
-          aria-label={`对话模式：当前${chatMode === 'intimate' ? '私密深聊 · 长气泡' : '日常 · 短气泡'}`}
-          title={`当前：${chatMode === 'intimate' ? '私密深聊 · 长气泡' : '日常 · 短气泡'}\n点一下切换`}
-          data-testid="chat-mode-toggle"
-          data-chat-mode={chatMode}
-          data-mode={chatMode === 'intimate' ? 'deep' : 'daily'}
-          className={cn(
-            'pointer-events-auto flex h-9 shrink-0 items-center gap-1 rounded-full border border-chat-line bg-chat-pill px-2 text-[9.5px] font-medium shadow-md transition hover:bg-chat-line active:scale-95',
-            chatMode === 'intimate' ? 'text-chat-accent' : 'text-chat-meta',
-          )}
-        >
-          {chatMode === 'intimate' ? (
-            <Heart className="h-[16px] w-[16px] fill-current" />
-          ) : (
-            <MessagesSquare className="h-[16px] w-[16px]" />
-          )}
-          <span className="hidden min-[380px]:inline">{chatMode === 'intimate' ? '私密' : '日常'}</span>
-        </button>
+        {/* 2026-12-19：今日小票 / 模型 / 对话模式 / 专注 这几个控件已搬进左竖栏（LeftRail）。 */}
         {/* 会话名字：保持原版「大头像 + 名字」布局。
             双击头像=拍一拍；点名字直接进心潮页，资料在那一页的顶部导航下一页。 */}
         <div
@@ -2807,7 +2779,7 @@ export function ChatPage() {
               </svg>
             )}
           </span>
-          {/* M5 名字行：名字（进心潮） + 专注开关（紧挨在右侧；390 宽下收窄，避免顶到左右按钮组） */}
+          {/* M5 名字行：名字（进心潮）。专注开关已随顶栏控件搬进左竖栏；顶栏只剩头像 + 名字 */}
           <div className="mt-1 flex items-center gap-1">
             <button
               type="button"
@@ -2833,23 +2805,6 @@ export function ChatPage() {
                 aria-hidden
               />
             </button>
-            <button
-              type="button"
-              onClick={toggleFocusMode}
-              aria-label={focusMode ? '专注中，点击回到日常' : '进入专注模式'}
-              aria-pressed={focusMode}
-              title={focusMode ? '专注中，点击回到日常' : '进入专注模式'}
-              data-testid="chat-focus-toggle"
-              data-focus={focusMode ? 'focus' : 'daily'}
-              className={cn(
-                'pointer-events-auto flex h-8 shrink-0 items-center justify-center rounded-full border px-2 text-[11px] font-medium shadow-md backdrop-blur-md transition active:scale-95',
-                focusMode
-                  ? 'border-chat-accent/50 bg-chat-accent/15 text-chat-accent'
-                  : 'border-chat-line bg-chat-pill text-chat-meta hover:bg-chat-line',
-              )}
-            >
-              {focusMode ? '专注中' : '专注'}
-            </button>
           </div>
 
           {pokeText && (
@@ -2858,93 +2813,7 @@ export function ChatPage() {
             </span>
           )}
         </div>
-        {/* 右侧按钮组：通话 + 搜索 ｜ 工作线程（M10） + 工作台 + 产出物（M6）。
-            P2-1/P2-7：视觉圆钮仍随视口 24/28/32/36px（<384 / 384–443 / ≥444 / ≥640，间距 2/4/10px），
-            布局占位与原先完全一致（390/360 不挤占居中头像）；按钮本身统一 40×40 命中区，
-            用负 margin 抵消额外占位；图标尺寸统一，≥640 在「搜索」与「工作线程」间加一条分组细线。 */}
-        <div className="ml-auto flex shrink-0 items-center gap-0.5 min-[444px]:gap-1 sm:gap-2.5">
-          <button
-            type="button"
-            onClick={() => startCall('voice')}
-            aria-label="语音通话"
-            title="语音通话"
-            data-testid="chat-call"
-            className="pointer-events-auto group -m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full min-[384px]:-m-1.5 min-[444px]:-m-1 sm:-m-0.5"
-          >
-            <span className="flex h-6 w-6 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition group-hover:bg-chat-line group-active:scale-95 min-[384px]:h-7 min-[384px]:w-7 min-[444px]:h-8 min-[444px]:w-8 sm:h-9 sm:w-9">
-              <Phone className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            aria-label="搜索记录"
-            title="搜索记录"
-            data-testid="chat-search"
-            className="pointer-events-auto group -m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full min-[384px]:-m-1.5 min-[444px]:-m-1 sm:-m-0.5"
-          >
-            <span className="flex h-6 w-6 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition group-hover:bg-chat-line group-active:scale-95 min-[384px]:h-7 min-[384px]:w-7 min-[444px]:h-8 min-[444px]:w-8 sm:h-9 sm:w-9">
-              <Search className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
-            </span>
-          </button>
-          {/* 分组细线：通话/搜索 与 工作线程/工作台/产出 之间（只在 ≥640 有富余空间时显示，444–639 不加宽以免顶到头像） */}
-          <span aria-hidden className="mx-0.5 hidden h-4 w-px shrink-0 bg-chat-line sm:block" />
-          {/* M10 工作线程入口：有运行中或待查看线程时亮小圆点；`running>0 || unread>0` */}
-          <button
-            type="button"
-            onClick={openThreads}
-            aria-label="工作线程"
-            title="工作线程"
-            data-testid="chat-threads"
-            data-running={threadRunningCount}
-            data-unread={threadUnreadCount}
-            className="pointer-events-auto group -m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full min-[384px]:-m-1.5 min-[444px]:-m-1 sm:-m-0.5"
-          >
-            <span className="relative flex h-6 w-6 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition group-hover:bg-chat-line group-active:scale-95 min-[384px]:h-7 min-[384px]:w-7 min-[444px]:h-8 min-[444px]:w-8 sm:h-9 sm:w-9">
-              <GitBranch className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
-              {threadBannerVisible && (
-                <span
-                  data-testid="chat-threads-dot"
-                  aria-hidden
-                  className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-chat-accent ring-2 ring-chat-pill"
-                />
-              )}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/workbench')}
-            aria-label="工作台"
-            title="工作台"
-            data-testid="chat-workbench"
-            className="pointer-events-auto group -m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full min-[384px]:-m-1.5 min-[444px]:-m-1 sm:-m-0.5"
-          >
-            <span className="flex h-6 w-6 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition group-hover:bg-chat-line group-active:scale-95 min-[384px]:h-7 min-[384px]:w-7 min-[444px]:h-8 min-[444px]:w-8 sm:h-9 sm:w-9">
-              <Briefcase className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
-            </span>
-          </button>
-          {/* M6 产出物入口：数量 = 当前会话 artifacts 数；0 也可点，进去是空态 */}
-          <button
-            type="button"
-            onClick={() => setArtifactDrawer({ openId: null })}
-            aria-label={`产出物（${workArtifacts.length}）`}
-            title="产出物"
-            data-testid="chat-artifacts"
-            data-count={workArtifacts.length}
-            className="pointer-events-auto group -m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full min-[384px]:-m-1.5 min-[444px]:-m-1 sm:-m-0.5"
-          >
-            <span className="relative flex h-6 w-6 items-center justify-center rounded-full border border-chat-line bg-chat-pill text-chat-pill-fg shadow-md transition group-hover:bg-chat-line group-active:scale-95 min-[384px]:h-7 min-[384px]:w-7 min-[444px]:h-8 min-[444px]:w-8 sm:h-9 sm:w-9">
-              <span className="sr-only">产出物</span>
-              <FileText className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
-              <span
-                data-testid="chat-artifacts-count"
-                className="absolute -right-0.5 -top-0.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full bg-chat-accent px-1 text-[9px] font-semibold leading-none text-chat-accent-fg shadow-sm"
-              >
-                {workArtifacts.length > 99 ? '99+' : workArtifacts.length}
-              </span>
-            </span>
-          </button>
-        </div>
+        {/* 右侧按钮组（通话 / 搜索 / 工作线程 / 工作台 / 产出物）已全部搬进左竖栏（LeftRail）。 */}
       </div>
       )}
 

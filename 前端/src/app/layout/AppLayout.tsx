@@ -5,7 +5,7 @@ import { useBubbleTheme, type BubbleTheme } from '@/features/chat/bubbleTheme';
 import { useImmersiveStore } from '@/stores/immersiveStore';
 import { cn } from '@/lib/utils';
 import { ChatPage } from '@/features/chat/ChatPage';
-import { BottomNav } from '@/features/shell/BottomNav';
+import { LeftRail } from '@/features/shell/LeftRail';
 import { useNotesStore } from '@/features/notes/notesStore';
 import { CallRingingLayer } from '@/features/chat/CallRingingLayer';
 import { triggerIncomingCall } from '@/features/chat/callSession';
@@ -29,7 +29,9 @@ const LetterSheetModal = lazy(() =>
  *
  * 例外：酒馆小手机（/tavern）走整页沉浸替换，此时不挂聊天底座。
  *
- * 桌面（≥md）保留左侧常驻栏；底部是移动端导航栏。旧版左抽屉与边缘滑出手势已清理（2026-12）。
+ * 2026-12-19：按参考图改版——原底部 5 个标签 + 主聊顶栏 9 个控件全部搬进左侧竖栏（LeftRail），
+ * 底部不再有导航栏（主聊底部只剩输入条）；/tavern 仍为整页沉浸（自带「返回聊天」）。
+ * 只挪位置，颜色/材质/圆角沿用原 token。
  */
 export function AppLayout() {
   const theme = useAppStore((s) => s.theme);
@@ -176,31 +178,31 @@ export function AppLayout() {
       // 旧 WebView/小米浏览器不支持 100dvh 时退回 100vh；useAppHeight 会优先写 --app-h
       style={{ height: 'var(--app-h, 100vh)' }}
     >
-      {/* 桌面常驻侧栏与旧版左抽屉均已移除；底部是导航栏 */}
-      {/* 主区：底座 + 覆盖层 */}
-      <div className="relative min-h-0 min-w-0 flex-1">
-        {/* 第一层：主聊天流（只在 /chat 可见；其他路由隐藏但保持挂载，返回时不丢滚动/草稿） */}
-        {!fullReplace && (
-          <div className={cn('absolute inset-0', !onChat && 'hidden')} data-testid="chat-base-layer">
-            <ChatPage />
-          </div>
-        )}
+      {/* 主区：左竖栏 + 底座/覆盖层（左竖栏替代原底部导航；酒馆整页沉浸时不显示） */}
+      <div className="flex min-h-0 min-w-0 flex-1">
+        {!immersive && !fullReplace && <LeftRail />}
 
-        {/* 第二层：路由页面。聊天态下它是空的且不接事件；其他页面独立占满主区 */}
-        <main
-          ref={mainRef}
-          className={cn(
-            'h-full overflow-y-auto',
-            !fullReplace && onChat && 'absolute inset-0',
-            (onChat || !!letterId) && !fullReplace && 'pointer-events-none',
+        <div className="relative min-h-0 min-w-0 flex-1">
+          {/* 第一层：主聊天流（只在 /chat 可见；其他路由隐藏但保持挂载，返回时不丢滚动/草稿） */}
+          {!fullReplace && (
+            <div className={cn('absolute inset-0', !onChat && 'hidden')} data-testid="chat-base-layer">
+              <ChatPage />
+            </div>
           )}
-        >
-          <Outlet />
-        </main>
-      </div>
 
-      {/* 底部导航：固定在布局里，内容区缩在它上方，不再压在页面内容上 */}
-      {!immersive && !fullReplace && <BottomNav />}
+          {/* 第二层：路由页面。聊天态下它是空的且不接事件；其他页面独立占满主区 */}
+          <main
+            ref={mainRef}
+            className={cn(
+              'h-full overflow-y-auto',
+              !fullReplace && onChat && 'absolute inset-0',
+              (onChat || !!letterId) && !fullReplace && 'pointer-events-none',
+            )}
+          >
+            <Outlet />
+          </main>
+        </div>
+      </div>
 
       {/* 睡前提醒（设置页「提醒与健康」里开启；22:00–02:59 每天最多一次） */}
 
