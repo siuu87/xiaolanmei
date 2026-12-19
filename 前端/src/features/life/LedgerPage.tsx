@@ -122,7 +122,7 @@ export function LedgerPage() {
 
   return (
     <div data-testid="ledger-page" className="relative min-h-full pb-8">
-      <header className="sticky top-0 z-20 flex items-center gap-3 bg-[var(--page-bg)]/90 px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] backdrop-blur-xl">
+      <header className="rail-inset rail-inset-full sticky top-0 z-20 flex items-center gap-3 bg-[var(--page-bg)]/90 px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] backdrop-blur-xl">
         <button
           type="button"
           aria-label="返回"

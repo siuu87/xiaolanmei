@@ -486,7 +486,7 @@ export function DlogBook({
   return (
     <div className="flex h-full flex-col bg-page-bg" data-testid="diary-dlog-book">
       {/* 顶栏 */}
-      <header className="flex shrink-0 items-center gap-1.5 px-3 py-2">
+        <header className="rail-inset rail-inset-full flex shrink-0 items-center gap-1.5 px-3 py-2">
         <button type="button" onClick={onBack} aria-label="返回" className="icon-btn h-8 w-8">
           <ChevronLeft className="h-5 w-5" />
         </button>

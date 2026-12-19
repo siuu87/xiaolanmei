@@ -166,7 +166,7 @@ export function ProjectDetailPage() {
   return (
     <div className="min-h-full bg-page-bg px-4 py-6 text-foreground">
       <div className="mx-auto w-full max-w-md">
-        <header className="mb-5 flex items-center gap-2">
+      <header className="rail-inset rail-inset-p16 mb-5 flex items-center gap-2">
           <button
             type="button"
             onClick={goBack}

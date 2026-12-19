@@ -26,7 +26,7 @@ export function ReadPage() {
     <div className="relative min-h-full bg-page-bg text-foreground">
       <StarBackdrop />
       <div className="relative mx-auto w-full max-w-md px-4 py-8 md:max-w-3xl">
-        <header className="mb-6 flex items-center gap-2">
+        <header className="rail-inset rail-inset-p16 rail-inset-pair mb-6 flex items-center gap-2">
           <button
             type="button"
             onClick={goBack}

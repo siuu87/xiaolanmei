@@ -394,7 +394,7 @@ export function LibraryPage() {
   return (
     <div className="relative min-h-full bg-page-bg pb-16 text-foreground">
       {/* 顶部 */}
-      <header className="flex items-center justify-between px-5 pb-3 pt-6">
+      <header className="rail-inset rail-inset-full flex items-center justify-between px-5 pb-3 pt-6">
         <div className="flex items-center gap-2.5">
           <button
             type="button"

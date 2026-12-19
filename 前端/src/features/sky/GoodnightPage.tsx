@@ -899,7 +899,7 @@ export function GoodnightPage() {
       <audio ref={liveAudioRef} preload="auto" className="hidden" aria-hidden="true" />
 
       {/* ── 顶栏 ── */}
-      <div className="flex items-center justify-between px-5 pt-4">
+      <div className="rail-inset rail-inset-full flex items-center justify-between px-5 pt-4">
         <button
           onClick={goBack}
           aria-label="返回"

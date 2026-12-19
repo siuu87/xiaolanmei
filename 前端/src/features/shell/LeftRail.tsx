@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Briefcase,
   FileText,
@@ -148,11 +148,13 @@ function ToolItem({
  * 左侧抽屉导航（2026-12-19，参考图改版；同日二次改版为「汉堡按钮 + 弹出侧边栏」）
  *
  * 常驻竖栏会和内部页面抢宽度（页面不是按 56px 侧栏设计的），所以默认收起、页面占满全宽：
- *  - 左缘中部贴一个 ☰ 汉堡按钮（`rail-toggle`，fixed），点一下滑出 56px 抽屉（覆盖在页面上）；
- *  - 点遮罩 / 按 Esc / 点任一导航或工具 / 切路由 → 自动收起；
+ *  - 左上角一个 ☰ 汉堡按钮（`rail-toggle`，fixed，38×38 圆角按钮），点一下滑出 56px 抽屉（覆盖在页面上）；
+ *  - 点抽屉外的任何地方（透明遮罩）/ 再点一下 ☰ / 按 Esc / 点任一导航或工具 / 切路由 → 自动收起；
  *  - 上组 = 原底部导航 5 个页面；下组 = 原主聊顶栏的 9 个控件
  *    （搜索 / 通话 / 清单 / 线程 / 工作台 / 产出物 / 模式 / 专注 / 模型）；
  *  - 主聊顶栏只剩头像 + 名字，底部只剩输入条。
+ *  - 页面左上若有返回钮/日期等页头内容，由页面侧加 `.rail-inset`（右移）或 `.rail-push`（下移）避让，
+ *    见 index.css 末尾。
  *
  * 配色：抽屉/汉堡按钮按「`--cal-panel` 叠在 `--cal-bg` 上」合成（与旧常驻竖栏盖在页面底色上的
  * 观感一致），只改位置与出现方式，不改颜色 token。
@@ -246,24 +248,26 @@ export function LeftRail() {
 
   return (
     <>
-      {/* 汉堡按钮：左缘中部贴边小标签。默认显示，抽屉滑出后让位（点遮罩/Esc/条目收起） */}
+      {/* 汉堡按钮：固定在左上角。抽屉打开时按钮仍在原位、浮在抽屉之上（z 更高），再点一下收起；
+          点遮罩 / 按 Esc / 点条目也会收起（2026-12-19 二次改版：从「左缘中部耳片」改成左上角按钮） */}
       <button
         type="button"
         data-testid="rail-toggle"
         aria-label={open ? '收起导航菜单' : '打开导航菜单'}
         aria-expanded={open}
+        aria-controls="left-rail"
         title="导航菜单"
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          'fixed left-0 top-1/2 z-[1102] flex h-[52px] w-[24px] -translate-y-1/2 items-center justify-center rounded-r-[12px] border border-l-0 border-[var(--cal-line)]/80 text-muted-foreground shadow-md transition-[opacity,transform,color] duration-200 hover:text-foreground active:scale-95',
-          open && 'pointer-events-none opacity-0',
+          'fixed left-[10px] top-[calc(var(--safe-t,0px)+8px)] flex h-[38px] w-[38px] items-center justify-center rounded-[12px] border border-[var(--cal-line)]/80 text-muted-foreground shadow-md transition-[color,transform] duration-200 hover:text-foreground active:scale-95',
+          open ? 'z-[1106]' : 'z-[1102]',
         )}
         style={{
           backgroundColor: 'var(--cal-bg)',
           backgroundImage: 'linear-gradient(var(--cal-panel), var(--cal-panel))',
         }}
       >
-        <Menu className="h-[15px] w-[15px]" strokeWidth={1.9} />
+        <Menu className="h-[18px] w-[18px]" strokeWidth={1.9} />
       </button>
 
       {/* 抽屉遮罩：透明（不压暗页面，尖角才能和页面连成一体）；点空白处收起 */}
@@ -278,6 +282,7 @@ export function LeftRail() {
 
       <nav
         ref={navRef}
+        id="left-rail"
         data-testid="left-rail"
         data-open={open ? '1' : '0'}
         aria-label="主导航"
@@ -297,6 +302,9 @@ export function LeftRail() {
         {/* 反尖角：nav 直接子元素，竖直位置由 measure() 跟着当前页面导航项走 */}
         {notchTop !== null && <RailNotch top={notchTop} />}
 
+        {/* 顶部留出 ☰ 按钮的位置（不放进滚动容器，滚动时条目不会钻到按钮底下） */}
+        <div aria-hidden className="h-[46px] w-full shrink-0" />
+
         <div
           className="scrollbar-hide flex min-h-0 w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto px-1"
           onScroll={measure}
@@ -305,11 +313,11 @@ export function LeftRail() {
           {NAV.map((t) => {
             const active = isNavActive(t.to);
             return (
-              <NavLink
+              <Link
                 key={t.to}
                 to={t.to}
-                end={t.to === '/chat'}
                 aria-label={t.label}
+                aria-current={active ? 'page' : undefined}
                 onClick={close}
                 onPointerEnter={() => prefetch(t.to)}
                 onTouchStart={() => prefetch(t.to)}
@@ -321,7 +329,7 @@ export function LeftRail() {
                   strokeWidth={active ? 1.9 : 1.5}
                 />
                 <span className={cn('text-[8.5px] tracking-[0.1em]', active && 'font-semibold')}>{t.label}</span>
-              </NavLink>
+              </Link>
             );
           })}
 

@@ -593,7 +593,7 @@ export function WatchPlayer({
             type="button"
             onClick={onBack}
             aria-label="返回聊天"
-            className="absolute left-0 top-0 flex h-[30px] w-[30px] items-center justify-center rounded-full bg-watch-return text-[20px] leading-none text-watch-played transition hover:bg-watch-capsule"
+            className="rail-abs-back absolute left-0 top-0 flex h-[30px] w-[30px] items-center justify-center rounded-full bg-watch-return text-[20px] leading-none text-watch-played transition hover:bg-watch-capsule"
           >
             ‹
           </button>

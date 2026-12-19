@@ -359,7 +359,7 @@ export function WorkbenchPage() {
 
       {/* 顶栏：内容与正文同宽居中（P2-5：桌面 1440 不再贴左）；tab 条窄屏可横向滑动 */}
       <header className="page-topbar sticky top-0 z-20 border-b">
-        <div className="mx-auto w-full max-w-md px-4">
+          <div className="rail-inset mx-auto w-full max-w-md px-4">
           <div className="relative flex items-center gap-2.5 pb-2.5 pt-3">
             <button
               type="button"
@@ -384,7 +384,7 @@ export function WorkbenchPage() {
             ref={tabBarRef}
             role="tablist"
             aria-label="工作台分区"
-            className="scrollbar-none relative -mx-4 flex gap-1.5 overflow-x-auto px-4 pb-2.5"
+            className="scrollbar-none rail-bleed relative -mx-4 flex gap-1.5 overflow-x-auto px-4 pb-2.5"
           >
             {TABS.map((t) => {
               const active = tab === t.key;

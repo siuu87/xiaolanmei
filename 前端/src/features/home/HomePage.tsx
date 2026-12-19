@@ -31,7 +31,7 @@ export function HomePage() {
         <div aria-hidden className="page-wash pointer-events-none absolute inset-x-0 top-0 h-52" />
 
         {/* 刊头：头像已经分到「我的」和聊天页名字里，小屋这里只留在一起的日子。 */}
-        <header className="rise-in relative mb-5 pt-1">
+        <header className="rise-in rail-push relative mb-5 pt-1">
           <p className="eyebrow mb-1">
             {startDate} · 周{WEEK[now.getDay()]}
           </p>

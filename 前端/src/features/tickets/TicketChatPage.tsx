@@ -1303,7 +1303,7 @@ export function TicketChatPage() {
         data-testid="ticket-chat"
       >
         <header
-          className="flex shrink-0 items-center gap-2.5 border-b bg-page-bg px-3 pb-2.5"
+          className="rail-inset rail-inset-full flex shrink-0 items-center gap-2.5 border-b bg-page-bg px-3 pb-2.5"
           style={{ paddingTop: 'calc(var(--safe-t, 0px) + 0.625rem)' }}
         >
           <button type="button" onClick={back} aria-label="返回" className="icon-btn h-10 w-10">
@@ -1349,7 +1349,7 @@ export function TicketChatPage() {
       data-testid="ticket-chat"
     >
       {/* 顶栏：像聊天窗口，不透明实底 */}
-      <header className="flex shrink-0 items-center gap-2.5 border-b bg-page-bg px-3 pb-2.5"
+      <header className="rail-inset rail-inset-full flex shrink-0 items-center gap-2.5 border-b bg-page-bg px-3 pb-2.5"
         style={{ paddingTop: 'calc(var(--safe-t, 0px) + 0.625rem)' }}>
         <button type="button" onClick={back} aria-label="返回" className="icon-btn h-10 w-10">
           <ArrowLeft className="h-4 w-4" />

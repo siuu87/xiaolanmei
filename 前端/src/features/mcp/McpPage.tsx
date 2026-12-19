@@ -181,7 +181,7 @@ export function McpPage({ headless = false }: { headless?: boolean }) {
   };
 
   return (
-    <div className={headless ? 'space-y-4' : 'mx-auto max-w-3xl space-y-6 p-4 md:p-8'}>
+      <div className={headless ? 'space-y-4' : 'rail-inset rail-inset-3xl mx-auto max-w-3xl space-y-6 p-4 md:p-8'}>
       <div className="flex items-center justify-between gap-3">
         {!headless && (
           <div>

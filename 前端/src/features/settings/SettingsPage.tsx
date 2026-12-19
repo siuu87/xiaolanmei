@@ -368,7 +368,7 @@ export function SettingsPage({
           <div aria-hidden className="page-wash pointer-events-none absolute inset-x-0 top-0 h-52" />
           {/* 标题栏 */}
           <div className="page-topbar sticky top-0 z-10 border-b">
-            <div className="relative flex items-center gap-2.5 px-4 pb-2.5 pt-3">
+            <div className="rail-inset rail-inset-full relative flex items-center gap-2.5 px-4 pb-2.5 pt-3">
               <button
                 type="button"
                 onClick={goBack}

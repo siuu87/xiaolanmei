@@ -360,7 +360,7 @@ export function BookReaderPage() {
 
       {/* 顶部：返回 + 书名 + 双人进度 */}
       <div className="sticky top-0 z-30 border-b border-border bg-paper px-4 py-2">
-        <div className="mx-auto flex w-full max-w-2xl items-center gap-3">
+        <div className="rail-inset rail-inset-2xl mx-auto flex w-full max-w-2xl items-center gap-3">
           <button
             type="button"
             onClick={() => navigate(READ_HOME)}

@@ -137,7 +137,7 @@ export function TogetherPage() {
       <div className="pointer-events-none absolute -right-20 bottom-0 h-64 w-64 rounded-full bg-black/[0.025] blur-3xl dark:bg-white/[0.025]" />
 
       <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col px-5 pb-8 pt-7">
-        <header className="relative mb-2 flex items-center">
+        <header className="rail-inset rail-inset-p20 relative mb-2 flex items-center">
           <button
             type="button"
             onClick={goBack}
