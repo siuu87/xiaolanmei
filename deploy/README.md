@@ -15,6 +15,16 @@
 | `deploy/st-setup.sh` | **可选**：一键装 SillyTavern 到 8000，供 `/tavern` 全屏嵌入 |
 | `前端/Dockerfile` | **可选**：旧的「前端独立 nginx」方案，compose 已不再使用，保留备用 |
 
+### 当前 VPS 线上形态（非 Docker）
+
+- 全新机器：`deploy/vps-install-lite.sh`；已有机器更新：`deploy/update.sh`。两者都用 systemd 的
+  `xiaolanmei.service` 让后端**直接监听 80**（`Environment=PORT=80`）并同时托管前端，**不需要 nginx / pm2**。
+- `deploy/nginx.conf` 只用于给 Docker Compose（upstream `blueberry:3001`）加 HTTPS 反代，默认不启用；`deploy/vps-install.sh`
+  是旧的 nginx(80)+pm2(3001/5173) 方案，仅留档，勿在当前线上重跑。
+- `deploy/sidecars-setup.sh` 会先解析主后端实际端口（systemd `xiaolanmei.service` 的 `PORT` → 后端 `.env` 的
+  `PORT` → 兜底 3001），再把 `PAIVOICE_ADAPTER_URL=http://127.0.0.1:<端口>/api/paivoice` 写进 `paivoice.service`；
+  `deploy/st-rename-user.sh` 同步酒馆连接配置时也按同一规则找后端端口。线上 `PORT=80` 时两者都走 80。
+
 ## 一、本机跑（不用 Docker 也行）
 
 ```bash

@@ -12,6 +12,26 @@
 # - 改完会自动同步小蓝莓后端的 ST 连接配置并重启两端。
 set -euo pipefail
 
+APP_DIR=${APP_DIR:-/opt/xiaolanmei}
+# 小蓝莓后端端口（同步酒馆连接配置要调用它的 /api/st/config）：
+# 线上 systemd 单端口直听 80（update.sh / vps-install-lite.sh 写 Environment=PORT=80，优先于 后端/.env）；
+# 旧 pm2 方案 / 本地 / 容器回退到 后端/.env 的 PORT（默认 3001）。
+backend_port() {
+  local p=""
+  if command -v systemctl >/dev/null 2>&1; then
+    p=$(systemctl show xiaolanmei -p Environment --value 2>/dev/null \
+      | tr ' ' '\n' | sed -n 's/^PORT=\([0-9][0-9]*\).*/\1/p' | tail -1 || true)
+  fi
+  if [ -z "$p" ] && [ -f /etc/systemd/system/xiaolanmei.service ]; then
+    p=$(sed -n 's/^Environment=PORT=\([0-9][0-9]*\).*/\1/p' /etc/systemd/system/xiaolanmei.service | tail -1 || true)
+  fi
+  if [ -z "$p" ] && [ -f "$APP_DIR/后端/.env" ]; then
+    p=$(sed -n 's/^[[:space:]]*PORT=\([0-9][0-9]*\).*/\1/p' "$APP_DIR/后端/.env" | tail -1 || true)
+  fi
+  [ -n "$p" ] || p=3001
+  echo "$p"
+}
+
 NEW=${1:-}
 PASS=${2:-}
 say() { echo; echo "===== $* ====="; }
@@ -86,8 +106,11 @@ done
 echo "ST 首页（200/302 正常）=$CODE"
 
 # 地址必须沿用原来的公网 URL（前端拿它当 iframe src）；只换账号密码。
+BE_PORT=$(backend_port)
+BE_BASE="http://127.0.0.1:$BE_PORT"
+echo "小蓝莓后端：$BE_BASE"
 CFG_FILE=$(mktemp)
-if curl -s --max-time 15 http://127.0.0.1:3001/api/st/config >"$CFG_FILE"; then
+if curl -s --max-time 15 "$BE_BASE/api/st/config" >"$CFG_FILE"; then
   python3 - "$CFG_FILE" "$NEW" "$PASS" >"$CFG_FILE.new" <<'PY' || echo "提醒：生成连接配置失败，请到酒馆连接设置手动填"
 import json, sys
 cfg = json.load(open(sys.argv[1], encoding='utf-8'))
@@ -98,7 +121,7 @@ print(json.dumps({
     'timeoutMs': cfg.get('timeoutMs') or 10000,
 }))
 PY
-  curl -s --max-time 15 -X PUT http://127.0.0.1:3001/api/st/config \
+  curl -s --max-time 15 -X PUT "$BE_BASE/api/st/config" \
     -H 'Content-Type: application/json' --data-binary "@$CFG_FILE.new" \
     >/dev/null && echo "小蓝莓连接配置已同步" || echo "提醒：小蓝莓配置同步失败，请到酒馆连接设置手动填"
 else

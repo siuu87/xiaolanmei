@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # 小蓝莓 VPS 一键部署（Aliyun Ubuntu 22.04，root，无证书走 HTTP）
 # 幂等：重复粘贴运行安全。日志落 /opt/xiaolanmei-install.log，失败后 tail 它排查。
+#
+# ⚠️ 旧方案（仅历史留档，勿在已上线的机器上重跑）：本脚本装 nginx(80) + pm2（API 3001 + 静态 5173）。
+#    当前线上 / 新机方案是 systemd 单进程直听 80（不用 nginx、不用 pm2）：
+#      - 全新机器：deploy/vps-install-lite.sh（systemd Environment=PORT=80，同时托管前端与 API）
+#      - 已有机器更新：deploy/update.sh（会停掉 nginx/pm2 并写 xiaolanmei.service PORT=80）
+#    若仍按本脚本部署：后端在 3001，deploy/sidecars-setup.sh 的 backend_port() 会解析到 3001，
+#    PaiVoice 适配器地址与体检也会跟着用 3001，无需手改。
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive
 LOG=/opt/xiaolanmei-install.log

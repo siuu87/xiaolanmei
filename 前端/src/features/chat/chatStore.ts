@@ -44,6 +44,11 @@ export interface ChatMessage {
   sticker?: string; // 表情包贴图（emoji key；content 同步存 emoji 供模型理解）
   reasoning?: string; // 思考链：模型的推理内容（阶段 12），仅展示不回传模型
   createdAt?: number; // 发送时间戳（气泡上方时间戳）
+  /**
+   * 发送/生成时所在的对话模式（2026-12-20 需求：私密⇄日常只影响之后的新消息）。
+   * 每条消息按自己的模式渲染；旧数据无此字段 → 固定按 daily 处理（不随当前全局模式变）。
+   */
+  chatMode?: 'daily' | 'intimate';
   /** 可折叠引用卡（参考图的 ❝ + 竖线 + 标题 + 折叠箭头） */
   quote?: ChatQuote;
   /** 内心独白注解：气泡下方那行灰色斜体小字（参考图的「写了内心」） */
@@ -99,6 +104,7 @@ interface MessageMeta {
   inner?: string;
   voiceMs?: number;
   voiceUrl?: string;
+  chatMode?: 'daily' | 'intimate';
   call?: ChatCall;
   gift?: ChatGift;
   task?: ChatTask;
@@ -150,6 +156,8 @@ function parseMeta(meta?: string | null): Omit<ChatMessage, 'id' | 'role' | 'con
       images,
       sticker: typeof obj.sticker === 'string' ? obj.sticker : undefined,
       reasoning: typeof obj.reasoning === 'string' ? obj.reasoning : undefined,
+      // 2026-12-20：每条消息自己的对话模式；旧 meta 无字段 → undefined（渲染固定回退 daily）
+      chatMode: obj.chatMode === 'intimate' ? 'intimate' : obj.chatMode === 'daily' ? 'daily' : undefined,
       quote: obj.quote && typeof obj.quote.label === 'string' ? obj.quote : undefined,
       inner: typeof obj.inner === 'string' && obj.inner.trim() ? obj.inner : undefined,
       voiceMs: typeof obj.voiceMs === 'number' && obj.voiceMs > 0 ? obj.voiceMs : undefined,
@@ -172,13 +180,16 @@ export function serializeMeta(msg: Partial<ChatMessage>): string | null {
       : undefined;
   const reasoning = msg.reasoning && msg.reasoning.trim() ? msg.reasoning : undefined;
   const inner = msg.inner && msg.inner.trim() ? msg.inner : undefined;
+  // 2026-12-20：对话模式随消息 meta 落库（只认合法值，旧消息/未知值不写）
+  const chatMode = msg.chatMode === 'intimate' ? 'intimate' : msg.chatMode === 'daily' ? 'daily' : undefined;
   const hasAny =
-    !!images || !!msg.sticker || !!reasoning || !!msg.quote || !!inner || !!msg.voiceMs || !!msg.voiceUrl || !!msg.call || !!msg.gift || !!msg.task || !!msg.ticket;
+    !!images || !!msg.sticker || !!reasoning || !!msg.quote || !!inner || !!msg.voiceMs || !!msg.voiceUrl || !!chatMode || !!msg.call || !!msg.gift || !!msg.task || !!msg.ticket;
   if (!hasAny) return null;
   return JSON.stringify({
     ...(images ? { images } : {}),
     ...(msg.sticker ? { sticker: msg.sticker } : {}),
     ...(reasoning ? { reasoning } : {}),
+    ...(chatMode ? { chatMode } : {}),
     ...(msg.quote ? { quote: msg.quote } : {}),
     ...(inner ? { inner } : {}),
     ...(msg.voiceMs ? { voiceMs: msg.voiceMs } : {}),

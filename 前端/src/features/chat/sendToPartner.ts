@@ -28,6 +28,14 @@ export async function sendToPartner(text: string): Promise<void> {
   const conv = useChatStore.getState().conversation;
   if (!conv) return;
 
+  // 记录发送时的模式（和 ChatPage 的 toggleChatMode 同一个 storage key）：私密/日常只影响之后的新消息
+  let chatMode: 'daily' | 'intimate' = 'daily';
+  try {
+    chatMode = localStorage.getItem('bb-chat-mode') === 'intimate' ? 'intimate' : 'daily';
+  } catch {
+    chatMode = 'daily';
+  }
+
   const parentId = conv.activeMessageId;
   const userMsg: ChatMessage = {
     id: uid(),
@@ -36,6 +44,7 @@ export async function sendToPartner(text: string): Promise<void> {
     parentId,
     status: 'done',
     createdAt: Date.now(),
+    chatMode,
   };
   await store.appendMessage(userMsg);
 
@@ -48,6 +57,7 @@ export async function sendToPartner(text: string): Promise<void> {
     parentId: userMsg.id,
     status: 'streaming',
     createdAt: Date.now(),
+    chatMode,
   });
 
   const convId = conv.id;

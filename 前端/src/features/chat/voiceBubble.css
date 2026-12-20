@@ -1,0 +1,252 @@
+/* 微信式语音条（VoiceBubble.tsx）专用样式。
+ * 只作用于 .voicebar 命名空间内，不改 index.css 的全局样式。
+ * 颜色一律跟随气泡的 currentColor 或主题里的 --chat-line，所以放在己方/对方、
+ * 浅色/深色/各种聊天主题气泡里都不会跑色。 */
+
+.voicebar {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.voicebar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+/* ▶ / 暂停 */
+.voicebar-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  color: inherit;
+  background: hsl(var(--chat-line) / 0.72);
+  cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.voicebar-play:hover {
+  background: hsl(var(--chat-line));
+}
+.voicebar-play:active {
+  transform: scale(0.94);
+}
+.voicebar-play:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* 声波（静止时是 span，真音频就绪后是可点跳播的 button；外观一致） */
+.voicebar-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: hidden;
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+button.voicebar-wave {
+  cursor: pointer;
+}
+button.voicebar-wave:hover .voicebar-bar {
+  opacity: 0.68;
+}
+button.voicebar-wave:hover .voicebar-bar[data-played='1'] {
+  opacity: 1;
+}
+button.voicebar-wave:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 9999px;
+}
+
+.voicebar-bar {
+  flex: 0 0 2px;
+  width: 2px;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.38;
+  transition: opacity 0.18s ease;
+}
+.voicebar-bar[data-played='1'] {
+  opacity: 1;
+}
+
+/* 播放时只让「已播过」的声波跳（只动 transform、不动 opacity，进度仍然一眼可辨） */
+@keyframes voicebar-pulse {
+  0%,
+  100% {
+    transform: scaleY(0.55);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.voicebar--playing .voicebar-bar[data-played='1'] {
+  animation: voicebar-pulse 1.05s ease-in-out infinite;
+  transform-origin: center;
+}
+
+/* 时长：5" / 12" / 1'05" */
+.voicebar-duration {
+  flex: 0 0 auto;
+  min-width: 2.4em;
+  font-size: 13px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  opacity: 0.86;
+  user-select: none;
+}
+
+/* ⤓ 下载 */
+.voicebar-download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  color: inherit;
+  background: transparent;
+  opacity: 0.55;
+  cursor: pointer;
+  text-decoration: none;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.voicebar-download:hover {
+  opacity: 1;
+  background: hsl(var(--chat-line) / 0.7);
+}
+.voicebar-download:focus-visible {
+  opacity: 1;
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* 助手语音第二行：转文字 / 收起 */
+.voicebar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: -2px;
+}
+
+.voicebar-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  margin-left: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  opacity: 0.72;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.voicebar-toggle:hover {
+  opacity: 1;
+  background: hsl(var(--chat-line) / 0.6);
+}
+.voicebar-toggle:focus-visible {
+  opacity: 1;
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.voicebar-toggle-chevron {
+  transition: transform 0.18s ease;
+}
+.voicebar-toggle[aria-expanded='true'] .voicebar-toggle-chevron {
+  transform: rotate(180deg);
+}
+
+/* 转文字面板 */
+.voicebar-transcript {
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+@keyframes voicebar-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 助手：展开的「转文字」是一块有底色的小面板，长文可读、不撑破气泡 */
+.voicebar-transcript--assistant {
+  width: min(20rem, 68vw);
+  margin-top: 2px;
+  padding: 9px 11px;
+  border: 1px solid hsl(var(--chat-line) / 0.75);
+  border-radius: 12px;
+  background: hsl(var(--chat-line) / 0.32);
+  font-size: 13px;
+  line-height: 1.625;
+  animation: voicebar-reveal 0.18s ease;
+}
+
+/* 「转文字」是给人读的：未读字不再压到 45% 透明（那样太淡），改成 82% —— 展开即可读；
+ * 播放时已读字仍变为 100%，保留逐字跟读的反馈。作用域只在助手转文字面板里，
+ * 用户语音条下方原有的逐字字幕观感完全不变。 */
+.voicebar-transcript--assistant [data-testid='voice-caption'] [data-idx][data-read='0'] {
+  opacity: 0.82;
+}
+
+/* 用户：维持原样 —— 没有底框，宽度对齐声波（约 11rem），逐字跟读 */
+.voicebar-transcript--user {
+  max-width: 11rem;
+  font-size: 13px;
+  line-height: 1.25;
+  opacity: 0.92;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voicebar--playing .voicebar-bar[data-played='1'] {
+    animation: none;
+  }
+  .voicebar-transcript--assistant {
+    animation: none;
+  }
+  .voicebar-toggle-chevron,
+  .voicebar-play,
+  .voicebar-bar {
+    transition: none;
+  }
+}

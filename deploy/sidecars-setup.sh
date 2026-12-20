@@ -44,6 +44,29 @@ p.write_text('\n'.join(out) + '\n', encoding='utf-8')
 PY
 }
 
+# 主后端实际监听端口（写 PaiVoice 适配器地址 + 最后体检都要用）：
+# - 线上是 systemd 单端口直听：deploy/vps-install-lite.sh、deploy/update.sh 生成
+#   xiaolanmei.service 时写 Environment=PORT=80（systemd 的 Environment= 优先于 后端/.env），
+#   没有 nginx；线上 /api/health 返回 "port":80。
+# - 旧 pm2 方案（vps-install.sh，API 3001）/ 本地 / 容器才看 后端/.env 的 PORT（默认 3001）。
+# 注意：systemd 的 EnvironmentFile 不会展开 ${PORT}，所以这里由 shell 解析出数字后
+# 直接写进生成的 paivoice.service 文本（不是留 ${PORT} 给 systemd）。
+backend_port() {
+  local p=""
+  if command -v systemctl >/dev/null 2>&1; then
+    p=$(systemctl show xiaolanmei -p Environment --value 2>/dev/null \
+      | tr ' ' '\n' | sed -n 's/^PORT=\([0-9][0-9]*\).*/\1/p' | tail -1 || true)
+  fi
+  if [ -z "$p" ] && [ -f /etc/systemd/system/xiaolanmei.service ]; then
+    p=$(sed -n 's/^Environment=PORT=\([0-9][0-9]*\).*/\1/p' /etc/systemd/system/xiaolanmei.service | tail -1 || true)
+  fi
+  if [ -z "$p" ] && [ -f "$APP_DIR/后端/.env" ]; then
+    p=$(sed -n 's/^[[:space:]]*PORT=\([0-9][0-9]*\).*/\1/p' "$APP_DIR/后端/.env" | tail -1 || true)
+  fi
+  [ -n "$p" ] || p=3001
+  echo "$p"
+}
+
 say "1/6 心潮·念（Node，18110，仅内部）"
 XD="$APP_DIR/xinchao"
 [ -f "$XD/package.json" ] || die "缺 $XD"
@@ -97,6 +120,8 @@ PV_TOKEN=$(python3 -c 'import secrets;print(secrets.token_hex(16))')
 say "5/6 写 systemd 单元并启动（不用 pm2）"
 NODE_BIN=$(command -v node 2>/dev/null || true); NODE_BIN=$(readlink -f "$NODE_BIN" 2>/dev/null || echo "$NODE_BIN")
 [ -x "$NODE_BIN" ] || die "找不到 node"
+BE_PORT=$(backend_port)
+echo "主后端端口：$BE_PORT（PaiVoice 适配器 → http://127.0.0.1:$BE_PORT/api/paivoice）"
 
 cat >/etc/systemd/system/xinchao.service <<UNIT
 [Unit]
@@ -163,7 +188,7 @@ Environment=PAIVOICE_TOKEN=$PV_TOKEN
 Environment=PAIVOICE_ASR_PROVIDER=minimax
 Environment=PAIVOICE_TTS_PROVIDER=minimax
 Environment=PAIVOICE_MINIMAX_VOICE_ID=baiqi_8787
-Environment=PAIVOICE_ADAPTER_URL=http://127.0.0.1:3001/api/paivoice
+Environment=PAIVOICE_ADAPTER_URL=http://127.0.0.1:$BE_PORT/api/paivoice
 Environment=PAIVOICE_ADAPTER_TOKEN=$PV_TOKEN
 ExecStart=$PD/.venv/bin/python server.py
 Restart=always
@@ -211,11 +236,11 @@ done
 
 echo
 echo "===== 体检结果 ====="
-printf 'xiaolanmei=%s\n' "$(curl -s -m 8 -o /dev/null -w '%{http_code}' http://127.0.0.1/api/health || true)"
-printf 'xinchao_api=%s\n' "$(curl -s -m 8 http://127.0.0.1:3001/api/xinchao/status || true)"
+printf 'xiaolanmei=%s\n' "$(curl -s -m 8 -o /dev/null -w '%{http_code}' http://127.0.0.1:$BE_PORT/api/health || true)"
+printf 'xinchao_api=%s\n' "$(curl -s -m 8 http://127.0.0.1:$BE_PORT/api/xinchao/status || true)"
 printf 'recipe=%s\n' "$(curl -s -m 8 -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/ || true)"
 printf 'remember=%s\n' "$(curl -s -m 8 -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/ || true)"
-printf 'paivoice_api=%s\n' "$(curl -s -m 8 http://127.0.0.1:3001/api/paivoice/status || true)"
+printf 'paivoice_api=%s\n' "$(curl -s -m 8 http://127.0.0.1:$BE_PORT/api/paivoice/status || true)"
 echo
 echo "systemctl："; systemctl is-active xinchao recipe-nook paivoice 2>/dev/null
 echo

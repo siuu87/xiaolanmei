@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import {
@@ -23,9 +23,6 @@ import {
   FileText,
   Smile,
   Mic,
-  Play,
-  Pause,
-  Download,
   Quote,
   BookmarkPlus,
   Heart,
@@ -88,8 +85,7 @@ import {
   type WorkThreadDTO,
 } from '@/lib/api/work';
 import { AvatarContent } from '@/components/AvatarContent';
-import { CaptionView } from '@/components/VoiceCaption';
-import { useVoiceCaption } from '@/lib/caption/useVoiceCaption';
+import { VoiceBubble } from './VoiceBubble';
 import { useMomentsStore } from '@/features/moments/momentsStore';
 import { useSpeechRecognition } from '@/lib/useSpeechRecognition';
 import { transcribeVoice, synthesizeVoice } from '@/lib/api/voice';
@@ -123,6 +119,7 @@ import { TodoReceiptSheet } from './TodoReceiptSheet';
 import { ChatTicketCard } from '@/features/tickets/ChatTicketCard';
 import { MemoryReceipt } from '@/features/memory/MemoryReceipt';
 import './chatTicket.css';
+import './chat-polish.css';
 
 /**
  * 聊天里的「低频大组件」全部按需加载：礼物面板、通话、搜索、应用内浏览器、
@@ -363,31 +360,59 @@ function MessageMenu({
   onClose: () => void;
   children: ReactNode;
 }) {
-  const W = 184;
-  const GAP = 9;
+  // 2026-12-20 task-48：长按菜单整体小一号（184→168），保持微信浮层观感（底色仍走 popover token）
+  const W = 168;
+  const GAP = 8;
   const vw = typeof window === 'undefined' ? 420 : window.innerWidth;
   const vh = typeof window === 'undefined' ? 800 : window.innerHeight;
+  const width = Math.min(W, Math.max(120, vw - 16));
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuH, setMenuH] = useState(0);
+  // 菜单实际高度（已受下面的 max-h-[62vh] 限制）：量到后校正上下位置，保证 390 宽 / 矮视口也不被裁
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el) return;
+    const h = el.offsetHeight;
+    if (h > 0) setMenuH((prev) => (Math.abs(prev - h) > 0.5 ? h : prev));
+  }, [children, anchor]);
 
   // 没有锚点（理论上不会发生）就退回屏幕中央，至少别把菜单丢掉
-  const a = anchor ?? { top: vh / 2, bottom: vh / 2, left: vw / 2 - W / 2, width: W };
+  const a = anchor ?? { top: vh / 2, bottom: vh / 2, left: vw / 2 - width / 2, width };
   const centerX = a.left + a.width / 2;
-  const left = Math.min(Math.max(8, centerX - W / 2), Math.max(8, vw - W - 8));
-  const placeAbove = a.top > 220;
-  const pos: React.CSSProperties = placeAbove
-    ? { left, bottom: vh - a.top + GAP, width: W }
-    : { left, top: a.bottom + GAP, width: W };
+  const left = Math.min(Math.max(8, centerX - width / 2), Math.max(8, vw - width - 8));
+  const EDGE = 8;
+  // 定位：优先放在放得下的一侧（上方贴锚点上沿 / 下方贴锚点下沿）；两侧都放不下就选空间大的一侧，
+  // 再把菜单整体夹回视口 [EDGE, vh-EDGE] 内。返回顶部坐标 top。
+  const menuTop = (h: number) => {
+    const below = a.bottom + GAP;
+    const above = a.top - GAP - h;
+    const fitsBelow = below + h <= vh - EDGE;
+    const fitsAbove = above >= EDGE;
+    let t: number;
+    if (fitsBelow && fitsAbove) t = a.top > 220 ? above : below;
+    else if (fitsBelow) t = below;
+    else if (fitsAbove) t = above;
+    else t = a.bottom + GAP <= vh / 2 ? below : above; // 都放不下：靠哪边近就贴哪边，再夹回视口
+    return Math.min(Math.max(EDGE, t), Math.max(EDGE, vh - EDGE - h));
+  };
+  const pos: React.CSSProperties = { left, top: menuTop(menuH || 360), width };
 
   return createPortal(
     <div data-testid="msg-menu-layer" className="fixed inset-0 z-[1400]" onClick={onClose}>
       <div
+        ref={menuRef}
         data-testid="msg-menu"
         data-menu
         role="menu"
         onClick={(e) => e.stopPropagation()}
         style={pos}
-        className="animate-bb-pop fixed max-h-[62vh] overflow-y-auto overscroll-contain rounded-[16px] border border-chat-line/70 bg-popover py-1.5 text-popover-foreground shadow-[0_14px_34px_-18px_hsl(var(--shadow-color)/0.35)]"
+        className="animate-bb-pop fixed max-h-[62vh] overflow-y-auto overscroll-contain rounded-[14px] border border-chat-line/70 bg-popover py-1 text-popover-foreground shadow-[0_14px_34px_-18px_hsl(var(--shadow-color)/0.35)]"
       >
-        {children}
+        {/* 内层再挂一个 chat-menu：菜单内容的实际尺寸（宽 168、高随菜单项），方便 QA 量尺寸；
+            外层 msg-menu 仍负责贴锚点定位 / 限高滚动，testid 不变 */}
+        <div data-testid="chat-menu" className="flex flex-col">
+          {children}
+        </div>
       </div>
     </div>,
     document.body,
@@ -418,12 +443,12 @@ function MenuAction({
       data-testid={testid}
       onClick={onClick}
       className={cn(
-        'flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[14px] transition',
+        'flex w-full items-center gap-2 px-2.5 py-[7px] text-left text-[13px] leading-[1.35] transition',
         'hover:bg-surface-2 active:bg-surface-3',
         danger ? 'text-destructive' : 'text-popover-foreground',
       )}
     >
-      <span className={cn('shrink-0', danger ? 'text-destructive' : 'text-muted-foreground')}>{icon}</span>
+      <span className={cn('flex h-[15px] w-[15px] shrink-0 items-center justify-center', danger ? 'text-destructive' : 'text-muted-foreground')}>{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
     </button>
   );
@@ -440,7 +465,7 @@ function StickerBubble({ emoji }: { emoji: string }) {
 }
 
 /**
- * 气泡外侧的时间（设计稿：对方在气泡右边、我方在气泡左边，贴着底部）。
+ * 组末时间戳（2026-12-20 版式：贴在**该组最后一条气泡**的正下方，随气泡同侧对齐）。
  *
  * 只显示 `H:MM` —— 日期已经由跨天分隔线交代，气泡旁再挂一遍 `MM/DD HH:MM`
  * 会把留白挤没；这也是原稿里「8:06」那种轻量写法。
@@ -451,7 +476,7 @@ function InlineStamp({ ts }: { ts?: number }) {
   return (
     <span
       data-testid="msg-stamp"
-      className="shrink-0 self-end pb-1.5 text-[11px] tabular-nums text-chat-meta"
+      className="block whitespace-nowrap text-[11px] leading-none tabular-nums text-chat-meta"
     >
       {`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`}
     </span>
@@ -517,16 +542,18 @@ function SenderLabel({
 /**
  * 一条消息的行容器（对齐设计稿）：
  *
+ *     [思考链小字（默认展开，可收起）]
  *     〉哥哥想说
- *     [气泡][时间]
+ *     [气泡]
+ *     8:06            ← 组末时间戳：贴着最后一条气泡的右侧/左侧边缘
  *
- *     [时间][黑色气泡]
- *
- * 原稿没有头像，代之以「发送者那行小字」；时间戳落在气泡**外侧**并与气泡底对齐，
- * 所以它仍然作为气泡行的兄弟节点存在，而不是外层列里的独立一行。
+ * 原稿没有头像，代之以「发送者那行小字」；2026-12-20 起时间戳改到**该组最后一条**
+ * 气泡正下方，随气泡同侧对齐（自己的靠右贴气泡右边、对方的靠左贴气泡左边）。
+ * 思考链则直接显示在消息最上面（`thought` 槽位，在标签与气泡之上）。
  */
 function MsgRow({
   mine,
+  thought,
   label,
   stamp,
   above,
@@ -535,9 +562,11 @@ function MsgRow({
   children,
 }: {
   mine: boolean;
+  /** 气泡上方的思考链内联块（助手消息；在 senderLabel 之上） */
+  thought?: React.ReactNode;
   label?: React.ReactNode;
   stamp?: React.ReactNode;
-  /** 气泡**上方**的整宽内容（引用卡） */
+  /** 气泡**上方**的整宽内容（被引用原消息的小标记；代码卡等非气泡消息的引用卡） */
   above?: React.ReactNode;
   /** 气泡**下方**的内容（内心独白） */
   below?: React.ReactNode;
@@ -547,14 +576,16 @@ function MsgRow({
 }) {
   return (
     <div className={cn('flex flex-col', mine ? 'items-end' : 'items-start')}>
+      {thought}
       {label}
       <div className={cn('flex min-w-0 flex-col', wide ? 'max-w-[92%]' : 'max-w-[78%]', mine ? 'items-end' : 'items-start')}>
         {above}
         <div className="flex min-w-0 items-end gap-2">
-          {mine ? stamp : null}
           {children}
-          {mine ? null : stamp}
         </div>
+        {stamp ? (
+          <div className={cn('mt-1 flex w-full items-center', mine ? 'justify-end' : 'justify-start')}>{stamp}</div>
+        ) : null}
         {below}
       </div>
     </div>
@@ -592,22 +623,57 @@ function DateDivider({ label }: { label: string }) {
   );
 }
 
-/** 可折叠引用卡（参考图那块的 ❝ + 左竖线 + 斜体标题 + 折叠箭头） */
-function QuoteCard({ label }: { label: string }) {
-  const [open, setOpen] = useState(false);
+/**
+ * 微信式引用卡（2026-12-20）：不再挂在气泡外面，而是嵌在**当前这条消息气泡内部顶部**。
+ * 灰底小字、左侧竖线、「谁：原文摘要」最多两行截断；引用内容直接跟着这条消息一起被看到。
+ *
+ * 能定位到被引用的原消息时，它是一颗按钮：点击滚动到原消息并闪一下（原消息同时带
+ * 「被引用」小标记 + 淡高亮）；定位不到（原消息在别的分支/已删除）就退化成纯展示。
+ * `data-testid="quote-card"` 保留。
+ */
+function QuoteCard({
+  label,
+  targetId,
+  onJump,
+}: {
+  label: string;
+  /** 被引用原消息的 id；找不到时为 undefined */
+  targetId?: string;
+  onJump?: (targetId: string) => void;
+}) {
+  // 「谁：原文摘要」拆成加粗的说话人和正文；没有冒号就整段当正文
+  const cut = label.indexOf('：');
+  const who = cut > 0 ? label.slice(0, cut) : '';
+  const text = cut > 0 ? label.slice(cut + 1) : label;
+  const body = (
+    <span className="chat-quote-text">
+      {who ? <span className="chat-quote-who">{who}：</span> : null}
+      {text}
+    </span>
+  );
+  if (targetId && onJump) {
+    return (
+      <button
+        type="button"
+        data-testid="quote-card"
+        data-quote-target={targetId}
+        aria-label={`引用自${who || '上一条'}：${text}（点击查看原消息）`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onJump(targetId);
+        }}
+        className="chat-quote-card"
+      >
+        <Quote aria-hidden />
+        {body}
+      </button>
+    );
+  }
   return (
-    <button
-      type="button"
-      onClick={() => setOpen((v) => !v)}
-      aria-expanded={open}
-      data-testid="quote-card"
-      className="mb-1.5 flex w-full items-center gap-2 rounded-xl border border-chat-quote-line bg-chat-quote px-2.5 py-2 text-left"
-    >
-      <Quote className="h-3.5 w-3.5 shrink-0 text-chat-accent" />
-      <span className="h-4 w-px shrink-0 bg-chat-quote-line" aria-hidden />
-      <span className="min-w-0 flex-1 truncate font-serif text-[13px] italic text-chat-ai-fg">{label}</span>
-      <ChevronDown className={cn('h-3.5 w-3.5 shrink-0 text-chat-meta transition-transform', open && 'rotate-180')} />
-    </button>
+    <div data-testid="quote-card" className="chat-quote-card">
+      <Quote aria-hidden />
+      {body}
+    </div>
   );
 }
 
@@ -617,145 +683,6 @@ function InnerNote({ text }: { text: string }) {
     <span data-testid="inner-note" className="px-1 pt-1 text-[11px] italic leading-snug text-chat-meta">
       {text}
     </span>
-  );
-}
-
-/**
- * 语音消息气泡：▶ / 波形 / mm:ss / ⤓（参考图底部那条）＋ 下方 NEST 逐字字幕。
- *
- * 字幕状态由 `useVoiceCaption` 提供，**和播放键共用同一个时钟** ——
- * 两边各建一个的话，字变深的速度会和 ▶ 的实际进度对不上。
- *
- * 2026-12-20 双向语音接通：
- *  - 用户语音（`/api/voice/files/v-….wav`）与助手语音（MiniMax TTS 的 `….mp3`）都带真实 `url`，
- *    把 `<audio>` 元素作为 `media` 传进 hook → 真音频时钟，字幕跟着真实播放进度走；
- *  - 旧数据没有 `url` 时退回**估算时钟**（只驱动显示，不给跳播时间），行为不变；
- *  - 助手刚发来的语音（最后一条）`autoPlay` —— 自动播一次；被浏览器自动播放策略拦下时静默保持暂停，用户点 ▶ 即可。
- */
-function VoiceBubble({
-  id,
-  ms,
-  text,
-  url,
-  autoPlay = false,
-}: {
-  id: string;
-  ms: number;
-  text: string;
-  /** 真实语音地址；旧数据没有 → 估算时钟 */
-  url?: string;
-  /** 新到的助手语音自动播放一次 */
-  autoPlay?: boolean;
-}) {
-  const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null);
-  const [audioError, setAudioError] = useState(false);
-  const autoTriedRef = useRef(false);
-  const cap = useVoiceCaption({
-    text,
-    durationSec: ms / 1000,
-    // 消息 id + 音频地址：正文被编辑或重新合成后，旧时间轴自动作废
-    audioIdentity: url ? `voice:${id}:${url}` : `voice:${id}`,
-    // 有真实音频就用真实 <audio> 时钟；没有就退回估算
-    media: audioEl,
-    // 还没有逐字时间戳，去问服务端也只会拿到空结果 —— 先不发起请求
-    autoFetch: false,
-  });
-
-  // 真实音频就绪后自动播一次；被浏览器拦截就保持暂停，等用户点 ▶
-  useEffect(() => {
-    if (!url || !audioEl || !autoPlay || autoTriedRef.current) return;
-    autoTriedRef.current = true;
-    const t = window.setTimeout(() => {
-      void cap.toggle();
-    }, 120);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, audioEl, autoPlay]);
-
-  const total = Math.max(0, Math.round(ms / 1000));
-  const label = `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-  // 稳定的伪波形：同一段文案每次渲染形状一致（不用随机数，避免重渲染抖）
-  const bars = useMemo(() => {
-    let seed = 0;
-    for (const ch of text || 'voice') seed = (seed * 31 + ch.charCodeAt(0)) % 100000;
-    return Array.from({ length: 22 }, (_, i) => 5 + ((seed >> i % 12) % 9) + (i % 5 === 0 ? 4 : 0));
-  }, [text]);
-
-  return (
-    <div data-testid="voice-bubble" data-voice-url={url ?? ''} className="flex flex-col gap-1.5">
-      {url ? (
-        <audio
-          ref={setAudioEl}
-          src={url}
-          preload="auto"
-          data-testid="voice-audio"
-          onError={() => setAudioError(true)}
-          className="hidden"
-        />
-      ) : null}
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={cap.toggle}
-          aria-label={cap.playing ? '暂停' : '播放'}
-          data-testid="voice-play"
-          className={cn(
-            // 用 currentColor：这样放在己方（浅蓝）和对方（浅灰）气泡里都跟着气泡的字色走
-            'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-current transition',
-            'bg-surface-2 hover:bg-surface-3',
-          )}
-        >
-          {cap.playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="ml-0.5 h-3.5 w-3.5" />}
-        </button>
-        <span className="flex items-center gap-[2px]" aria-hidden>
-          {bars.map((h, i) => (
-            <span
-              key={i}
-              className={cn('w-[2px] rounded-full bg-current opacity-45', cap.playing && 'soundwave-bar opacity-70')}
-              style={{ height: h, animationDelay: `${i * 60}ms` }}
-            />
-          ))}
-        </span>
-        <span className="shrink-0 text-[13px] tabular-nums">{label}</span>
-        {url ? (
-          <a
-            href={url}
-            download
-            aria-label="下载语音"
-            title="下载语音"
-            data-testid="voice-download"
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full opacity-60 transition hover:opacity-100"
-          >
-            <Download className="h-3.5 w-3.5" />
-          </a>
-        ) : (
-          <button
-            type="button"
-            aria-label="下载语音"
-            title="下载语音"
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full opacity-60 transition hover:opacity-100"
-          >
-            <Download className="h-3.5 w-3.5" />
-          </button>
-        )}
-      </div>
-
-      {audioError ? (
-        <span data-testid="voice-error" className="text-[11px] leading-4 opacity-70">
-          语音加载失败，点 ▶ 再试或刷新页面
-        </span>
-      ) : null}
-
-      {/* 转录：跟着播放逐字变深。估算态下不可点，等真实时间戳接上才变成可跳播。
-          宽度对齐上面那条波形（约 11rem），免得在 320px 窄屏上把气泡撑破。 */}
-      {text ? (
-        <CaptionView
-          state={cap}
-          onToggle={cap.toggle}
-          className="block max-w-[11rem] text-left text-[13px] leading-5 opacity-90"
-        />
-      ) : null}
-    </div>
   );
 }
 
@@ -1137,7 +1064,7 @@ function ThoughtSheet({ reasoning, owner, onClose }: { reasoning: string; owner:
         <>
           <p className="mb-2 text-[13px] text-chat-meta">{owner}开口前想到的：</p>
           <div
-            data-testid="thought-text"
+            data-testid="thought-sheet-text"
             className="rounded-2xl bg-chat-pill px-4 py-3 text-[14px] leading-relaxed text-chat-pill-fg"
           >
             <p className="whitespace-pre-wrap">{reasoning}</p>
@@ -1153,6 +1080,90 @@ function ThoughtSheet({ reasoning, owner, onClose }: { reasoning: string; owner:
         </div>
       )}
     </ChatSheet>
+  );
+}
+
+/**
+ * 思考链内联块（2026-12-20，task-48）：直接显示在助手消息**最上面**（在「〉白起想说」与气泡之上）。
+ *
+ * - 默认展开：流式期间 `reasoning` 实时增长就长在这里，用户直接看得见；完成后也保留。
+ * - 小号灰字 + 左上「思考」标识；短思考不出现多余按钮。
+ * - 超过约 7 行 → 限高（11.5rem）内部滚动并跟随到底；同时右上给「收起/展开」，
+ *   收起只露两行带渐隐，免得长思考把消息主体顶出屏幕。
+ * - 旧的 `thought-entry`（〉白起想说）与 `thought-sheet` 下弹窗仍保留：点 label 可看全文；
+ *   本块正文容器 `data-testid="thought-text"`（可见），弹窗内正文改用 `thought-sheet-text` 避免重名。
+ */
+function ThoughtInline({
+  text,
+  streaming,
+  hasContent = false,
+}: {
+  text: string;
+  streaming: boolean;
+  /** 正文是否已经开始输出：正文都出来了但还没留下思考（非推理模型）时，不再提示「还在想」 */
+  hasContent?: boolean;
+}) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [overlong, setOverlong] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const bodyText = text.trim();
+  // 量一下是否「超长」：流式增长到阈值时按钮才出现，收完后保持
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const long = el.scrollHeight > 150;
+    setOverlong((v) => (v === long ? v : long));
+  }, [bodyText, streaming]);
+  // 流式期间自动把内部滚动跟到底，最新想到的那句总在视野里
+  useEffect(() => {
+    if (!streaming || collapsed) return;
+    const el = bodyRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [bodyText, streaming, collapsed]);
+  return (
+    <div
+      data-testid="thought-inline"
+      data-thought-streaming={streaming ? '1' : undefined}
+      className="chat-thought"
+    >
+      <div className="chat-thought-head">
+        <span>{streaming ? '思考中' : '思考'}</span>
+        {streaming ? (
+          <span className="ml-0.5 flex items-center gap-[3px]" aria-hidden>
+            <span className="think-dot h-1 w-1 rounded-full bg-current" style={{ animationDelay: '0ms' }} />
+            <span className="think-dot h-1 w-1 rounded-full bg-current" style={{ animationDelay: '150ms' }} />
+            <span className="think-dot h-1 w-1 rounded-full bg-current" style={{ animationDelay: '300ms' }} />
+          </span>
+        ) : null}
+        {overlong ? (
+          <button
+            type="button"
+            data-testid="thought-inline-toggle"
+            aria-expanded={!collapsed}
+            className="chat-thought-toggle"
+            onClick={() => setCollapsed((v) => !v)}
+          >
+            {collapsed ? '展开' : '收起'}
+            <ChevronDown className={cn('h-3 w-3 transition-transform', collapsed && 'rotate-180')} />
+          </button>
+        ) : null}
+      </div>
+      {bodyText ? (
+        <div
+          ref={bodyRef}
+          data-testid="thought-text"
+          className={cn(
+            'chat-thought-body',
+            overlong && !collapsed && 'chat-thought-body--long',
+            overlong && collapsed && 'chat-thought-body--collapsed',
+          )}
+        >
+          {bodyText}
+        </div>
+      ) : streaming && !hasContent ? (
+        <div className="chat-thought-body chat-thought-hint">还在想，没落笔…</div>
+      ) : null}
+    </div>
   );
 }
 
@@ -1200,6 +1211,15 @@ function AttachButton({
 }
 
 type ChatMode = 'daily' | 'intimate';
+
+/**
+ * 单条消息自己的对话模式（2026-12-20 需求：私密⇄日常切换只影响之后的新消息，旧消息不切换）。
+ * 用户消息记发送时的模式，助手回复跟它所回应的用户消息一致；旧消息无字段 → 固定 daily，
+ * **绝不回退当前全局 chatMode**，这样切换后旧消息的渲染永远不变。
+ */
+function msgChatMode(m?: { chatMode?: ChatMode } | null): ChatMode {
+  return m?.chatMode === 'intimate' ? 'intimate' : 'daily';
+}
 
 /** M5 工具调用进度：一轮回复里按发生顺序记录的 tool_call 事件（进度卡 `tool-progress-card` 用） */
 interface ToolCallEvent {
@@ -1297,7 +1317,6 @@ export function ChatPage() {
   // 耳机头像框：仅在「正在播放」时出现（播放态当前由 playerStore 驱动，后续接网易云 MCP 覆盖）
   const playing = usePlayerStore((s) => s.playing);
   /** 说话风格（💕 碎片流 / 🩷 沉浸流），存 localStorage，刷新保持 */
-  const chatStyleMode = useChatStyle((s) => s.mode);
   const syncChatStyle = useChatStyle((s) => s.syncFromStorage);
   // 另一个标签页切了风格 → storage 事件只发给「别的」标签页，正好用来同步
   useEffect(() => {
@@ -1664,6 +1683,91 @@ export function ChatPage() {
   // 对白风格存在 localStorage，store 初始化时就已读好，这里不需要再拉一次
 
   const path = useMemo(() => (conversation ? activePath(conversation) : []), [conversation]);
+
+  /* ---------------- 微信式引用：把「引用卡 ↔ 原消息」接起来（2026-12-20，task-48） ----------------
+   * 发送时只把 `{ label: '谁：原文摘要' }` 存进消息里，并没有原消息 id。这里按 label 在当前
+   * 活动路径里反向找最近的候选：先精确比对「谁：摘要」（引用的一般都是刚发过的那条，同一个
+   * label 有多条时取最近的一条），称呼后来被改过的旧数据回退到只比对「：」后面的正文摘要。
+   * 找不到（原消息在别的分支/已删除）就不给引用卡挂跳转，原消息自然也不会出现「被引用」标记。 */
+  const quoteLinks = useMemo(() => {
+    const targets = new Map<string, string>(); // 引用消息 id → 被引用原消息 id
+    const quotedBy = new Map<string, string[]>(); // 原消息 id → 引用它的消息 id[]
+    const snippetOf = (content: string) => (content ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const labelOf = (c: (typeof path)[number]) => `${c.role === 'user' ? '我' : ownerName}：${snippetOf(c.content)}`;
+    const bodyOf = (label: string) => {
+      const cut = label.indexOf('：');
+      return cut > 0 ? label.slice(cut + 1) : label;
+    };
+    for (let qi = 0; qi < path.length; qi++) {
+      const q = path[qi];
+      if (!q.quote?.label) continue;
+      const label = q.quote.label;
+      const wantBody = bodyOf(label);
+      let found: (typeof path)[number] | null = null;
+      // ① 精确比对 label：只往前找（引用的是已经出现过的消息）
+      for (let ci = qi - 1; ci >= 0; ci--) {
+        const c = path[ci];
+        if (c.id === q.id) continue;
+        if (labelOf(c) === label) {
+          found = c;
+          break;
+        }
+      }
+      // ② 称呼改过 / 旧数据对不上：只比对正文摘要，仍优先引用之前的
+      if (!found && wantBody) {
+        for (let ci = qi - 1; ci >= 0; ci--) {
+          const c = path[ci];
+          if (c.id === q.id) continue;
+          if (bodyOf(labelOf(c)) === wantBody) {
+            found = c;
+            break;
+          }
+        }
+      }
+      // ③ 跨分支引用（原消息排到了引用消息后面）：整条路径再找一遍精确 label
+      if (!found) {
+        for (let ci = 0; ci < path.length; ci++) {
+          const c = path[ci];
+          if (c.id === q.id) continue;
+          if (labelOf(c) === label) {
+            found = c;
+            break;
+          }
+        }
+      }
+      if (!found) continue;
+      targets.set(q.id, found.id);
+      const list = quotedBy.get(found.id);
+      if (list) list.push(q.id);
+      else quotedBy.set(found.id, [q.id]);
+    }
+    return { targets, quotedBy };
+  }, [path, ownerName]);
+
+  /** 点引用卡 / 「被引用」标记后正在闪的那条原消息 id（约 1.4s 后自动清掉） */
+  const [quoteHitId, setQuoteHitId] = useState<string | null>(null);
+  const quoteHitTimer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (quoteHitTimer.current) window.clearTimeout(quoteHitTimer.current);
+    },
+    [],
+  );
+  /** 滚到某条消息并让它闪一下（引用卡 → 原消息，或「被引用」标记 → 引用它的消息） */
+  const jumpToMessage = useCallback((targetId: string) => {
+    const rows = document.querySelectorAll<HTMLElement>('[data-msg-row]');
+    let row: HTMLElement | null = null;
+    rows.forEach((r) => {
+      if (r.getAttribute('data-msg-row') === targetId) row = r;
+    });
+    if (!row) return;
+    const reduce =
+      typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    (row as HTMLElement).scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+    setQuoteHitId(targetId);
+    if (quoteHitTimer.current) window.clearTimeout(quoteHitTimer.current);
+    quoteHitTimer.current = window.setTimeout(() => setQuoteHitId(null), 1400);
+  }, []);
 
   /* ---------------- A4 续接卡（主聊） ----------------
    * 返回页面时：有草稿或最后一条是 assistant → 消息区顶部弹「上次停在这里」。
@@ -2071,6 +2175,8 @@ export function ChatPage() {
         quote: q ?? undefined,
         voiceMs: res.ms > 0 ? res.ms : wav.ms,
         voiceUrl: res.url,
+        // 记下发送时的模式：这条语音及其回复以后都按它渲染
+        chatMode,
       };
       setReplyToId(null);
       setQuoteMsg(null);
@@ -2438,6 +2544,10 @@ export function ChatPage() {
     // 2026-12-20：开源汇总的「加到汇总 / 检查更新」已进本地意图（assistant.ts，await），
     // 所以「把这个加到开源汇总：<GitHub 地址>」在任何模式下都会确定性进「工作台 → 开源」，
     // 不再依赖模式和工具；专注 / 工具架（forceTools）照旧走 /api/chat/stream。
+    // 2026-12-20：助手回复记录「它所回应的那条用户消息」的对话模式（新消息=发送时的当前模式；
+    // 重写/回滚/编辑/继续等对旧消息的衍生也沿用旧消息的模式，保证同组消息渲染一致）。请求侧仍按当前模式，见 runStream。
+    const parentForMode = useChatStore.getState().conversation?.messages.find((x) => x.id === parentId);
+    const replyMode: ChatMode = parentForMode ? msgChatMode(parentForMode) : chatMode;
     const local = focusMode || userText.trim().startsWith('$') ? null : await matchLocalIntent(userText);
     if (local !== null) {
       const localId = uid();
@@ -2448,6 +2558,7 @@ export function ChatPage() {
         parentId,
         status: 'done',
         createdAt: Date.now(),
+        chatMode: replyMode,
       });
       // 本地意图的确定性回复也支持朗读（用户发语音 / 开了「每条都念」时）
       if (voiceReply) void attachVoiceReply(localId);
@@ -2462,6 +2573,7 @@ export function ChatPage() {
       parentId,
       status: 'streaming',
       createdAt: Date.now(),
+      chatMode: replyMode,
     });
     await runStream({ assistantId, context, userMessageId: parentId, documents, forceTools, voiceReply });
   };
@@ -2483,6 +2595,8 @@ export function ChatPage() {
       parentId: assistantMsg.id,
       status: 'streaming',
       createdAt: Date.now(),
+      // 续写沿用被续写那条回复的模式（旧消息无字段 → daily）
+      chatMode: msgChatMode(assistantMsg),
     });
     await runStream({
       assistantId,
@@ -2509,7 +2623,9 @@ export function ChatPage() {
     const parentIsAssistant = parentMsg?.role === 'assistant';
 
     // 复用 m：清掉旧错误文案与旧推理，回到 streaming（不新增节点）
-    await finalizeMessage(m.id, { content: '', reasoning: '', status: 'streaming' });
+    // 2026-12-20：重试沿用这条回复原本的模式（旧消息/无字段沿用父消息 → 都没有按 daily），不随当前全局模式变
+    const replyMode: ChatMode = m.chatMode ?? (parentMsg ? msgChatMode(parentMsg) : 'daily');
+    await finalizeMessage(m.id, { content: '', reasoning: '', status: 'streaming', chatMode: replyMode });
 
     try {
       // 幂等补建父 user 消息（父是 assistant 时，即「继续写」失败的重试，父消息本就在库里，不用补）
@@ -2679,6 +2795,8 @@ export function ChatPage() {
       createdAt: Date.now(),
       // 引用：贴在气泡上方那张灰底小卡片（微信同款），会随 meta 一起落库
       quote: quoteMsg ?? undefined,
+      // 记下发送时的模式：这条消息及其回复以后都按它渲染（切换按钮只影响之后的新消息）
+      chatMode,
       images: pendingImages.length
         ? pendingImages.map((i) => (direct ? i : { ...i, dataUrl: undefined }))
         : undefined,
@@ -2723,16 +2841,16 @@ export function ChatPage() {
     [input, latestMsgText, dietProfile],
   );
 
-  // 发送表情包：内置贴图只展示不触发回复；自定义图片贴图拉回 base64 发给模型，让模型看图接话
+  // 发送表情包：内置 emoji 贴图与自定义图片贴图都要触发角色回复（2026-12-20：只发表情包也要回复！）
   const sendSticker = async (key: string) => {
     if (busy) return;
     const conv = useChatStore.getState().conversation;
     if (!conv) return;
     const isImageUrl = key.startsWith('/') || key.startsWith('http');
 
-    // 内置 emoji：content 存 emoji，模型按文字理解，不主动回复
+    // 内置 emoji：content 存 emoji，模型按文字理解；2026-12-20 起和自定义图片贴图一样让角色接话（只回复一次）
     if (!isImageUrl) {
-      await appendMessage({
+      const userMsg: ChatMessage = {
         id: uid(),
         role: 'user',
         content: key,
@@ -2740,7 +2858,12 @@ export function ChatPage() {
         status: 'done',
         sticker: key,
         createdAt: Date.now(),
-      });
+        chatMode,
+      };
+      await appendMessage(userMsg);
+      // 与自定义图片贴图同一套上下文构造：当前活跃分支 + 这条贴图消息；parentId = 贴图消息 id
+      const base = conv.activeMessageId ? pathTo(conv, conv.activeMessageId).map(toPayload) : [];
+      await produceReply('[表情包]', userMsg.id, [...base, toPayload(userMsg)]);
       return;
     }
 
@@ -2765,6 +2888,7 @@ export function ChatPage() {
       status: 'done',
       sticker: key,
       createdAt: Date.now(),
+      chatMode,
       images: dataUrl ? [{ url: key, ...(direct ? { dataUrl } : {}) }] : undefined,
     };
     await appendMessage(userMsg);
@@ -2788,6 +2912,7 @@ export function ChatPage() {
       status: 'done',
       gift: { giftId: g.id, giftType: g.giftType, title: g.title },
       createdAt: Date.now(),
+      chatMode,
     };
     await appendMessage(userMsg);
     const base = conv.activeMessageId ? pathTo(conv, conv.activeMessageId).map(toPayload) : [];
@@ -3202,14 +3327,17 @@ export function ChatPage() {
             const prev = i > 0 ? path[i - 1] : null;
             const needDate = !prev || !isSameDay(prev.createdAt, m.createdAt);
             /**
-             * 分组时间戳（参考图那行「● 6/30 00:10:50」）：跨天、换人说话、
-             * 或间隔超过 5 分钟才重新打一次，避免每条气泡都挂一行时间。
+             * 组末时间戳（2026-12-20，task-48）：仍是「跨天、换人说话、或间隔超过 5 分钟」
+             * 才重新打一次（同组内不重复），但**落在该组最后一条消息上**——
+             * 下一条不存在 / 换人 / 跨天 / 间隔超 5 分钟，这条就是组末。
+             * 时间戳用这条组末消息自己的 `createdAt`，渲染在它气泡正下方并随气泡同侧对齐。
              */
+            const next = i + 1 < path.length ? path[i + 1] : null;
             const needStamp =
-              needDate ||
-              !prev ||
-              prev.role !== m.role ||
-              (m.createdAt ?? 0) - (prev.createdAt ?? 0) > 5 * 60_000;
+              !next ||
+              next.role !== m.role ||
+              !isSameDay(m.createdAt, next.createdAt) ||
+              (next.createdAt ?? 0) - (m.createdAt ?? 0) > 5 * 60_000;
             const siblings = m.parentId
               ? childrenOf(conversation!, m.parentId)
               : conversation!.messages.filter((x) => x.parentId === null);
@@ -3217,6 +3345,12 @@ export function ChatPage() {
             const myIdx = siblings.findIndex((s) => s.id === m.id);
             const isEditing = editingId === m.id;
             const menuOpen = menuForId === m.id;
+            /**
+             * 2026-12-20：每条消息按**它自己的**对话模式渲染（旧消息无字段 → 固定 daily）。
+             * 不再读当前全局 chatMode / chatStyleMode，所以点「私密⇄日常」切换后旧消息的气泡结构与
+             * 正文呈现方式完全不变，只有之后新发的消息按新模式渲染。
+             */
+            const msgMode = msgChatMode(m);
             /**
              * 即兴聊天模式下的「碎片流」：后端被要求一行一句，这里把每个非空行
              * 渲染成**一条独立气泡**，模拟微信里一条条往外蹦的节奏。
@@ -3230,12 +3364,12 @@ export function ChatPage() {
                 /```/.test(m.content ?? ''));
             const bubbleSegs =
               m.role === 'assistant' && !isEditing && !m.voiceMs && !m.sticker
-                ? chatMode === 'intimate'
+                ? msgMode === 'intimate'
                   ? m.content
                       .split(/\n{2,}/)
                       .map((s) => s.trim())
                       .filter(Boolean)
-                  : chatStyleMode === 'fragmented' && !isLongReply
+                  : !isLongReply
                     ? m.content
                         .split(/\n+/)
                         .map((s) => s.trim())
@@ -3270,7 +3404,12 @@ export function ChatPage() {
              * 这行本身就是思考链入口（一律可点，没留下思考过程时弹层里给空态说明）；
              * 流式期间自动变成「在想」+ 跳点。通话记录卡不挂这行（2026-10-29：通话不要思考链）。
              */
-            const groupStart = needStamp || !prev || prev.role !== m.role;
+            // 组首（「〉{称呼}想说」的位置）与时间戳解耦：组首仍是「首条/换人/跨天/间隔>5分钟」
+            const groupStart =
+              !prev ||
+              prev.role !== m.role ||
+              !isSameDay(prev.createdAt, m.createdAt) ||
+              (m.createdAt ?? 0) - (prev.createdAt ?? 0) > 5 * 60_000;
             const hasThought = !!m.reasoning?.trim() || m.status === 'streaming';
             const senderLabel =
               m.role === 'assistant' && groupStart && !isEditing && !m.call && hasThought ? (
@@ -3280,9 +3419,25 @@ export function ChatPage() {
                   onClick={() => setThoughtReasoning(m.reasoning ?? '')}
                 />
               ) : null;
+            /** 思考链内联块：助手消息最上面（默认展开，流式实时增长）；通话卡不挂思考链 */
+            const showThought = m.role === 'assistant' && hasThought && !isEditing && !m.call;
+            /** 引用关系：这条消息引用谁（quoteTargetId）/ 被谁引用（quotingIds） */
+            const quoteTargetId = quoteLinks.targets.get(m.id);
+            const quotingIds = quoteLinks.quotedBy.get(m.id) ?? [];
+            const quoteHit = quoteHitId === m.id;
+            /** 引用卡嵌在气泡内部顶部；礼物/任务/通话/代码卡/空气泡等非气泡形态仍挂 above 槽位 */
+            const quoteInBubble =
+              !!m.quote && !m.gift && !m.task && !m.call && !waitingFirstToken && !emptyFinished && !codeMessage;
 
             return (
-              <div key={m.id} className="flex flex-col" data-msg-row={m.id}>
+              <div
+                key={m.id}
+                className="flex flex-col"
+                data-msg-row={m.id}
+                data-chat-mode={msgMode}
+                data-quoted-origin={quotingIds.length > 0 ? '1' : undefined}
+                data-quote-hit={quoteHit ? '1' : undefined}
+              >
                 {/* 跨天：居中日期分隔（「6月30日 · 00:10」，两侧细线） */}
                 {needDate && (
                   <DateDivider label={`${fmtDateLabel(m.createdAt)} · ${fmtTime(m.createdAt)}`} />
@@ -3304,9 +3459,42 @@ export function ChatPage() {
                 >
                   <MsgRow
                     mine={m.role === 'user'}
+                    thought={
+                      showThought ? (
+                        <ThoughtInline
+                          text={m.reasoning ?? ''}
+                          streaming={m.status === 'streaming'}
+                          hasContent={!!m.content}
+                        />
+                      ) : null
+                    }
                     label={senderLabel}
                     stamp={needStamp && !waitingFirstToken ? <InlineStamp ts={m.createdAt} /> : null}
-                    above={m.quote ? <QuoteCard label={m.quote.label} /> : null}
+                    above={
+                      quotingIds.length > 0 || (m.quote && !quoteInBubble) ? (
+                        <>
+                          {quotingIds.length > 0 && (
+                            <button
+                              type="button"
+                              data-testid="quote-origin-mark"
+                              data-quote-origin-for={m.id}
+                              title={`这条消息被引用${quotingIds.length > 1 ? ` ${quotingIds.length} 次` : ''}，点击查看引用它的消息`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                jumpToMessage(quotingIds[0]);
+                              }}
+                              className={cn('chat-quote-origin', m.role === 'user' && 'chat-quote-origin--mine')}
+                            >
+                              <Quote aria-hidden />
+                              被引用{quotingIds.length > 1 ? ` ×${quotingIds.length}` : ''}
+                            </button>
+                          )}
+                          {m.quote && !quoteInBubble ? (
+                            <QuoteCard label={m.quote.label} targetId={quoteTargetId} onJump={jumpToMessage} />
+                          ) : null}
+                        </>
+                      ) : null
+                    }
                     below={m.inner ? <InnerNote text={m.inner} /> : null}
                     wide={!!codeMessage}
                   >
@@ -3368,7 +3556,10 @@ export function ChatPage() {
                               } as React.CSSProperties
                             }
                           >
-                            {!longChat ? <span className="whitespace-pre-wrap">{seg}</span> : <Markdown>{seg}</Markdown>}
+                            {si === 0 && m.quote ? (
+                              <QuoteCard label={m.quote.label} targetId={quoteTargetId} onJump={jumpToMessage} />
+                            ) : null}
+                            {msgMode !== 'intimate' ? <span className="whitespace-pre-wrap">{seg}</span> : <Markdown>{seg}</Markdown>}
                           </div>
                         ))}
                         <ArtifactChips content={m.content} onOpen={setArtifactOpen} />
@@ -3399,6 +3590,9 @@ export function ChatPage() {
                             : ({ '--foreground': 'var(--chat-ai-fg)', '--muted-foreground': 'var(--chat-meta)' } as React.CSSProperties)
                       }
                     >
+                      {/* 微信式引用：引用块嵌在这条消息气泡内部顶部（灰底小字，最多两行），
+                          引用内容直接跟着这条消息一起被看到；点它 → 跳到原消息并闪一下 */}
+                      {m.quote ? <QuoteCard label={m.quote.label} targetId={quoteTargetId} onJump={jumpToMessage} /> : null}
                       {isEditing ? (
                         <div className="flex flex-col gap-2">
                           <textarea
@@ -3443,10 +3637,11 @@ export function ChatPage() {
                           text={m.content}
                           url={m.voiceUrl}
                           autoPlay={m.role === 'assistant' && m.id === autoPlayVoiceId}
+                          role={m.role}
                         />
                       ) : m.role === 'assistant' ? (
                         <>
-                          <AssistantBody content={m.content} streaming={m.status === 'streaming'} owner={ownerName} plain={!longChat && !isLongReply} />
+                          <AssistantBody content={m.content} streaming={m.status === 'streaming'} owner={ownerName} plain={msgMode !== 'intimate' && !isLongReply} />
                           <ArtifactChips content={m.content} onOpen={setArtifactOpen} />
                         </>
                       ) : m.sticker ? (
@@ -3602,6 +3797,7 @@ export function ChatPage() {
                     <MenuAction
                       icon={<Copy className="h-3.5 w-3.5" />}
                       label="复制消息"
+                      testid="chat-menu-copy"
                       onClick={() => {
                         closeMenu();
                         void copyText(m);
@@ -3707,6 +3903,7 @@ export function ChatPage() {
                     <MenuAction
                       icon={<Quote className="h-3.5 w-3.5" />}
                       label="引用"
+                      testid="chat-menu-quote"
                       onClick={() => {
                         closeMenu();
                         startQuote(m);
@@ -4108,7 +4305,7 @@ export function ChatPage() {
                       void send();
                     }
                   }}
-                  placeholder={replyToId ? '回复这条消息…（Enter 换行）' : '说点什么…（Enter 换行，点右边发送）'}
+                  placeholder="今天想说点什么..."
                   className="max-h-[128px] min-h-[36px] min-w-0 flex-1 resize-none bg-transparent py-1.5 text-[15px] leading-[1.45] text-foreground outline-none placeholder:text-chat-meta"
                 />
               )}

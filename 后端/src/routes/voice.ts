@@ -28,8 +28,15 @@ import { isMp3Buffer, mp3DurationSec } from '../radio/mp3.js';
 
 const MAX_UPLOAD_BYTES = 24 * 1024 * 1024;
 const TRANSCRIBE_BODY_LIMIT = 34 * 1024 * 1024;
-/** 聊天朗读文本上限：超过按句号/问号/叹号/换行在 2500–3000 字之间找切点，只读前 3000 字。 */
-const CHAT_TTS_MAX_CHARS = 3000;
+/** 聊天朗读文本上限：助手长回复（几百到几千字）要能整条读出来，不再 3000 字就砍。
+ *  6000 字 ≈ 20 多分钟语音；确实超过才按句末标点截断（truncated: true）。 */
+const CHAT_TTS_MAX_CHARS = 6000;
+/** 分块大小：每块 ≤ 400 字单独合成，再按顺序拼成一个 mp3 —— 长文本不截断、单块失败可重试、总耗时可控。 */
+const CHAT_TTS_CHUNK_CHARS = 400;
+/** 单块合成超时（毫秒）；可用 VOICE_TTS_CHUNK_TIMEOUT_MS 覆盖。 */
+const CHAT_TTS_CHUNK_TIMEOUT_MS = 30_000;
+/** 单块最多尝试次数（第 1 次 + 瞬时失败重试 1 次）；MiniMax 业务错误不重试。 */
+const CHAT_TTS_MAX_ATTEMPTS = 2;
 
 const AUDIO_MIME: Record<string, string> = {
   'audio/wav': 'wav',
@@ -90,7 +97,7 @@ export function wavDurationMs(buf: Buffer): number | null {
   return null;
 }
 
-/** 朗读文本截断：≤ 上限原样；否则在 [2500,3000] 内找最后一个句末标点/换行切。 */
+/** 朗读文本截断：≤ 上限原样；否则在 [80% 上限, 上限] 内找最后一个句末标点/换行切。 */
 export function truncateForSpeech(text: string, max = CHAT_TTS_MAX_CHARS): { text: string; truncated: boolean } {
   const trimmed = String(text ?? '').trim();
   if (trimmed.length <= max) return { text: trimmed, truncated: false };
@@ -115,6 +122,96 @@ export function truncateForSpeech(text: string, max = CHAT_TTS_MAX_CHARS): { tex
   return { text: head.slice(0, cut).trimEnd(), truncated: true };
 }
 
+/**
+ * 把要朗读的长文本切成 ≤ maxChars 的若干块：优先在句末标点切，其次逗号/顿号/冒号/空白，最后硬切；
+ * 不会把代理对（emoji 等）劈成两半。短文本原样返回一块（不改动原有单块请求的文本）。
+ * 注意：与 httpTts.splitHttpChunks 不同，这里保留原文空白/换行（朗读节奏）且只在超长时启用。
+ */
+export function splitSpeechChunks(text: string, maxChars = CHAT_TTS_CHUNK_CHARS): string[] {
+  const clean = String(text ?? '').trim();
+  if (!clean) return [];
+  const rawLimit = Number.isFinite(maxChars) ? Math.floor(maxChars) : CHAT_TTS_CHUNK_CHARS;
+  const limit = Math.max(20, rawLimit);
+  if (clean.length <= limit) return [clean];
+  const hard = /[。！？!?…；;，,、\n]/;
+  const soft = /[，,、：:\s]/;
+  const chunks: string[] = [];
+  let rest = clean;
+  while (rest.length > limit) {
+    let cut = -1;
+    for (let i = limit; i > Math.floor(limit * 0.5); i--) {
+      if (hard.test(rest[i - 1])) {
+        cut = i;
+        break;
+      }
+    }
+    if (cut < 0) {
+      for (let i = limit; i > Math.floor(limit * 0.5); i--) {
+        if (soft.test(rest[i - 1])) {
+          cut = i;
+          break;
+        }
+      }
+    }
+    if (cut < 0) cut = limit;
+    // 不把代理对（emoji 等）劈成两半
+    if (cut > 1) {
+      const code = rest.charCodeAt(cut - 1);
+      if (code >= 0xd800 && code <= 0xdbff) cut -= 1;
+    }
+    const piece = rest.slice(0, cut).trim();
+    if (piece) chunks.push(piece);
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) chunks.push(rest);
+  return chunks;
+}
+
+/**
+ * 去掉一段 mp3 自带的 ID3v2 头 / ID3v1 尾，只保留音频帧，方便多段无缝拼成一个 mp3。
+ * 不是 ID3 开头、或去掉后不像 mp3 帧就原样返回（不破坏原有单块数据）。
+ */
+function mp3AudioPayload(buf: Buffer): Buffer {
+  let start = 0;
+  if (buf.length >= 10 && buf.toString('latin1', 0, 3) === 'ID3') {
+    const size = ((buf[6] & 0x7f) << 21) | ((buf[7] & 0x7f) << 14) | ((buf[8] & 0x7f) << 7) | (buf[9] & 0x7f);
+    const footer = (buf[5] & 0x10) !== 0 ? 10 : 0;
+    const off = 10 + size + footer;
+    if (off < buf.length) start = off;
+  }
+  let end = buf.length;
+  if (end - start > 128 && buf.toString('latin1', end - 128, end - 125) === 'TAG') end -= 128;
+  if (start === 0 && end === buf.length) return buf;
+  const payload = buf.subarray(start, end);
+  if (payload.length < 100 || payload[0] !== 0xff || (payload[1] & 0xe0) !== 0xe0) return buf;
+  return payload;
+}
+
+/** 分块合成的单块重试策略：网络错误 / 超时 / 5xx / 非 JSON / 空音频可以重试；MiniMax 业务错误（key、参数不对）不重试。 */
+function isRetryableTtsError(err: unknown): boolean {
+  const msg = String((err as Error)?.message ?? err);
+  if (/业务错误|未配置|文本为空|不合法|格式异常/.test(msg)) return false;
+  return true;
+}
+
+/**
+ * 聊天 TTS 的超时预算：单块默认 30s；整次默认 ≥60s 且随分块数放宽（块数×单块超时+15s），
+ * VOICE_TTS_TIMEOUT_MS 显式配置时按配置值作为总预算（兼容旧部署）。
+ */
+function chatTtsBudget(chunkCount: number): { chunkMs: number; totalMs: number } {
+  const chunkEnv = Number(process.env.VOICE_TTS_CHUNK_TIMEOUT_MS ?? CHAT_TTS_CHUNK_TIMEOUT_MS);
+  const chunkMs = Number.isFinite(chunkEnv) && chunkEnv > 0 ? Math.max(3000, Math.round(chunkEnv)) : CHAT_TTS_CHUNK_TIMEOUT_MS;
+  const totalEnvRaw = process.env.VOICE_TTS_TIMEOUT_MS;
+  const totalEnv = totalEnvRaw === undefined || totalEnvRaw === '' ? NaN : Number(totalEnvRaw);
+  const totalMs =
+    Number.isFinite(totalEnv) && totalEnv > 0
+      ? Math.max(3000, Math.round(totalEnv))
+      : Math.max(60_000, chunkMs * Math.max(1, chunkCount) + 15_000);
+  return { chunkMs, totalMs };
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 export async function voiceRoutes(app: FastifyInstance): Promise<void> {
   /** 能力探测（不含任何密钥）：前端/QA 可确认聊天语音是否可用。 */
   app.get('/voice/status', async (_req, reply) => {
@@ -126,6 +223,7 @@ export async function voiceRoutes(app: FastifyInstance): Promise<void> {
       asrModel: minimaxAsrModel(),
       dir: path.basename(voiceNotesDir()),
       maxChars: CHAT_TTS_MAX_CHARS,
+      chunkChars: CHAT_TTS_CHUNK_CHARS,
     });
   });
 
@@ -242,51 +340,85 @@ export async function voiceRoutes(app: FastifyInstance): Promise<void> {
     const hash = crypto.createHash('sha1').update(`chat-voice|${model}|${voice}|${text}`).digest('hex');
     const fname = `${hash}.mp3`;
     const full = path.join(dir, fname);
+    const chunks = splitSpeechChunks(text);
     try {
       if (fs.existsSync(full)) {
         const existed = fs.readFileSync(full);
         if (isMp3Buffer(existed)) {
           const ms = Math.max(300, Math.round(mp3DurationSec(existed) * 1000) || 1000);
-          reply.send({ ok: true, provider: 'minimax', url: `/api/voice/files/${fname}`, ext: 'mp3', mime: 'audio/mpeg', size: existed.length, ms, voice, model, cached: true, truncated });
+          reply.send({ ok: true, provider: 'minimax', url: `/api/voice/files/${fname}`, ext: 'mp3', mime: 'audio/mpeg', size: existed.length, ms, voice, model, cached: true, truncated, chunks: chunks.length });
           return;
         }
       }
     } catch {
       /* 缓存坏了就重新合成 */
     }
-    let result;
+    // 长文本分块合成：每块 ≤ CHAT_TTS_CHUNK_CHARS 字、单独超时、瞬时失败重试一次；最后按顺序拼成一个 mp3。
+    // 短文本（≤ 一块）仍是原来的单次请求，请求体 / 缓存 / 耗时不变。
+    const multi = chunks.length > 1;
+    const { chunkMs, totalMs } = chatTtsBudget(chunks.length);
+    const startedAt = Date.now();
+    const parts: Buffer[] = [];
     try {
-      const timeout = Number(process.env.VOICE_TTS_TIMEOUT_MS ?? 60_000);
-      result = await synthesizeMinimaxMp3(text, {
-        voice,
-        model,
-        timeoutMs: Number.isFinite(timeout) && timeout > 0 ? Math.max(3000, Math.round(timeout)) : 60_000,
-      });
+      for (let i = 0; i < chunks.length; i++) {
+        let lastErr: unknown;
+        let ok = false;
+        for (let attempt = 1; attempt <= CHAT_TTS_MAX_ATTEMPTS && !ok; attempt++) {
+          const remaining = totalMs - (Date.now() - startedAt);
+          if (remaining < 1000) {
+            lastErr = new Error(`MiniMax TTS 超时（总预算 ${Math.round(totalMs / 1000)}s，已合成 ${i}/${chunks.length} 段）`);
+            break;
+          }
+          try {
+            const r = await synthesizeMinimaxMp3(chunks[i], {
+              voice,
+              model,
+              timeoutMs: Math.min(chunkMs, remaining),
+            });
+            // 多段拼接时逐块去掉 ID3 头/尾，避免中间夹着 ID3 标签让部分播放器卡顿或算短时长；单块保持原样。
+            parts.push(multi ? mp3AudioPayload(r.audio) : r.audio);
+            ok = true;
+          } catch (err) {
+            lastErr = err;
+            // 瞬时失败（网络/超时/5xx/坏响应）隔一会儿重试一次；MiniMax 业务错误立刻失败
+            if (attempt < CHAT_TTS_MAX_ATTEMPTS && isRetryableTtsError(err)) await sleep(250);
+            else break;
+          }
+        }
+        if (!ok) throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+      }
     } catch (err) {
       const detail = String((err as Error)?.message ?? err).slice(0, 160);
-      req.log.warn({ err: detail }, '[voice] MiniMax TTS 失败');
+      req.log.warn({ err: detail, chunks: chunks.length }, '[voice] MiniMax TTS 失败');
       reply.code(502).send({ error: `语音合成失败：${detail}` });
       return;
     }
+    const audio = parts.length === 1 ? parts[0] : Buffer.concat(parts);
+    if (!isMp3Buffer(audio)) {
+      req.log.warn({ bytes: audio.length, chunks: chunks.length }, '[voice] TTS 分块拼接结果不是有效 mp3');
+      reply.code(502).send({ error: '语音合成失败：分块拼接结果不是有效 mp3' });
+      return;
+    }
     try {
-      fs.writeFileSync(full, result.audio);
+      fs.writeFileSync(full, audio);
     } catch (err) {
       req.log.warn({ err: String((err as Error)?.message ?? err) }, '[voice] 写入语音失败');
     }
-    const ms = Math.max(300, Math.round(mp3DurationSec(result.audio) * 1000) || 1000);
+    const ms = Math.max(300, Math.round(mp3DurationSec(audio) * 1000) || 1000);
     reply.send({
       ok: true,
       provider: 'minimax',
       url: `/api/voice/files/${fname}`,
       ext: 'mp3',
       mime: 'audio/mpeg',
-      size: result.audio.length,
+      size: audio.length,
       ms,
-      voice: result.voice,
-      model: result.model,
+      voice,
+      model,
       cached: false,
       truncated,
-      elapsedMs: result.elapsedMs,
+      chunks: chunks.length,
+      elapsedMs: Date.now() - startedAt,
     });
   });
 

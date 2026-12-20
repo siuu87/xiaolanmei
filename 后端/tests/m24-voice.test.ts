@@ -1,8 +1,9 @@
 // 聊天双向语音（2026-12-20）离线单测：不联网，用本机 mock HTTP 模拟 MiniMax t2a_v2 与 speech_to_text。
-//   - wavDurationMs / truncateForSpeech / mimeToExt；
+//   - wavDurationMs / truncateForSpeech / splitSpeechChunks / mimeToExt；
 //   - transcribeMinimaxAudio：multipart(model+file)、Bearer、响应解析、业务错误；
 //   - /api/voice/status、/api/voice/transcribe、/api/voice/tts、/api/voice/files/:name（Fastify inject）；
-//   - 音色 baiqi_8787（用户纠正：它是 voice_id 不是 GroupId），VOICE_TTS_VOICE 可覆盖，缓存 key / 命中 / 截断 / 缺 key / 上游失败。
+//   - 音色 baiqi_8787（用户纠正：它是 voice_id 不是 GroupId），VOICE_TTS_VOICE 可覆盖，缓存 key / 命中 / 截断 / 缺 key / 上游失败；
+//   - 长文本分块合成：每块 ≤400 字逐块请求、按顺序拼成一个完整 mp3、时长按总帧数算、单块瞬时失败重试、ID3 头剥离、缓存命中。
 import './_setup.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +21,7 @@ import {
   transcribeMinimaxAudio,
 } from '../src/radio/minimaxAsr.js';
 import { MINIMAX_DEFAULT_VOICE } from '../src/radio/minimaxTts.js';
-import { truncateForSpeech, voiceNotesDir, voiceRoutes, wavDurationMs } from '../src/routes/voice.js';
+import { splitSpeechChunks, truncateForSpeech, voiceNotesDir, voiceRoutes, wavDurationMs } from '../src/routes/voice.js';
 
 /** 构造 MiniMax 风格 CBR MP3 帧：MPEG1 Layer III / 128kbps / 32kHz / mono，每帧 576 字节（1 帧≈0.036s）。 */
 function makeMp3(frames: number): Buffer {
@@ -75,8 +76,8 @@ function withEnv<T>(patch: Record<string, string | undefined>, fn: () => T | Pro
 }
 
 /** mock MiniMax 上游（既当 TTS 又当 ASR），记录请求。 */
-function startMock(): Promise<{ server: http.Server; base: string; state: { mode: string; reqs: { url: string; auth: string; ctype: string; body: string; text: string }[] } }> {
-  const state = { mode: 'ok', reqs: [] as { url: string; auth: string; ctype: string; body: string; text: string }[] };
+function startMock(): Promise<{ server: http.Server; base: string; state: { mode: string; flakyLeft: number; reqs: { url: string; auth: string; ctype: string; body: string; text: string }[] } }> {
+  const state = { mode: 'ok', flakyLeft: 0, reqs: [] as { url: string; auth: string; ctype: string; body: string; text: string }[] };
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c) => chunks.push(c as Buffer));
@@ -90,6 +91,30 @@ function startMock(): Promise<{ server: http.Server; base: string; state: { mode
       }
       if (state.mode === 'ttsBizError') {
         res.end(JSON.stringify({ base_resp: { status_code: 1004, status_msg: 'token not match group' } }));
+        return;
+      }
+      if (state.mode === 'ttsFlaky' && state.flakyLeft > 0) {
+        // 模拟上游瞬时故障（503 + HTML 非 JSON）：应被重试，而不是让整条长语音失败
+        state.flakyLeft -= 1;
+        res.statusCode = 503;
+        res.setHeader('content-type', 'text/html');
+        res.end('<html><body>503 Service Temporarily Unavailable</body></html>');
+        return;
+      }
+      if (state.mode === 'ttsId3') {
+        // 模拟真实 MiniMax：每块 mp3 自带 ID3v2 头（40 字节标签体），分块拼接前应逐块剥掉
+        const tagSize = 40;
+        const tag = Buffer.alloc(10 + tagSize);
+        tag.write('ID3', 0, 'latin1');
+        tag[3] = 3;
+        tag[4] = 0;
+        tag[5] = 0;
+        tag[6] = 0;
+        tag[7] = 0;
+        tag[8] = 0;
+        tag[9] = tagSize;
+        tag.fill(0x41, 10);
+        res.end(JSON.stringify({ base_resp: { status_code: 0, status_msg: 'success' }, data: { audio: Buffer.concat([tag, MP3]).toString('hex') } }));
         return;
       }
       if ((req.url || '').startsWith('/asr')) {
@@ -117,12 +142,28 @@ test('m24-voice: wavDurationMs / truncateForSpeech / mimeToExt / 配置', () => 
   assert.deepEqual(truncateForSpeech(''), { text: '', truncated: false });
   const short = '今天也辛苦啦。'.repeat(100); // 700 字
   assert.equal(truncateForSpeech(short).truncated, false);
-  const long = '今天也辛苦啦。'.repeat(600); // 4200 字
+  const mid = '今天也辛苦啦。'.repeat(600); // 4200 字：现在低于 6000 上限，不再截断
+  assert.deepEqual(truncateForSpeech(mid), { text: mid, truncated: false });
+  const long = '今天也辛苦啦。'.repeat(900); // 6300 字
   const t = truncateForSpeech(long);
   assert.equal(t.truncated, true);
-  assert.ok(t.text.length <= 3000 && t.text.length >= 2400, `切点应落在 80%–100%（实际 ${t.text.length}）`);
+  assert.ok(t.text.length <= 6000 && t.text.length >= 4800, `切点应落在 80%–100%（实际 ${t.text.length}）`);
   assert.ok(t.text.endsWith('。'), '优先在句末标点切');
-  assert.equal(truncateForSpeech('a'.repeat(3500)).text.length, 3000, '无标点硬切到 3000');
+  assert.equal(truncateForSpeech('a'.repeat(6500)).text.length, 6000, '无标点硬切到 6000');
+
+  // splitSpeechChunks：短文本原样一块；长文本按句末标点切、每块 ≤ 上限、拼起来不丢字；无标点硬切；不劈开 emoji 代理对
+  assert.deepEqual(splitSpeechChunks('  晚安。  '), ['晚安。']);
+  assert.deepEqual(splitSpeechChunks(''), []);
+  const parts = splitSpeechChunks('今天也辛苦啦。'.repeat(100), 400); // 700 字
+  assert.equal(parts.length, 2);
+  assert.ok(parts.every((c) => c.length > 0 && c.length <= 400), `每块 ≤400（实际 ${parts.map((c) => c.length).join('/')}）`);
+  assert.equal(parts.join(''), '今天也辛苦啦。'.repeat(100), '按句末标点切、不丢字');
+  assert.deepEqual(splitSpeechChunks('a'.repeat(900), 400).map((c) => c.length), [400, 400, 100], '无标点硬切');
+  assert.equal(splitSpeechChunks('a'.repeat(900), 400).join(''), 'a'.repeat(900));
+  const emojiText = '哈'.repeat(399) + '😀😀😀' + '。'.repeat(10); // 415 字，切点正好落在 emoji 高代理位
+  const emojiChunks = splitSpeechChunks(emojiText, 400);
+  assert.equal(emojiChunks.join(''), emojiText);
+  assert.ok(emojiChunks.every((c) => !/[\uD800-\uDBFF]$/.test(c) && !/^[\uDC00-\uDFFF]/.test(c)), '不劈开 emoji 代理对');
 
   assert.equal(mimeToExt('audio/wav'), 'wav');
   assert.equal(mimeToExt('audio/wav;codecs=1'), 'wav');
@@ -197,7 +238,8 @@ test('m24-voice: /api/voice/* 路由（transcribe / tts / files / status / 错�
       assert.equal(std.voice, 'baiqi_8787');
       assert.equal(std.model, 'speech-02-turbo');
       assert.equal(std.asrModel, 'asr-1.0');
-      assert.equal(std.maxChars, 3000);
+      assert.equal(std.maxChars, 6000);
+      assert.equal(std.chunkChars, 400);
       assert.ok(!JSON.stringify(std).includes('sk-test-voice'), '不泄露 key');
 
       // transcribe：wav base64 → 200 + 文件可回读
@@ -250,6 +292,7 @@ test('m24-voice: /api/voice/* 路由（transcribe / tts / files / status / 错�
       assert.equal(t1.model, 'speech-02-turbo');
       assert.equal(t1.cached, false);
       assert.equal(t1.truncated, false);
+      assert.equal(t1.chunks, 1, '短文本仍单块合成');
       assert.ok(t1.ms >= 800 && t1.ms <= 1000, `ms 由 mp3 帧时长推算（实际 ${t1.ms}）`);
       const lastTts = mock.state.reqs[mock.state.reqs.length - 1];
       assert.equal(lastTts.url, '/tts');
@@ -270,6 +313,7 @@ test('m24-voice: /api/voice/* 路由（transcribe / tts / files / status / 错�
       const t2 = tr2.json();
       assert.equal(t2.cached, true);
       assert.equal(t2.url, t1.url);
+      assert.equal(t2.chunks, 1);
       assert.equal(mock.state.reqs.length, nReq, '缓存命中不请求上游');
 
       // voice 覆盖 + VOICE_TTS_VOICE 覆盖
@@ -278,13 +322,98 @@ test('m24-voice: /api/voice/* 路由（transcribe / tts / files / status / 错�
       assert.equal(tr3.json().voice, 'custom_voice_2');
       assert.equal(JSON.parse(mock.state.reqs[mock.state.reqs.length - 1].text).voice_setting.voice_id, 'custom_voice_2');
 
-      // 超长文本 → 截断后合成，truncated=true，上游收到 ≤3000 字
-      const longText = '愿今晚的月光轻轻落在你的窗台。'.repeat(260); // 4160 字
+      // 每次运行用唯一尾注，避免上一轮遗留/并发测试的缓存文件影响断言
+      const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      // 长文本（3900 字 + 唯一尾注；原 3000 上限会截断）→ 不再截断：切成多块（每块 ≤400 字）逐块合成，按顺序拼成一个完整 mp3
+      const longText = '愿今晚的月光轻轻落在你的窗台。'.repeat(260) + `（长文${nonce}）`; // 15 字×260 + 尾注
+      const longChunks = splitSpeechChunks(longText);
+      assert.ok(longChunks.length >= 10, `3900+ 字应切成 ≥10 块（实际 ${longChunks.length}）`);
+      assert.ok(longChunks.every((c) => c.length <= 400), '每块 ≤400 字');
+      assert.equal(longChunks.join(''), longText, '分块拼起来不丢字');
+      const longHash = crypto.createHash('sha1').update(`chat-voice|speech-02-turbo|baiqi_8787|${longText}`).digest('hex');
+      const nBeforeLong = mock.state.reqs.length;
       const tr4 = await app.inject({ method: 'POST', url: '/api/voice/tts', payload: { text: longText } });
       assert.equal(tr4.statusCode, 200, tr4.body);
-      assert.equal(tr4.json().truncated, true);
-      const sentText = JSON.parse(mock.state.reqs[mock.state.reqs.length - 1].text).text;
-      assert.ok(sentText.length <= 3000 && sentText.length >= 2400, `上游收到 ${sentText.length} 字`);
+      const t4 = tr4.json();
+      assert.equal(t4.ok, true);
+      assert.equal(t4.truncated, false, '3900 字不再截断');
+      assert.equal(t4.chunks, longChunks.length);
+      assert.equal(t4.url, `/api/voice/files/${longHash}.mp3`);
+      assert.equal(t4.cached, false);
+      assert.equal(t4.size, MP3.length * longChunks.length, '多块 mp3 按顺序拼接');
+      assert.equal(t4.ms, 900 * longChunks.length, '时长按整条拼接后的 mp3 真实帧数计算（每块 0.9s）');
+      const longReqs = mock.state.reqs.slice(nBeforeLong);
+      assert.equal(longReqs.length, longChunks.length, '逐块请求上游');
+      const longBodies = longReqs.map((r) => JSON.parse(r.text));
+      assert.ok(longBodies.every((b) => b.text.length > 0 && b.text.length <= 400), '每块上游文本 ≤400 字');
+      assert.equal(longBodies.map((b) => b.text).join(''), longText, '分块拼接还原全文、不丢字');
+      assert.ok(longBodies.every((b) => b.voice_setting.voice_id === 'baiqi_8787' && b.model === 'speech-02-turbo'));
+      const gfLong = await app.inject({ method: 'GET', url: t4.url });
+      assert.equal(gfLong.statusCode, 200);
+      assert.deepEqual(gfLong.rawPayload, Buffer.concat(Array.from({ length: longChunks.length }, () => MP3)), '落盘文件 = 各块按序拼接');
+      // 同一长文本再次请求 → 缓存命中，不再请求上游
+      const nAfterLong = mock.state.reqs.length;
+      const tr4b = await app.inject({ method: 'POST', url: '/api/voice/tts', payload: { text: longText } });
+      assert.equal(tr4b.statusCode, 200, tr4b.body);
+      assert.equal(tr4b.json().cached, true);
+      assert.equal(tr4b.json().chunks, longChunks.length);
+      assert.equal(tr4b.json().ms, t4.ms);
+      assert.equal(tr4b.json().size, t4.size);
+      assert.equal(mock.state.reqs.length, nAfterLong, '长文本缓存命中不请求上游');
+
+      // 分块合成时某块瞬时失败（503 + HTML 非 JSON）→ 自动重试该块，最终仍完整成功
+      const flakyText = '瞬时失败重试。'.repeat(60) + `（重试${nonce}）`; // 420 字 + 尾注 → 2 块
+      assert.equal(splitSpeechChunks(flakyText).length, 2);
+      const flakyHash = crypto.createHash('sha1').update(`chat-voice|speech-02-turbo|baiqi_8787|${flakyText}`).digest('hex');
+      mock.state.mode = 'ttsFlaky';
+      mock.state.flakyLeft = 1;
+      const nBeforeFlaky = mock.state.reqs.length;
+      const trFlaky = await app.inject({ method: 'POST', url: '/api/voice/tts', payload: { text: flakyText } });
+      mock.state.mode = 'ok';
+      assert.equal(trFlaky.statusCode, 200, trFlaky.body);
+      const tf = trFlaky.json();
+      assert.equal(tf.ok, true);
+      assert.equal(tf.truncated, false);
+      assert.equal(tf.chunks, 2);
+      assert.equal(tf.size, MP3.length * 2);
+      assert.equal(tf.ms, 1800);
+      assert.equal(mock.state.reqs.length - nBeforeFlaky, 3, '第一块失败 1 次 + 重试成功 + 第二块成功 = 3 次上游请求');
+      assert.equal(fs.existsSync(path.join(dir, `${flakyHash}.mp3`)), true, '重试成功后落盘');
+
+      // 每块自带 ID3v2 头（贴近真实 MiniMax 响应）→ 拼接前逐块剥离标签，只保留音频帧
+      const taggedText = '带标签的分块语音。'.repeat(60) + `（标签${nonce}）`; // 540 字 + 尾注 → 2 块
+      assert.equal(splitSpeechChunks(taggedText).length, 2);
+      mock.state.mode = 'ttsId3';
+      const trTagged = await app.inject({ method: 'POST', url: '/api/voice/tts', payload: { text: taggedText } });
+      mock.state.mode = 'ok';
+      assert.equal(trTagged.statusCode, 200, trTagged.body);
+      const tt2 = trTagged.json();
+      assert.equal(tt2.chunks, 2);
+      assert.equal(tt2.size, MP3.length * 2, 'ID3 头被剥离，不带进拼接结果');
+      assert.equal(tt2.ms, 1800, '剥离标签后按纯音频帧算时长');
+      const gfTagged = await app.inject({ method: 'GET', url: tt2.url });
+      assert.deepEqual(gfTagged.rawPayload, Buffer.concat([MP3, MP3]), '落盘文件 = 纯音频帧拼接');
+
+      // 超过 6000 字上限（6300 字）→ 按句末标点截断到 ≤6000 字，只合成截断后的全文，truncated=true
+      const hugeText = `（${nonce}）` + '今天也辛苦啦。'.repeat(900); // 21 字 + 6300 字 = 6321 字
+      const hugeExpected = truncateForSpeech(hugeText);
+      const hugeChunks = splitSpeechChunks(hugeExpected.text);
+      assert.equal(hugeExpected.truncated, true);
+      assert.ok(hugeChunks.length >= 15, `截断后约 6000 字应分为 ≥15 块（实际 ${hugeChunks.length}）`);
+      const nBeforeHuge = mock.state.reqs.length;
+      const trHuge = await app.inject({ method: 'POST', url: '/api/voice/tts', payload: { text: hugeText } });
+      assert.equal(trHuge.statusCode, 200, trHuge.body);
+      const th = trHuge.json();
+      assert.equal(th.truncated, true);
+      assert.equal(th.chunks, hugeChunks.length);
+      const hugeReqs = mock.state.reqs.slice(nBeforeHuge);
+      assert.equal(hugeReqs.length, hugeChunks.length);
+      const hugeJoined = hugeReqs.map((r) => JSON.parse(r.text).text).join('');
+      assert.equal(hugeJoined, hugeExpected.text, '只合成截断后的文本');
+      assert.ok(hugeJoined.length <= 6000 && hugeJoined.length >= 4800, `上游共收到 ${hugeJoined.length} 字（截断后）`);
+      assert.ok(hugeJoined.endsWith('。'), '优先在句末标点切');
+      assert.equal(th.size, MP3.length * hugeChunks.length);
+      assert.equal(th.ms, 900 * hugeChunks.length);
 
       // 上游业务错误 → 502，不落盘
       mock.state.mode = 'ttsBizError';

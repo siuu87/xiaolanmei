@@ -5,6 +5,7 @@
  *    → MiniMax ASR（asr-1.0）转文字；返回 `{ text, url, ms }`，用户消息带 `voiceUrl/voiceMs` 与转写正文。
  *  - 他发语音：助手回复正文 → `POST /api/voice/tts`
  *    → MiniMax TTS（speech-02-turbo / 音色 baiqi_8787，用户指定）；返回 `{ url, ms }` 挂进 assistant 消息 meta。
+ *    长回复由服务端按 ≤400 字分块合成并拼成一整条 mp3（`chunks` 为块数，`ms` 为整条真实时长），请求不设前端超时。
  *
  * 两个接口都只在服务端读 `MINIMAX_API_KEY`，前端拿不到任何密钥。
  */
@@ -19,6 +20,8 @@ export interface VoiceStatus {
   asrModel: string;
   dir: string;
   maxChars: number;
+  /** 长文本分块大小（字/块）；旧后端可能没有此字段 */
+  chunkChars?: number;
 }
 
 export interface VoiceTranscribeResult {
@@ -48,6 +51,8 @@ export interface VoiceTtsResult {
   model: string;
   cached?: boolean;
   truncated?: boolean;
+  /** 本次合成用了多少块（长文本 >1；旧后端可能没有此字段） */
+  chunks?: number;
   elapsedMs?: number;
 }
 
