@@ -18,6 +18,7 @@ import time
 import uuid
 import wave
 from dataclasses import dataclass, field
+from urllib.parse import parse_qs, urlparse
 
 import aiohttp
 
@@ -36,6 +37,14 @@ ASR_KEY = os.getenv("PAIVOICE_ASR_API_KEY") or os.getenv("GROQ_API_KEY", "")
 TTS_KEY = os.getenv("PAIVOICE_TTS_API_KEY") or os.getenv("ELEVENLABS_API_KEY", "")
 GROQ_MODEL = os.getenv("PAIVOICE_GROQ_ASR_MODEL", "whisper-large-v3-turbo")
 ELEVEN_VOICE = os.getenv("PAIVOICE_ELEVEN_VOICE_ID", "")
+# MiniMax 语音（2026-12-20）：和聊天语音同一把 key / 同一个音色 baiqi_8787。
+# 新版 sk-api- key 只认 Authorization: Bearer，不要带 GroupId 查询参数（会 1004 token not match group）。
+MINIMAX_KEY = os.getenv("PAIVOICE_MINIMAX_API_KEY") or os.getenv("MINIMAX_API_KEY", "")
+MINIMAX_BASE = (os.getenv("PAIVOICE_MINIMAX_BASE_URL") or os.getenv("MINIMAX_BASE_URL") or "https://api.minimaxi.com").rstrip("/")
+MINIMAX_ASR_MODEL = os.getenv("PAIVOICE_MINIMAX_ASR_MODEL") or os.getenv("MINIMAX_ASR_MODEL") or "asr-1.0"
+MINIMAX_TTS_MODEL = os.getenv("PAIVOICE_MINIMAX_TTS_MODEL") or os.getenv("MINIMAX_TTS_MODEL") or "speech-02-turbo"
+MINIMAX_VOICE = os.getenv("PAIVOICE_MINIMAX_VOICE_ID") or "baiqi_8787"
+MINIMAX_TIMEOUT = float(os.getenv("PAIVOICE_MINIMAX_TIMEOUT_SECONDS", "30"))
 ADAPTER_URL = os.getenv("PAIVOICE_ADAPTER_URL", "")
 ADAPTER_TOKEN = os.getenv("PAIVOICE_ADAPTER_TOKEN", "")
 MAX_TURN_SECONDS = int(os.getenv("PAIVOICE_MAX_TURN_SECONDS", "60"))
@@ -57,6 +66,22 @@ async def transcribe(http: aiohttp.ClientSession, pcm: bytes) -> str:
     """Return text only. Provider errors are intentionally safe to show."""
     if ASR_PROVIDER == "mock":
         return ""
+    if ASR_PROVIDER == "minimax":
+        if not MINIMAX_KEY:
+            raise RuntimeError("ASR provider is not configured")
+        form = aiohttp.FormData()
+        form.add_field("file", wav(pcm), filename="turn.wav", content_type="audio/wav")
+        form.add_field("model", MINIMAX_ASR_MODEL)
+        headers = {"Authorization": f"Bearer {MINIMAX_KEY}"}
+        async with http.post(f"{MINIMAX_BASE}/v1/speech_to_text", data=form, headers=headers,
+                             timeout=aiohttp.ClientTimeout(total=MINIMAX_TIMEOUT)) as response:
+            if response.status != 200:
+                raise RuntimeError(f"ASR request failed ({response.status})")
+            payload = await response.json(content_type=None)
+        base = payload.get("base_resp") or {}
+        if base.get("status_code") not in (0, None):
+            raise RuntimeError(f"ASR request failed ({base.get('status_code')}: {base.get('status_msg')})")
+        return str(payload.get("text", "")).strip()
     if ASR_PROVIDER != "groq" or not ASR_KEY:
         raise RuntimeError("ASR provider is not configured")
     form = aiohttp.FormData()
@@ -91,9 +116,35 @@ async def request_reply(http: aiohttp.ClientSession, turn: dict) -> str:
 
 
 async def synthesize(http: aiohttp.ClientSession, text: str) -> bytes | None:
-    """ElevenLabs is optional. Without a TTS provider, the client still gets text."""
+    """TTS is optional. Without a TTS provider, the client still gets text."""
     if TTS_PROVIDER == "mock" or not text:
         return None
+    if TTS_PROVIDER == "minimax":
+        if not MINIMAX_KEY:
+            raise RuntimeError("TTS provider is not configured")
+        headers = {"Authorization": f"Bearer {MINIMAX_KEY}", "content-type": "application/json"}
+        body = {
+            "model": MINIMAX_TTS_MODEL,
+            "text": text,
+            "stream": False,
+            "voice_setting": {"voice_id": MINIMAX_VOICE, "speed": 1, "vol": 1, "pitch": 0},
+            "audio_setting": {"sample_rate": 32000, "bitrate": 128000, "format": "mp3", "channel": 1},
+        }
+        async with http.post(f"{MINIMAX_BASE}/v1/t2a_v2", headers=headers, json=body,
+                             timeout=aiohttp.ClientTimeout(total=MINIMAX_TIMEOUT)) as response:
+            if response.status != 200:
+                raise RuntimeError(f"TTS request failed ({response.status})")
+            payload = await response.json(content_type=None)
+        base = payload.get("base_resp") or {}
+        if base.get("status_code") != 0:
+            raise RuntimeError(f"TTS request failed ({base.get('status_code')}: {base.get('status_msg')})")
+        audio_hex = str((payload.get("data") or {}).get("audio") or "")
+        if not audio_hex:
+            raise RuntimeError("TTS returned no audio")
+        try:
+            return bytes.fromhex(audio_hex)
+        except ValueError as error:
+            raise RuntimeError("TTS returned invalid audio") from error
     if TTS_PROVIDER != "elevenlabs" or not TTS_KEY or not ELEVEN_VOICE:
         raise RuntimeError("TTS provider is not configured")
     headers = {"xi-api-key": TTS_KEY, "accept": "audio/mpeg", "content-type": "application/json"}
@@ -354,6 +405,12 @@ async def answer_turn(ws, call: Call, http: aiohttp.ClientSession, pcm: bytes, s
 async def session(ws) -> None:
     call = Call()
     explicit = False
+    # 浏览器里的 page 是 https 时必须走同源 wss（/pv-ws/ 由 nginx 代理到 8780）：
+    # 连接 URL 上带的 ?token= 与 start 消息里的 token 二选一即可（voiceCall.js 只发前者）。
+    try:
+        url_token = (parse_qs(urlparse(getattr(getattr(ws, "request", None), "path", "") or "").query).get("token") or [""])[0]
+    except Exception:  # noqa: BLE001
+        url_token = ""
     async with aiohttp.ClientSession() as http:
         try:
             async for raw in ws:
@@ -367,7 +424,7 @@ async def session(ws) -> None:
                     continue
                 kind = event.get("type")
                 if kind == "start":
-                    if TOKEN and event.get("token") != TOKEN:
+                    if TOKEN and event.get("token") != TOKEN and url_token != TOKEN:
                         await send(ws, {"type": "error", "error": "Unauthorized"})
                         return
                     old = CALLS.get(str(event.get("resume") or ""))
@@ -480,7 +537,7 @@ async def session(ws) -> None:
 
 async def main() -> None:
     async with serve(session, HOST, PORT, max_size=None):
-        print(f"PaiVoice listening on ws://{HOST}:{PORT}")
+        print(f"PaiVoice listening on ws://{HOST}:{PORT} asr={ASR_PROVIDER} tts={TTS_PROVIDER} voice={MINIMAX_VOICE if TTS_PROVIDER == 'minimax' else ELEVEN_VOICE}")
         await asyncio.Future()
 
 

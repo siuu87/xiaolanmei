@@ -156,9 +156,15 @@ After=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=$PD
+EnvironmentFile=-$APP_DIR/后端/.env
 Environment=PAIVOICE_HOST=0.0.0.0
 Environment=PAIVOICE_PORT=8780
 Environment=PAIVOICE_TOKEN=$PV_TOKEN
+Environment=PAIVOICE_ASR_PROVIDER=minimax
+Environment=PAIVOICE_TTS_PROVIDER=minimax
+Environment=PAIVOICE_MINIMAX_VOICE_ID=baiqi_8787
+Environment=PAIVOICE_ADAPTER_URL=http://127.0.0.1:3001/api/paivoice
+Environment=PAIVOICE_ADAPTER_TOKEN=$PV_TOKEN
 ExecStart=$PD/.venv/bin/python server.py
 Restart=always
 RestartSec=5
@@ -183,6 +189,11 @@ set_env "$BE" XINCHAO_TOKEN "$XC_TOKEN"
 set_env "$BE" XINCHAO_TIMEOUT_MS 3000
 [ "$HAVE_PROJECT" = "1" ] && set_env "$BE" REMEMBER_ME_URL http://127.0.0.1:8787
 set_env "$BE" PAIVOICE_WS_URL "ws://${IP}:8780"
+# 语音通话（2026-12-20）：侧车用 MiniMax asr-1.0 听、speech-02-turbo 说（音色 baiqi_8787），
+# 回复打到本机 /api/paivoice/turn（Bearer 令牌与 paivoice.service 的 PAIVOICE_ADAPTER_TOKEN 一致）。
+set_env "$BE" PAIVOICE_TOKEN "$PV_TOKEN"
+set_env "$BE" PAIVOICE_ADAPTER_TOKEN "$PV_TOKEN"
+# 页面经 HTTPS 反代访问时还需：PAIVOICE_WS_PUBLIC=wss://<域名>/pv-ws（nginx 把 /pv-ws 代理到 127.0.0.1:8780）
 systemctl restart xiaolanmei
 
 for i in $(seq 1 40); do

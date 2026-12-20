@@ -57,6 +57,16 @@ export const env = {
 
   /** PaiVoice 实时语音层（2026-10-20）：前端 iframe 的 WebSocket 地址 */
   paivoiceWsUrl: (process.env.PAIVOICE_WS_URL ?? 'ws://127.0.0.1:8780').trim(),
+  /** PaiVoice 侧车连接令牌（与 VPS paivoice.service 的 PAIVOICE_TOKEN 一致；只拼进下发的 wsUrl，不单独返回） */
+  paivoiceToken: (process.env.PAIVOICE_TOKEN ?? '').trim(),
+  /**
+   * 浏览器实际连的 PaiVoice 公网 WS 地址（2026-12-20）：VPS 页面走 Cloudflare HTTPS，
+   * 浏览器里 ws://公网IP:8780 会被拦成混合内容，所以走同源 wss://域名/pv-ws（nginx 代理到 127.0.0.1:8780）。
+   * 留空则沿用 paivoiceWsUrl（本机直连）。
+   */
+  paivoiceWsPublic: (process.env.PAIVOICE_WS_PUBLIC ?? '').trim().replace(/\/+$/, ''),
+  /** PaiVoice 回复适配器（语音通话的 LLM 接入口）令牌：侧车用 Bearer 带过来，留空则不校验 */
+  paivoiceAdapterToken: (process.env.PAIVOICE_ADAPTER_TOKEN ?? '').trim(),
 
   /**
    * SillyTavern（ST）接入（2026-11-20）：小蓝莓酒馆模块的数据源。

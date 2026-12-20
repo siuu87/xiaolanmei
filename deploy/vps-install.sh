@@ -81,6 +81,21 @@ server {
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
     }
+
+    # PaiVoice 实时语音（2026-12-20）：页面 HTTPS 下浏览器不能直连 ws://IP:8780，
+    # 由同源 wss://<域名>/pv-ws?token=… 经 nginx 代理到侧车（见 deploy/sidecars-setup.sh）。
+    location /pv-ws {
+        proxy_pass http://127.0.0.1:8780;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        proxy_buffering off;
+    }
 }
 NGINX
 ln -sf /etc/nginx/sites-available/xiaolanmei /etc/nginx/sites-enabled/xiaolanmei
