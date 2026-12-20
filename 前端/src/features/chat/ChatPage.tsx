@@ -2140,10 +2140,13 @@ export function ChatPage() {
   ) => {
     // 夜航船 v4：以 `$` 开头的是小剧场指令（如 `$暂停当前剧情，写一篇…`），必须交给服务端旁路；
     // 本地意图里的「写一篇…→添加待办」等正则会把它截胡（2026-12-17 QA 发现主聊 `$` 被拦）。
-    // M5 BUG-M5-1（M7 顺带修）：专注模式下不拦截本地意图——工具架「记笔记/记待办/愿望清单/开源项目」
-    // 等以「记…/帮我记…」开头的模板会被 matchLocalIntent 当成待办截胡（只 POST /api/todos、不调工具）；
+    // M5 BUG-M5-1（M7 顺带修）：专注模式下不拦截本地意图——工具架「记笔记/记待办/愿望清单」等
+    // 以「记…/帮我记…」开头的模板会被 matchLocalIntent 当成待办截胡（只 POST /api/todos、不调工具）；
     // 专注模式全部交给 /api/chat/stream + 工具循环。日常模式（focusMode=false）M1 本地意图行为不变。
-    const local = focusMode || userText.trim().startsWith('$') ? null : matchLocalIntent(userText);
+    // 2026-12-20：开源汇总的「加到汇总 / 检查更新」已进本地意图（assistant.ts，await），
+    // 所以「把这个加到开源汇总：<GitHub 地址>」在任何模式下都会确定性进「工作台 → 开源」，
+    // 不再依赖模式和工具；专注 / 工具架（forceTools）照旧走 /api/chat/stream。
+    const local = focusMode || userText.trim().startsWith('$') ? null : await matchLocalIntent(userText);
     if (local !== null) {
       await appendMessage({
         id: uid(),

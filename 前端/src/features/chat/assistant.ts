@@ -2,6 +2,13 @@ import { useTodoStore, isTodoDone, type Todo } from '@/features/home/todoStore';
 import { usePeriodStore, todayISODate, careMessage } from '@/features/home/periodStore';
 import { useDiaryStore } from '@/features/diary/diaryStore';
 import { useTimetableStore, WEEKDAY_LABELS, DEFAULT_TOTAL_WEEKS, COURSE_COLORS, type Course, type Parity } from '@/features/schedule/timetableStore';
+import { addOpenSource, listOpenSource, refreshOpenSource } from '@/lib/api/openSource';
+import {
+  detectOpenSourceIntent,
+  looksLikeOpenSourceTask,
+  OPEN_SOURCE_KIND_LABELS,
+  type OpenSourceIntent,
+} from './openSourceIntent';
 
 /** 按文本模糊匹配一条待办（双向包含即可） */
 function findTodo(todos: Todo[], q: string): Todo | undefined {
@@ -61,14 +68,86 @@ function parseCourseSpec(s: string): Omit<Course, 'id' | 'color'> | null {
   return { name, location, day: dayMap[dayKey], startPeriod, endPeriod, startWeek, endWeek, parity };
 }
 
+/** 开源汇总本地意图落地（调后端接口，确定性执行；文案里带上结果，不影响聊天流） */
+async function handleOpenSourceIntent(osi: OpenSourceIntent, raw: string): Promise<string> {
+  if (osi.action === 'add') {
+    const label = OPEN_SOURCE_KIND_LABELS[osi.kind];
+    try {
+      await addOpenSource(osi.repoUrl, osi.note, osi.kind);
+      return `已加进「工作台 → 开源」汇总（${label}）：${osi.owner}/${osi.repo} ✅ 以后在那边点「检查更新」就能查新版。`;
+    } catch (err) {
+      const msg = (err as Error).message || '添加失败';
+      if (msg.includes('已经在清单里')) {
+        return `这个已经在「工作台 → 开源」汇总里了（${osi.owner}/${osi.repo}）✅ 不用重复加，去那边就能看到。`;
+      }
+      return `没加上：${msg}。稍后再试一次，或打开 工作台 → 开源 手动贴地址添加。`;
+    }
+  }
+
+  if (osi.action === 'refresh') {
+    try {
+      const before = await listOpenSource();
+      const target =
+        osi.owner && osi.repo
+          ? before.items.find(
+              (x) =>
+                x.owner.toLowerCase() === osi.owner!.toLowerCase() &&
+                x.repo.toLowerCase() === osi.repo!.toLowerCase(),
+            )
+          : undefined;
+      if (osi.owner && osi.repo && !target) {
+        return `「${osi.owner}/${osi.repo}」还没进「工作台 → 开源」汇总，先发我一句「把这个加到汇总：https://github.com/${osi.owner}/${osi.repo}」我把它加进去。`;
+      }
+      await refreshOpenSource(target?.id);
+      const after = await listOpenSource();
+      if (target) {
+        const fresh = after.items.find((x) => x.id === target.id);
+        if (!fresh) return `检查「${target.name}」时它已经不在汇总里了。`;
+        if (fresh.checkError) return `检查「${fresh.name}」没成功：${fresh.checkError}。稍后再试。`;
+        if (fresh.hasUpdate) {
+          return `检查好了：「${fresh.name}」有新版本 ${fresh.latestVersion}（之前记的是 ${fresh.seenVersion ?? '无'}）✅ 去 工作台 → 开源 就能看到。`;
+        }
+        return `检查好了：「${fresh.name}」已经是最新${fresh.latestVersion ? `（${fresh.latestVersion}）` : '（还没发过 release，只记录了仓库）'} ✅`;
+      }
+      const upd = after.items.filter((x) => x.hasUpdate);
+      const failed = after.items.filter((x) => x.checkError).length;
+      return `已检查「工作台 → 开源」汇总：共 ${after.items.length} 个${upd.length ? `，${upd.length} 个有更新（${upd.slice(0, 4).map((x) => x.name).join('、')}${upd.length > 4 ? '…' : ''}）` : '，目前都是最新'}${failed ? `；${failed} 个没查到（GitHub 可能限流，稍后再试）` : ''}。`;
+    } catch (err) {
+      return `检查更新没成功：${(err as Error).message}。稍后再试。`;
+    }
+  }
+
+  // need-repo：没给具体仓库地址。先看是不是在说清单里已有的项目，否则请用户补链接。
+  try {
+    const low = raw.toLowerCase();
+    const list = await listOpenSource();
+    const hit = list.items.find((x) => {
+      const fullLow = x.name.toLowerCase();
+      return low.includes(x.repo.toLowerCase()) || low.includes(fullLow) || low.includes(fullLow.split('/')[1] ?? '');
+    });
+    if (hit) {
+      return `「${hit.name}」已经在「工作台 → 开源」汇总里了 ✅ 不用重复加；想改分组/备注/移除，去那边点一下就行。`;
+    }
+  } catch {
+    /* 查不到清单就让用户发地址，不挡事 */
+  }
+  return '发我 GitHub 仓库地址（如 https://github.com/owner/repo 或 owner/repo），我这就加进「工作台 → 开源」汇总 ✅';
+}
+
 /**
- * 本地意图：经期 / 待办的确定性指令，秒回且直接改 store。
+ * 本地意图：经期 / 待办 / 开源汇总的确定性指令，秒回且直接改数据。
  * 命中返回回复文案；未命中返回 null（聊天页再走模型流式 /api/chat/stream）。
+ * 2026-12-20 起改为 async：开源汇总要调后端接口（加汇总 / 检查更新）才能回结果。
  */
-export function matchLocalIntent(raw: string): string | null {
+export async function matchLocalIntent(raw: string): Promise<string | null> {
   const store = useTodoStore.getState();
   const todos = store.todos;
   const t = raw.trim();
+
+  // 开源汇总：排在所有正则之前——「把这个加到汇总：<GitHub 地址>」不能被下面待办「加…」正则截胡成待办；
+  // 日常 / 深聊 / 手机 PWA 都走这里，深聊 + 专注 + 工具架仍可走 AI 工具（open_source_add）。
+  const osi = detectOpenSourceIntent(t);
+  if (osi) return handleOpenSourceIntent(osi, t);
 
   // 经期：口头确认「来了」（记入第 1 天）
   if (/^(来了|今天来了|今天开始|来例假了|大姨妈来了|月经来了)/.test(t)) {
@@ -162,7 +241,7 @@ export function matchLocalIntent(raw: string): string | null {
 
   // 添加待办
   const add = t.match(/(?:帮我)?(?:添加|加|新增|记|写)(?:一个|一条|一下)?(?:待办|任务|提醒)?[：:，,]?\s*(.+)/);
-  if (add) {
+  if (add && !looksLikeOpenSourceTask(t)) {
     const text = clean(add[1]);
     if (text) {
       store.addTodo({ text });
@@ -184,7 +263,7 @@ export function matchLocalIntent(raw: string): string | null {
 
   // 删除待办
   const del = t.match(/(?:删除|删掉|去掉|移除|取消)(?:了)?(?:待办|任务)?[：:，,]?\s*(.+)/);
-  if (del) {
+  if (del && !looksLikeOpenSourceTask(t)) {
     const q = clean(del[1]);
     const target = findTodo(todos, q);
     if (target) {

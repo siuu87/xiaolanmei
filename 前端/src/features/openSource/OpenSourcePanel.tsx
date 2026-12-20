@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  CalendarClock,
   Check,
   ExternalLink,
   Github,
@@ -50,6 +51,14 @@ function ago(ts: number | null): string | null {
   if (d < 86_400_000) return `${Math.floor(d / 3_600_000)} 小时前`;
   if (d < 2_592_000_000) return `${Math.floor(d / 86_400_000)} 天前`;
   return new Date(ts).toLocaleDateString('zh-CN');
+}
+
+/** 下次自动检查：到点还没跑 → 马上；否则显示几月几日 */
+function nextLabel(ts: number | null): string | null {
+  if (!ts) return null;
+  if (ts <= Date.now()) return '马上';
+  const d = new Date(ts);
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
 }
 
 const pillBtn =
@@ -231,7 +240,8 @@ export function OpenSourcePanel() {
             </h2>
             <p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">
               汇总你导入 / 接入过的 GitHub 内容（已接入的代码与服务、装的技能、备查资料）。点「检查更新」让后端去 GitHub
-              拉每个仓库的最新 release，比已知版本新就标红；只读检查，不改本地代码。
+              拉每个仓库的最新 release，比已知版本新就标红；只读检查，不改本地代码。「技能 · 提示词」分组每 15
+              天会自动检查一次，有新版会推送提醒。
             </p>
           </div>
         </div>
@@ -275,6 +285,22 @@ export function OpenSourcePanel() {
         </div>
         {summary?.checkedAt && (
           <p className="mt-1.5 text-[11px] text-muted-foreground">上次检查：{ago(summary.checkedAt)}</p>
+        )}
+        {summary?.autoCheck && (
+          <p
+            data-testid="opensource-auto"
+            className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground"
+          >
+            <CalendarClock className="h-3 w-3 shrink-0" />
+            <span>自动检查：每 {summary.autoCheck.intervalDays} 天查一次「技能 · 提示词」</span>
+            {summary.autoCheck.lastRunAt && <span>· 上次 {ago(summary.autoCheck.lastRunAt)}</span>}
+            {summary.autoCheck.nextRunAt && (
+              <span>· 下次 {nextLabel(summary.autoCheck.nextRunAt)}</span>
+            )}
+            {summary.autoCheck.lastItems.some((i) => i.hasUpdate) && (
+              <span className="text-primary">· 上次查到有新版</span>
+            )}
+          </p>
         )}
       </div>
 

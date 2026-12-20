@@ -86,6 +86,7 @@ import { startMailScheduler } from './services/mailScheduler.js';
 import { startGalleryAutoClassify } from './services/galleryAI.js';
 import { startDiaryMomentScheduler } from './services/diaryMomentAuto.js';
 import { startAutomationScheduler } from './services/automationRunner.js';
+import { startOpenSourceAutoScheduler } from './services/openSourceAuto.js';
 
 async function main(): Promise<void> {
   // 初始化数据库（建表，幂等）
@@ -218,6 +219,8 @@ async function main(): Promise<void> {
   startUserProfileScheduler();
   // M8（2026-12-19）：定时任务调度器（每 60s 扫一次到期的自动任务；安静时段定时消息顺延到早上）
   startAutomationScheduler();
+  // 2026-12-20：开源汇总自动检查——「技能 · 提示词」分组（小机恋爱进修指南）每 15 天自动去 GitHub 查新版
+  startOpenSourceAutoScheduler();
   // M10（2026-12-19）：启动恢复——上次进程退出时仍 running 的后台线程 / 步骤收敛为 error / failed / skipped
   recoverStaleWorkRuns();
 }

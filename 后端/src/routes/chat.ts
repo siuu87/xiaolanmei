@@ -56,7 +56,8 @@ export interface BuiltinToolFilterOpts {
 /**
  * 长对话里模型能看到哪些内置工具（2026-12-16 抽出成纯函数，便于单测实际可见性）。
  * - ticketMode：只保留 memo_*（按 ragOn）与船票三件套 invite_ticket / revise_invitation / withdraw_invitation；
- * - 普通长对话：来电/送礼物/派任务/三件套/读工具（read_todos / read_schedule / read_diaries / read_projects）常开；
+ * - 普通长对话：来电/送礼物/派任务/三件套/读工具（read_todos / read_schedule / read_diaries / read_projects）
+ *   以及开源汇总的 open_source_add / open_source_refresh 常开；
  *   save_courses 看是否带图；memo_* 看 ragOn；其余看 web。
  */
 export function filterBuiltinTools(tools: BuiltinTool[], opts: BuiltinToolFilterOpts): BuiltinTool[] {
@@ -70,6 +71,9 @@ export function filterBuiltinTools(tools: BuiltinTool[], opts: BuiltinToolFilter
     }
     // 模型主动来电 / 送礼物不依赖「联网 / RAG / 带图」这些开关，长对话里始终可自主决定
     if (t.name === 'incoming_call') return true;
+    // 2026-12-20：开源汇总（工作台 → 开源）的添加/检查工具常开，不依赖「联网」开关——
+    // 用户从电脑或手机上让 AI 直接加 GitHub 项目，都要能进汇总。
+    if (t.name === 'open_source_add' || t.name === 'open_source_refresh') return true;
     if (invitationTools.has(t.name)) return true;
     if (t.name === 'send_gift') return true;
     if (t.name === 'assign_task') return true;

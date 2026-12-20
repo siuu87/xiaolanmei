@@ -1,5 +1,6 @@
 /**
- * 开源项目关注清单单测（临时库，不碰真库；不连 GitHub）。
+ * 开源项目关注清单 / 工作台「开源」汇总单测（临时库，不碰真库；不连真实 GitHub——
+ * 「AI 工具直接加」那条用桩 fetch 验证，不联网）。
  * 跑法：node node_modules/tsx/dist/cli.mjs --test tests/open-source.test.ts
  *
  * 重点验证「只放用户自己加的项目」这条新约定：
@@ -219,4 +220,60 @@ test('kind 分类：PATCH 可改，非法值 400，GET 带出来', async () => {
   );
   assert.equal((await list(app)).summary.total, 1);
   await app.close();
+});
+
+test('AI 工具 open_source_add：从聊天里直接加也能进汇总，并带对分类（kind）', async () => {
+  initDatabase();
+  db.delete(openSourceProjects).run();
+  const realFetch = globalThis.fetch;
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = (async (input: unknown) => {
+    const url = String(input);
+    if (url.endsWith('/releases/latest')) return json({ tag_name: 'v0.9.0', published_at: '2026-12-01T00:00:00Z' });
+    const m = url.match(/\/repos\/([^/]+)\/([^/]+?)$/);
+    if (m) {
+      return json({
+        full_name: `${m[1]}/${m[2]}`,
+        description: '示例仓库',
+        stargazers_count: 12,
+        language: 'TypeScript',
+        homepage: null,
+      });
+    }
+    return json({}, 404);
+  }) as typeof fetch;
+  try {
+    const { getBuiltinTool } = await import('../src/tools/registry.js');
+    const tool = getBuiltinTool('open_source_add');
+    assert.ok(tool, 'open_source_add 工具应存在');
+    const props = tool.parameters.properties as Record<string, { enum?: string[] }>;
+    assert.deepEqual(props.kind?.enum, ['imported', 'skill', 'reference'], 'kind 参数枚举 = 三个分类');
+
+    // 1) AI 传 skill + releases/tag 地址 → 已进汇总、归「技能 · 提示词」、拉到最新 tag
+    const r1 = await tool.execute({
+      repoUrl: 'https://github.com/acme/widget/releases/tag/v0.9.0',
+      note: 'AI 加的',
+      kind: 'skill',
+    });
+    assert.match(r1, /已加入「工作台 → 开源」汇总（技能 · 提示词）/);
+    let row = db.select().from(openSourceProjects).all().find((p) => p.repo === 'widget')!;
+    assert.equal(row.kind, 'skill');
+    assert.equal(row.latestVersion, 'v0.9.0');
+    assert.equal(row.seenVersion, 'v0.9.0', '加完即已知最新版，不凭空报有更新');
+    assert.equal(row.hasUpdate, false);
+
+    // 2) 没传/传错 kind → 默认「参考资料」，不会落到未分类
+    const r2 = await tool.execute({ repoUrl: 'acme/other', kind: 'bogus' });
+    assert.match(r2, /已加入「工作台 → 开源」汇总（参考资料）/);
+    row = db.select().from(openSourceProjects).all().find((p) => p.repo === 'other')!;
+    assert.equal(row.kind, 'reference');
+
+    // 3) 重复加 → 提示已存在（不重复插行）
+    const r3 = await tool.execute({ repoUrl: 'acme/other' });
+    assert.match(r3, /添加失败：已经在清单里了/);
+    assert.equal(db.select().from(openSourceProjects).all().length, 2);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

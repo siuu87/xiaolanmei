@@ -66,6 +66,8 @@ export const TOOL_PRESETS: Record<ToolPreset, Record<string, ToolMode>> = {
     ],
   ),
   // 专注预设：做事/检索/任务为主，主动生活类与手机控制关；记忆增删/改界面保持先问我。
+  // 2026-12-20：开源汇总的添加/检查（open_source_add / open_source_refresh）在专注里也放行，
+  // 这样从电脑/手机上让 AI 直接加 GitHub 项目、查更新，两套预设下都能进「工作台 → 开源」汇总。
   focus: buildPreset(
     [
       'web_fetch',
@@ -74,6 +76,8 @@ export const TOOL_PRESETS: Record<ToolPreset, Record<string, ToolMode>> = {
       'memo_add',
       'memo_organize',
       'todo_add',
+      'open_source_add',
+      'open_source_refresh',
       'task_create',
       'task_step',
       'task_finish',
@@ -86,8 +90,6 @@ export const TOOL_PRESETS: Record<ToolPreset, Record<string, ToolMode>> = {
     ['memo_update', 'memo_delete', 'adjust_ui'],
     [
       'wishlist_add',
-      'open_source_add',
-      'open_source_refresh',
       'set_partner_remark',
       'incoming_call',
       'invite_ticket',

@@ -36,10 +36,32 @@ export interface OpenSourceProjectDTO {
   createdAt: number;
 }
 
+/** 一次自动检查里单个项目的结果（「技能 · 提示词」分组每 15 天自动查一次） */
+export interface OpenSourceAutoItem {
+  id: string;
+  name: string;
+  beforeVersion: string | null;
+  afterVersion: string | null;
+  hasUpdate: boolean;
+  hasNewRelease: boolean;
+  error: string | null;
+}
+
+/** 自动检查状态：周期天数 + 上次/下次时间（nextRunAt 已到点但还没跑时 ≤ 现在） */
+export interface OpenSourceAutoInfo {
+  intervalDays: number;
+  lastRunAt: number | null;
+  nextRunAt: number;
+  lastItems: OpenSourceAutoItem[];
+  lastFailed: { id: string; name: string; error: string }[];
+}
+
 export interface OpenSourceSummary {
   total: number;
   updates: number;
   checkedAt: number | null;
+  /** 「技能 · 提示词」分组每 15 天自动检查一次（2026-12-20） */
+  autoCheck?: OpenSourceAutoInfo;
 }
 
 export interface OpenSourceListResponse {

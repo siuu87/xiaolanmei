@@ -4,7 +4,12 @@ import { eq, isNull, desc } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { courses, ragDocuments, ragChunks, ragDocumentCollections, ragCollections, conversations, timetableConfig, diaries, profiles, pluginWishlist, gifts, tasks, todos, workTasks, workTaskSteps, artifacts, artifactVersions } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
-import { addOpenSourceProject, refreshOpenSource } from '../routes/openSource.js';
+import {
+  addOpenSourceProject,
+  refreshOpenSource,
+  OPEN_SOURCE_KINDS,
+  type OpenSourceKind,
+} from '../routes/openSource.js';
 import { setSetting } from '../routes/settings.js';
 import { indexDocument, updateDocument } from '../services/ragService.js';
 import { listAiGames, saveAiGame } from '../services/gameStore.js';
@@ -803,12 +808,23 @@ const todoAdd: BuiltinTool = {
 const openSourceAdd: BuiltinTool = {
   name: 'open_source_add',
   description:
-    '把用户提到的 GitHub 开源项目加入「开源项目关注清单」。传仓库地址（https://github.com/owner/repo 或 owner/repo）。加入后自动拉取星标与最新版本，有新版本时亮红点。已在清单里则提示已存在。',
+    '把用户提到的 GitHub 项目加入「工作台 → 开源」汇总（页面标题「开源与导入」）。' +
+    '用户说「把这个加到开源汇总 / 开源清单 / 关注清单 / 收藏这个仓库 / 记下这个 GitHub 项目 / 放进汇总」等时调用；' +
+    '从电脑或手机上让 AI 直接加都走这里，加完在 工作台 → 开源 里能看到。' +
+    '传仓库地址（https://github.com/owner/repo、owner/repo，也支持 releases/tag 地址）。' +
+    '加完会自动拉星标与最新 release，以后有新版本会标「有更新」。已在清单里则提示已存在。' +
+    '加之前尽量带上 kind 分类（imported 已接入小蓝莓的代码/服务；skill 装进「技能」的 GitHub 内容，如提示词/指南；reference 备查参考，说不清就传 reference 或省略）。',
   parameters: {
     type: 'object',
     properties: {
       repoUrl: { type: 'string', description: 'GitHub 仓库地址，如 https://github.com/owner/repo' },
       note: { type: 'string', description: '备注（可选）' },
+      kind: {
+        type: 'string',
+        enum: [...OPEN_SOURCE_KINDS],
+        description:
+          '分类：imported=已接入小蓝莓的代码/服务；skill=装成技能的 GitHub 内容（提示词/指南等）；reference=备查参考（默认）',
+      },
     },
     required: ['repoUrl'],
   },
@@ -816,9 +832,19 @@ const openSourceAdd: BuiltinTool = {
   async execute(args) {
     const repoUrl = String(args.repoUrl ?? '').trim();
     if (!repoUrl) return '错误：repoUrl 不能为空';
+    // kind 缺省/非法都归「参考资料」，保证 AI 加进来的东西一定进汇总分组、不会落到未分类
+    const rawKind = String(args.kind ?? '').trim().toLowerCase();
+    const kind: OpenSourceKind = (OPEN_SOURCE_KINDS as readonly string[]).includes(rawKind)
+      ? (rawKind as OpenSourceKind)
+      : 'reference';
+    const kindLabel: Record<OpenSourceKind, string> = {
+      imported: '已接入',
+      skill: '技能 · 提示词',
+      reference: '参考资料',
+    };
     try {
-      const id = await addOpenSourceProject(repoUrl, args.note ? String(args.note) : undefined);
-      return `已加入开源项目关注清单：${repoUrl}（id=${id}）。以后想查更新就说一声。`;
+      const id = await addOpenSourceProject(repoUrl, args.note ? String(args.note) : undefined, kind);
+      return `已加入「工作台 → 开源」汇总（${kindLabel[kind]}）：${repoUrl}（id=${id}）。点一下「检查更新」或跟我说一声就能查新版。`;
     } catch (e) {
       return `添加失败：${(e as Error).message}`;
     }
@@ -852,7 +878,7 @@ const setPartnerRemark: BuiltinTool = {
 
 const openSourceRefresh: BuiltinTool = {  name: 'open_source_refresh',
   description:
-    '检查「开源项目关注清单」里有没有新版本发布（只读检查，不动本地依赖）。不传 id 检查全部；传 id 只查那一个。返回有多少项目有更新、哪些失败。',
+    '检查「工作台 → 开源」汇总（开源与导入）里有没有新版本发布（只读检查，不动本地依赖）。不传 id 检查全部；传 id 只查那一个。返回有多少项目有更新、哪些失败。',
   parameters: {
     type: 'object',
     properties: {

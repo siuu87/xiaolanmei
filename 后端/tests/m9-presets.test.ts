@@ -115,6 +115,10 @@ test('daily / focus 语义抽样：日常偏生活、专注偏工作检索；记
   assert.equal(TOOL_PRESETS.focus.web_fetch, 'auto');
   assert.equal(TOOL_PRESETS.focus.task_create, 'auto');
   assert.equal(TOOL_PRESETS.focus.read_todos, 'auto');
+  // 2026-12-20：开源汇总的添加/检查两套预设都放行——从电脑/手机上让 AI 直接加 GitHub 项目都要能进汇总
+  assert.equal(TOOL_PRESETS.daily.open_source_add, 'auto');
+  assert.equal(TOOL_PRESETS.focus.open_source_add, 'auto');
+  assert.equal(TOOL_PRESETS.focus.open_source_refresh, 'auto');
   assert.equal(TOOL_PRESETS.focus.incoming_call, 'off');
   assert.equal(TOOL_PRESETS.focus.send_gift, 'off');
   assert.equal(TOOL_PRESETS.focus.phone_tap, 'off');

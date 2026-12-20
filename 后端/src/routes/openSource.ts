@@ -343,15 +343,18 @@ export async function refreshOpenSource(id?: string): Promise<{
 }
 
 export async function openSourceRoutes(app: FastifyInstance): Promise<void> {
-  /** 清单：只读库，不发网络请求（打开面板要快） */
+  /** 清单：只读库，不发网络请求（打开面板要快）；summary 带「技能每 15 天自动检查」的状态 */
   app.get('/open-source', async () => {
     const items = listRows();
+    // 动态 import：openSourceAuto 依赖本文件的 refreshOpenSource，静态互引会成环
+    const { getOpenSourceAutoInfo } = await import('../services/openSourceAuto.js');
     return {
       items: items.map(toDTO),
       summary: {
         total: items.length,
         updates: items.filter((i) => i.hasUpdate).length,
         checkedAt: items.reduce((max, i) => Math.max(max, i.lastCheckedAt ?? 0), 0) || null,
+        autoCheck: getOpenSourceAutoInfo(),
       },
     };
   });
