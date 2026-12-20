@@ -16,7 +16,12 @@ export type ModelHealth = 'probing' | 'ok' | 'slow' | 'bad';
 
 const HEALTH_URL = '/api/chat/health';
 const POLL_MS = 30_000;
-const TIMEOUT_MS = 6000;
+/**
+ * 2026-12-20：客户端超时必须 ≥ 后端 /chat/health 的上游探测超时（15 秒）。
+ * 之前写 6 秒 < 15 秒 —— 上游 /models 稍慢时后端还在等，前端先把请求 abort 了，
+ * 浏览器记一条 `ERR_ABORTED`、灯被误判成「线路不畅」（真实 DeepSeek 测试 run3 的 e3 失败）。
+ */
+const TIMEOUT_MS = 20000;
 /** 超过这个耗时算「线路缓慢」（后端会真探上游 /models，慢通常意味着上游在排队/超时边缘）。 */
 const SLOW_MS = 1800;
 

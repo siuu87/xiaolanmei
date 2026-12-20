@@ -1935,6 +1935,23 @@ export function ChatPage() {
     // 新的一轮：清掉上一轮的工具进度（进度卡随本轮实时重建）
     setToolEvents([]);
     const forceToolsNow = forceTools === true;
+    /**
+     * 2026-12-20（真实 DeepSeek 测试发现）：上游模型偶发「卡住」——整个流 90 秒没有任何事件，
+     * 前端会一直停在「正想…」忙碌态。客户端空闲看门狗：任一事件都会重置计时；超时自动断开
+     * （后端 onClose 会 abort 上游），并把这条回复落成带「重试」的错误态。
+     */
+    const STREAM_IDLE_MS = 90_000;
+    let idleTimer: number | null = null;
+    let idleTimedOut = false;
+    const touchStream = () => {
+      if (idleTimer != null) window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        idleTimer = null;
+        idleTimedOut = true;
+        controller.abort();
+      }, STREAM_IDLE_MS);
+    };
+    touchStream();
 
     const convId = useChatStore.getState().conversation?.id;
     // M6：流结束（done / abort / error）后刷新任务与产出物；onDone 与收尾共用一次，避免重复请求
@@ -2015,14 +2032,17 @@ export function ChatPage() {
       // 本轮附件：后端注入系统上下文，带页码/工作表引用
       documents: documents?.length ? documents : undefined,
       onDelta: (delta) => {
+        touchStream();
         deltaBuf += delta;
         scheduleFlush();
       },
       onReasoning: (delta) => {
+        touchStream();
         reasonBuf += delta;
         scheduleFlush();
       },
       onToolCall: (name, args) => {
+        touchStream();
         if (name === 'save_courses') didSaveCourses = true;
         // 进度卡：之前的 running 标 done，再追加新的 running（toolStatus 只留给非工具类提示）
         setToolEvents((prev) => {
@@ -2033,16 +2053,19 @@ export function ChatPage() {
         });
       },
       onMemoAdded: (id, title, fromWho, toWho) => {
+        touchStream();
         setMemoAdded((prev) => ({
           ...prev,
           [assistantId]: [...(prev[assistantId] ?? []), { id, title, fromWho, toWho }],
         }));
       },
       onIncomingCall: () => {
+        touchStream();
         // 只有模型自己决定要打才走到这里；begin() 自带「已在响铃/通话就不重复」的幂等
         triggerIncomingCall();
       },
       onGiftSent: ({ giftId, giftType, title }) => {
+        touchStream();
         // 模型送了礼物：礼物卡挂到这条回复上（meta.gift 随消息一起存档），礼物盒列表静默刷新
         const known = ['flower', 'object', 'easter', 'keepsake'] as const;
         const t = (known as readonly string[]).includes(giftType) ? giftType : 'easter';
@@ -2053,6 +2076,7 @@ export function ChatPage() {
         void useGiftStore.getState().load();
       },
       onTaskSent: ({ taskId, title, note, dueAt }) => {
+        touchStream();
         // 模型布置了小任务：任务卡挂到这条回复上（meta.task 随消息存档），灵动岛亮起
         updateMessage(assistantId, (prev) => ({
           task: { taskId, title, note, dueAt },
@@ -2061,16 +2085,19 @@ export function ChatPage() {
         useTasksStore.getState().upsert({ id: taskId, title, note, dueAt });
       },
       onTicketSent: (ticket) => {
+        touchStream();
         // 小剧场（夜航船 v4）：后端写完正文后推来票卡快照。挂到这条回复上即时渲染；
         // 收尾 finalizeMessage 会把 store 里的 ticket 一起序列化进 meta（meta.ticket），刷新后仍在。
         updateMessage(assistantId, (prev) => ({ ticket, content: prev.content }));
         setToolStatus(null);
       },
       onNeedsConfirm: (confirmId, toolName, summary) => {
+        touchStream();
         setToolStatus(null);
         setConfirming({ confirmId, toolName, summary });
       },
       onDone: () => {
+        touchStream();
         flushStream();
         setToolStatus(null);
         settleToolEvents(false);
@@ -2078,6 +2105,7 @@ export function ChatPage() {
         refreshWorkAfterStream();
       },
       onError: (msg) => {
+        touchStream();
         flushStream();
         setToolStatus(null);
         settleToolEvents(true);
@@ -2090,9 +2118,21 @@ export function ChatPage() {
     // 图片识别已写入课程 → 同步课表
     if (didSaveCourses) void useTimetableStore.getState().reload();
 
+    if (idleTimer != null) {
+      window.clearTimeout(idleTimer);
+      idleTimer = null;
+    }
     if (raf) window.cancelAnimationFrame(raf);
     flushStream();
 
+    // 看门狗超时：后端已随客户端断开而中止上游；把这条回复落成错误态（可点下方「重试」）
+    if (idleTimedOut) {
+      settleToolEvents(true);
+      const curIdle = useChatStore.getState().conversation?.messages.find((m) => m.id === assistantId);
+      const content =
+        (curIdle?.content ? curIdle.content + '\n\n' : '') + '⚠️ 等了很久没有回应，已自动停止（可点「重试」）';
+      await finalizeMessage(assistantId, { content, status: 'error' });
+    }
     const cur = useChatStore.getState().conversation?.messages.find((m) => m.id === assistantId);
     if (cur?.status === 'streaming') {
       await finalizeMessage(assistantId, { status: 'done' });
@@ -2926,6 +2966,17 @@ export function ChatPage() {
             const waitingFirstToken =
               m.role === 'assistant' && m.status === 'streaming' && !m.content && !!m.reasoning;
             /**
+             * 2026-12-20（真实 DeepSeek 测试发现）：流结束时模型只产出了思考、没给正文（content 为空）。
+             * 之前会留下一个空白的 [data-bubble] 空气泡；现在不留空气泡，改成一条「只想了没答上来」+ 重新生成。
+             * 错误态（status=error）仍走下方 chat-retry，不在这里处理。
+             */
+            const emptyFinished =
+              m.role === 'assistant' &&
+              m.status !== 'streaming' &&
+              m.status !== 'error' &&
+              !m.content?.trim() &&
+              !!m.reasoning?.trim();
+            /**
              * 设计稿：对方每条**消息组的第一条**上方都有「〉{称呼}想说」。
              * 有思考链时这行本身就是入口（可点），流式期间自动变成「在想」+ 跳点。
              */
@@ -2991,7 +3042,24 @@ export function ChatPage() {
                         ts={m.createdAt}
                         onClick={() => setCallDetail({ call: m.call!, ts: m.createdAt })}
                       />
-                    ) : waitingFirstToken ? null : codeMessage ? (
+                    ) : waitingFirstToken ? null : emptyFinished ? (
+                      <div
+                        data-testid="chat-empty-reply"
+                        className="flex flex-wrap items-center gap-2 rounded-[18px] border border-dashed border-chat-line bg-chat-pill/60 px-3 py-2 text-[12px] text-chat-meta"
+                      >
+                        <span>这次只想了没答上来</span>
+                        <button
+                          type="button"
+                          data-testid="chat-empty-retry"
+                          disabled={busy}
+                          onClick={() => void regenerate(m)}
+                          className="inline-flex items-center gap-1 rounded-full border border-chat-line bg-chat-pill px-2.5 py-0.5 text-[11px] text-chat-pill-fg shadow-sm transition hover:bg-chat-line active:scale-95 disabled:opacity-50"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                          重新生成
+                        </button>
+                      </div>
+                    ) : codeMessage ? (
                       /* 纯代码/短说明+代码：单独一张终端风代码卡，不套普通气泡 */
                       <CodeBubble
                         code={codeMessage.code}
