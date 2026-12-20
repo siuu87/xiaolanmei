@@ -11,7 +11,7 @@
 - **`ChatPage.tsx` 4915 → 4647 行**：原样拆出 `MessageMenu.tsx`（含 `MenuAction`）、`QuoteCard.tsx`、`ThoughtInline.tsx`、`InlineStamp.tsx` 到同目录；函数体逐字符比对 5/5 一致，class / testid / 文案 / 样式 0 改动；`npm run build` 重出 `index-BCsK8_sX.js` + `index-DPL3rsFy.css`，`qa-m26` 冒烟 148/148 + 3 soft PASS。
 - **仓库卫生 + 第一个 tag `v0.48.0`**：`.gitignore` 补漏（env 备份、`/备份/`、`/qa-out/`、根目录备份 json、PDF、`/导出/*` 仅放行 `*.md`）；把散落的 `.env.bak`、旧聊天/记忆备份（约 330 MB）、`.deploy_key`、旧部署包移进 `备份/_loose/`，3 份 PDF 设计稿移进 `导出/设计稿/`；4 份未入库轮次报告 + 本轮两份报告 + `导出/README.md` 台账入库。tracked 树现 0 密钥 / 0 `.env` / 0 数据库。
 - **文档校正**：`README.md` 导航 / 工作台 / PaiVoice / 工具 28 个 / 通知 / 部署描述全部对齐现状；`CHANGELOG.md` 补记 11-25 之后六轮并恢复「每次上传前先更新本文件与 README」约定。
-- 验证：本地 `npm run qa:all` 首跑 24 分 50 秒，14 套 PASS + 2 套各红 1 条（1626/1628 = 99.9%）；两条红均分诊为**非产品问题**（`qa-m1` 真库指纹被 lead 恢复演练的只读打开干扰、`qa-m8` C.3 脚本 00:00–02:00 时间边界），复跑后 **16/16 套通过**（硬断言 1627/1627 + qa-m8 `NOTE-OK C.3`）；后端 415/415；拆分后 `qa-m26` 151/151（148 硬 + 3 软全 OK）。线上验收（新资产 `index-BCsK8_sX.js` 与本机 dist 字节一致 / health / voice status / 真实短 TTS / 390 宽只读 UI 冒烟）见报告。详见 `导出/木星-第七轮-稳定轮与项目健康清单-2026-12-21.md` 与 `导出/木星-项目健康清单-2026-12-21.md`。
+- 验证：本地 `npm run qa:all` 首跑 24 分 50 秒，14 套 PASS + 2 套各红 1 条（1626/1628 = 99.9%）；两条红均分诊为**非产品问题**（`qa-m1` 真库指纹被 lead 恢复演练的只读打开干扰、`qa-m8` C.3 脚本 00:00–02:00 时间边界），复跑后 **16/16 套通过**（硬断言 1627/1627 + qa-m8 `NOTE-OK C.3`）；后端 415/415；拆分后 `qa-m26` 151/151（148 硬 + 3 软全 OK）。线上已发布 `a219651`（tag `v0.48.0`）：验收 **16/16**（新资产 `index-BCsK8_sX.js` + `index-DPL3rsFy.css` 与本机 dist 字节一致 / health / voice status `maxChars 6000 + chunkChars 400` / paivoice up / 真实短 TTS 200 + 缓存命中）+ 390 宽只读 UI 冒烟 **12/12**。详见 `导出/木星-第七轮-稳定轮与项目健康清单-2026-12-21.md` 与 `导出/木星-项目健康清单-2026-12-21.md`。
 
 ### 2026-12-20（第六轮）聊天互动 8 项 + 微信式语音条 + 长语音分块
 
