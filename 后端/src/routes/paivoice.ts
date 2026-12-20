@@ -1,5 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { IncomingMessage } from 'node:http';
 import net from 'node:net';
+import type { Duplex } from 'node:stream';
 import { env } from '../config/env.js';
 import { buildSystemPrompt } from './prompts.js';
 import { getAdapterConfig, getModelConfig } from './stations.js';
@@ -144,7 +146,56 @@ function probe(host: string, port: number, timeoutMs = 900): Promise<boolean> {
   });
 }
 
+/**
+ * 同源 wss 反代（2026-12-20）：线上后端直接监听 80 端口对外（前面只有 Cloudflare，没有 nginx），
+ * 浏览器在 HTTPS 页面不能直连 ws://39.107.61.179:8780（混合内容），所以把 `/pv-ws` 的 WebSocket
+ * 握手在 HTTP server 的 `upgrade` 事件里原样转发给 PaiVoice 侧车（127.0.0.1:8780）。
+ * 有 nginx 的部署由 nginx 的 `location /pv-ws` 处理；到不了这里也不影响本机直连。
+ */
+function attachWsProxy(app: FastifyInstance): void {
+  const server = app.server as unknown as { __pvWsProxy?: boolean };
+  if (server.__pvWsProxy) return;
+  server.__pvWsProxy = true;
+  (app.server as import('node:http').Server).on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const url = req.url ?? '';
+    if (!url.startsWith('/pv-ws')) return;
+    const { host, port } = parseWs(env.paivoiceWsUrl);
+    const upstream = net.connect(port, host, () => {
+      const lines = [`${req.method ?? 'GET'} ${url} HTTP/1.1`];
+      for (let i = 0; i + 1 < req.rawHeaders.length; i += 2) {
+        lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+      }
+      upstream.write(lines.join('\r\n') + '\r\n\r\n');
+      if (head && head.length) upstream.write(head);
+      upstream.pipe(socket);
+      socket.pipe(upstream);
+    });
+    upstream.on('error', () => {
+      try {
+        socket.destroy();
+      } catch {
+        /* ignore */
+      }
+    });
+    socket.on('error', () => {
+      try {
+        upstream.destroy();
+      } catch {
+        /* ignore */
+      }
+    });
+    socket.on('close', () => {
+      try {
+        upstream.destroy();
+      } catch {
+        /* ignore */
+      }
+    });
+  });
+}
+
 export async function paivoiceRoutes(app: FastifyInstance): Promise<void> {
+  attachWsProxy(app);
   app.get('/paivoice/status', async () => {
     const { host, port } = parseWs(env.paivoiceWsUrl);
     const up = await probe(host, port);
