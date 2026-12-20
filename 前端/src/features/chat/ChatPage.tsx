@@ -41,6 +41,7 @@ import {
   GitBranch,
   Wrench,
   Target,
+  ListChecks,
   CheckCircle2,
   XCircle,
   Loader2,
@@ -91,7 +92,6 @@ import { useVoiceCaption } from '@/lib/caption/useVoiceCaption';
 import { useMomentsStore } from '@/features/moments/momentsStore';
 import { useSpeechRecognition } from '@/lib/useSpeechRecognition';
 import { HEALTH_TEXT, useModelHealth } from './modelHealth';
-import { MoodPopover } from './MoodPopover';
 import { ChatSheet } from './ChatSheet';
 import type { CallResult } from './CallOverlay';
 import { useCallSession, triggerIncomingCall } from './callSession';
@@ -117,7 +117,6 @@ import { DietHitBar } from '@/features/diet/DietBadge';
 import { usePlayerStore } from '@/stores/playerStore';
 import { CodeBubble } from './CodeBubble';
 import { TodoReceiptSheet } from './TodoReceiptSheet';
-import { ThreadsSheet } from './ThreadsSheet';
 import { ChatTicketCard } from '@/features/tickets/ChatTicketCard';
 import { MemoryReceipt } from '@/features/memory/MemoryReceipt';
 import './chatTicket.css';
@@ -136,35 +135,39 @@ const PaiVoiceOverlay = lazy(() => import('./PaiVoiceOverlay').then((m) => ({ de
 const InAppBrowser = lazy(() => import('./InAppBrowser').then((m) => ({ default: m.InAppBrowser })));
 
 /**
- * 顶栏右侧连接指示器：只给一个 6px 小灯，不占宽度。
- * 绿=模型通道正常，黄=检测/重连中，红=不可达。
- *
- * **2026-10-17 起点击不再重探，改为打开「白起的内心与记忆中枢」。**
- * 手动重探挪进了面板（右上角那颗同样的灯 + 状态文字）。
- * 这样语义才不混：小灯仍然只是「通道可见性」的指示器，点它是「进去看看他」。
- * 状态改由 `modelHealth` 模块单例托管 —— 面板和这里读的是同一份，不会两个轮询各打一次。
+ * 头像旁的「线路呼吸灯」（2026-12-20 改版）：
+ * 只做状态指示、**不可点击**（旧的心情浮层入口已移除；看内心改走「点头像 → 心潮」）。
+ * 灯色：绿=线路顺畅；黄=线路缓慢（或检测中）；红=线路不畅（不可达）。
+ * 状态仍由 `modelHealth` 单例托管，30 秒轮询 `/api/chat/health`（后端真探上游 /models）。
  */
 function ConnDot() {
   const state = useModelHealth();
-
   const color =
-    state === 'ok' ? 'bg-emerald-400' : state === 'probing' ? 'bg-amber-400 animate-pulse' : 'bg-rose-500';
+    state === 'ok'
+      ? 'bg-emerald-400'
+      : state === 'slow'
+        ? 'bg-amber-400'
+        : state === 'probing'
+          ? 'bg-amber-400 animate-pulse'
+          : 'bg-rose-500';
+  const label = HEALTH_TEXT[state];
 
   /**
-   * 2026-10-18 用户要求：这盏灯从顶栏最右侧挪到**聊天名字旁边**，
-   * 连「打开内心与记忆中枢」的动作一起交给标题按钮（见顶栏那段）。
-   * 所以这里只是个状态指示器，不再是按钮 —— 按钮套按钮是非法 DOM，
-   * 点击由外层 `<button data-testid="chat-title-btn">` 统一接管。
+   * 2026-12-20：用户要求「心情呼吸灯就只有灯在，显示线路是顺畅还是缓慢，不要可以点击」。
+   * 外层 36×36 只是占位对齐（视觉红点仍是 12×12），pointer-events-none 不拦截点击。
    */
   return (
     <span
-      data-testid="conn-dot"
+      data-testid="chat-conn"
+      data-state={state}
       role="img"
-      aria-label="内心"
-      title={HEALTH_TEXT[state]}
-      className="inline-flex shrink-0 items-center justify-center"
+      aria-label={label}
+      title={label}
+      className="pointer-events-none absolute -bottom-3 -right-3 inline-flex h-9 w-9 items-center justify-center rounded-full"
     >
-      <span className={cn('h-1.5 w-1.5 rounded-full', color)} />
+      <span className="flex h-3 w-3 items-center justify-center rounded-full border-2 border-chat-bar bg-chat-bar transition">
+        <span data-testid="conn-dot" className={cn('h-1.5 w-1.5 rounded-full', color)} />
+      </span>
     </span>
   );
 }
@@ -1197,8 +1200,6 @@ export function ChatPage() {
   const [searchOpen, setSearchOpen] = useState(false);
   /** 左上角菜单：今日待办小票（AI 记下的 + 手动待办） */
   const [todoOpen, setTodoOpen] = useState(false);
-  /** 心情浮层：点顶栏头像蹦出「ta 的心情/状态」（数据用心潮，见 MoodPopover） */
-  const [moodOpen, setMoodOpen] = useState(false);
   // 点名字直接进「心潮念」完整页（2026-10-20 起不再开旧的内心中枢抽屉）
   /** 多图堆叠卡片点开的大图查看器（整页、纯色不透明，遵守「点开=新页面」） */
   const [photoView, setPhotoView] = useState<{ urls: string[]; index: number } | null>(null);
@@ -1208,7 +1209,6 @@ export function ChatPage() {
   const [workArtifacts, setWorkArtifacts] = useState<ArtifactMeta[]>([]);
   /** M10：工作线程 / 深度研究列表（顶栏入口 + 横幅 + 面板共用；有 running 或面板打开时 4s 轮询） */
   const [workThreads, setWorkThreads] = useState<WorkThreadDTO[]>([]);
-  const [threadsOpen, setThreadsOpen] = useState(false);
   /** M6 产出物抽屉：null=关闭；openId=null 表示打开并默认选中第一个 */
   const [artifactDrawer, setArtifactDrawer] = useState<{ openId: string | null } | null>(null);
   /** 长按菜单里「记进灵感库」的轻提示（1.8s 自己消失，不做全局 toast 系统） */
@@ -1228,40 +1228,10 @@ export function ChatPage() {
   const displayName = partnerRemark || partnerName;
   /** 「小心思 / 在想…」里的人称：跟聊天名字走；预设称呼已清空（2026-10-29），没设就中性叫「对方」 */
   const ownerName = displayName || '白起';
-  /** 聊天名字菜单：点名字弹「心潮 / 资料」两项，不再把两个入口塞在头像上。 */
-  const [pokeText, setPokeText] = useState<string | null>(null);
-  const avatarTapRef = useRef(0);
-  const pokeLockRef = useRef(0);
-  const pokeTimerRef = useRef<number | null>(null);
-  const pokeCompanion = () => {
-    const now = Date.now();
-    // 手机端一次双击会同时触发两个 click + 一个 dblclick，锁一下避免连发两条。
-    if (now - pokeLockRef.current < 600) return;
-    pokeLockRef.current = now;
-    setPokeText(`你拍了拍${ownerName}`);
-    if (pokeTimerRef.current) window.clearTimeout(pokeTimerRef.current);
-    pokeTimerRef.current = window.setTimeout(() => setPokeText(null), 1600);
-    void appendMessage({
-      id: crypto.randomUUID(),
-      role: 'user',
-      content: `（你拍了拍${ownerName}）`,
-      parentId: conversation?.activeMessageId ?? null,
-      status: 'done',
-      createdAt: Date.now(),
-    });
-  };
-  const handleAvatarTap = () => {
-    const now = Date.now();
-    if (now - avatarTapRef.current < 320) {
-      avatarTapRef.current = 0;
-      pokeCompanion();
-      return;
-    }
-    avatarTapRef.current = now;
-  };
-  useEffect(() => () => {
-    if (pokeTimerRef.current) window.clearTimeout(pokeTimerRef.current);
-  }, []);
+  /**
+   * 2026-12-20：旧交互「双击头像拍一拍 / 点名字进心潮 / 点心情灯开浮层」全部移除——
+   * 头像单击直接进「心潮」，线路灯只读，备注（名字）只展示。
+   */
   // 耳机头像框：仅在「正在播放」时出现（播放态当前由 playerStore 驱动，后续接网易云 MCP 覆盖）
   const playing = usePlayerStore((s) => s.playing);
   /** 说话风格（💕 碎片流 / 🩷 沉浸流），存 localStorage，刷新保持 */
@@ -1340,6 +1310,8 @@ export function ChatPage() {
   /** M5 工具架面板（+ 面板里的「工具架」）与工具调用进度 */
   const [toolsOpen, setToolsOpen] = useState(false);
   const [toolEvents, setToolEvents] = useState<ToolCallEvent[]>([]);
+  /** 2026-12-20：工具调用卡默认折叠成一行（输入框上方），点开才看逐条事件 */
+  const [toolEventsOpen, setToolEventsOpen] = useState(false);
   /** 点工具架「填模板」后置 true：下一条发送强制带工具，只消费一次 */
   const forceToolsRef = useRef(false);
   /** /api/tools/center 的三档权限（toolKey → mode）；失败保持 null，工具架照常显示全部项 */
@@ -1422,7 +1394,7 @@ export function ChatPage() {
   const streamMsgRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileDocRef = useRef<HTMLInputElement>(null);
@@ -1432,6 +1404,14 @@ export function ChatPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  /** 2026-12-20：对话框改多行后，随内容自动长高（最小 36px、最多 128px，超过内部滚动）；单行时保持胶囊高度 */
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 36), 128)}px`;
+  }, [input]);
 
   /**
    * A2 草稿：会话 id 对齐。首次加载完 / 切会话时先存旧会话草稿，再载入新会话草稿。
@@ -1500,7 +1480,8 @@ export function ChatPage() {
       /* ignore */
     }
   }, []);
-  /** 有运行中的线程或面板打开时每 4s 轮询（单一 interval：依赖变化 / 卸载即清理，不会叠多个定时器） */
+  /** 有运行中的线程时每 4s 轮询（单一 interval：依赖变化 / 卸载即清理，不会叠多个定时器）。
+   *  2026-12-20：线程列表入口已并入「工作台 → 线程」，这里只保留横幅计数的轮询。 */
   const threadRunningCount = workThreads.filter((t) => t.status === 'running').length;
   const threadUnreadCount = workThreads.filter((t) => t.unread).length;
   const threadBannerVisible = isChatView && (threadRunningCount > 0 || threadUnreadCount > 0);
@@ -1508,16 +1489,15 @@ export function ChatPage() {
     void refreshThreads();
   }, [refreshThreads]);
   useEffect(() => {
-    if (threadRunningCount === 0 && !threadsOpen) return;
+    if (threadRunningCount === 0) return;
     const timer = window.setInterval(() => {
       void refreshThreads();
     }, 4000);
     return () => window.clearInterval(timer);
-  }, [threadRunningCount, threadsOpen, refreshThreads]);
-  /** 打开面板：立即刷新一次（面板自身也会对 unread 线程标已读并刷新） */
+  }, [threadRunningCount, refreshThreads]);
+  /** 2026-12-20：工作线程列表入口并入「工作台 → 线程」（不再弹底部抽屉） */
   const openThreads = () => {
-    setThreadsOpen(true);
-    void refreshThreads();
+    navigate('/workbench?tab=threads');
   };
   useEffect(() => {
     const nextKey = draftStorageKey(draftConvId);
@@ -2652,10 +2632,10 @@ export function ChatPage() {
         setTodoOpen(true);
         break;
       case 'threads':
-        openThreads();
+        navigate('/workbench?tab=threads');
         break;
       case 'artifacts':
-        setArtifactDrawer({ openId: null });
+        navigate('/workbench?tab=artifacts');
         break;
       case 'toggle-mode':
         toggleChatMode();
@@ -2727,8 +2707,8 @@ export function ChatPage() {
         style={{ paddingTop: 'var(--safe-t, 0px)' }}
       >
         {/* 2026-12-19：今日小票 / 模型 / 对话模式 / 专注 这几个控件已搬进左竖栏（LeftRail）。 */}
-        {/* 会话名字：保持原版「大头像 + 名字」布局。
-            双击头像=拍一拍；点名字直接进心潮页，资料在那一页的顶部导航下一页。 */}
+        {/* 会话名字区（2026-12-20 改版）：大头像（单击进心潮）+ 线路呼吸灯（只读）+ 备注药丸（只读）。
+            旧的「双击拍一拍 / 点名字进心潮 / 点心情灯开浮层」都移除（看内心统一走点头像）。 */}
         <div
           data-testid="chat-title-slot"
           className="pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
@@ -2736,11 +2716,10 @@ export function ChatPage() {
           <span className="pointer-events-auto relative inline-flex">
             <button
               type="button"
-              onClick={handleAvatarTap}
-              onDoubleClick={pokeCompanion}
+              onClick={() => navigate('/xinchao')}
               data-testid="chat-partner-avatar"
-              aria-label={`双击拍一拍${ownerName}`}
-              title={`双击拍一拍${ownerName}`}
+              aria-label={`进入${ownerName}的心潮`}
+              title={`进入${ownerName}的心潮`}
               className={cn(
                 'relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-chat-line bg-chat-pill shadow-md transition',
                 'hover:opacity-90 active:scale-[0.94]',
@@ -2749,25 +2728,8 @@ export function ChatPage() {
             >
               <AvatarContent value={partnerAvatar} className="h-full w-full text-[32px]" />
             </button>
-            <button
-              type="button"
-              onClick={() => setMoodOpen((v) => !v)}
-              data-mood-popover-keep
-              data-testid="chat-mood"
-              aria-label={`看看${ownerName}现在的心情`}
-              title={`看看${ownerName}现在的心情`}
-              className="absolute -bottom-3 -right-3 flex h-9 w-9 items-center justify-center rounded-full"
-            >
-              {/* P2-1：视觉红点仍是 12×12，但命中区扩到 36×36（想点心情时不用瞄准） */}
-              <span
-                className={cn(
-                  'flex h-3 w-3 items-center justify-center rounded-full border-2 border-chat-bar bg-chat-bar transition',
-                  moodOpen && 'ring-2 ring-chat-accent/60',
-                )}
-              >
-                <ConnDot />
-              </span>
-            </button>
+            {/* 头像旁线路呼吸灯：只有灯在，只显示线路「顺畅 / 缓慢 / 不畅」，不可点击 */}
+            <ConnDot />
             {playing && (
               <svg
                 data-testid="headphone-overlay"
@@ -2782,41 +2744,20 @@ export function ChatPage() {
               </svg>
             )}
           </span>
-          {/* M5 名字行：名字（进心潮）。专注开关已随顶栏控件搬进左竖栏；顶栏只剩头像 + 名字 */}
-          <div className="mt-1 flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => navigate('/xinchao')}
-              data-testid="chat-title-btn"
-              aria-label="进入心潮"
-              title={`进入${ownerName}的心潮`}
-              style={{ background: 'transparent', border: 'none', boxShadow: 'none' }}
-              className={cn(
-                'pointer-events-auto flex min-h-8 max-w-[180px] items-center gap-1 rounded-full px-2 py-1 transition',
-                'hover:bg-chat-line/70 active:scale-[0.98]',
-                'focus:outline-none focus-visible:ring-2 focus-visible:ring-chat-accent/60',
-              )}
+          {/* 备注（名字）只展示、不可点：圆角药丸底图（2026-12-20 用户要求「备注取消点击并且加一个底图」） */}
+          <div className="mt-1 flex items-center">
+            <span
+              data-testid="chat-title"
+              className="pointer-events-none inline-flex min-h-7 max-w-[200px] items-center justify-center rounded-full border border-chat-line/80 bg-chat-pill/85 px-3 py-1 shadow-sm backdrop-blur-md md:max-w-[380px]"
             >
-              <span
-                data-testid="chat-title"
-                className="min-w-0 max-w-[150px] truncate text-[15px] font-semibold tracking-tight text-foreground md:max-w-[360px]"
-              >
+              <span className="min-w-0 truncate text-[15px] font-semibold tracking-tight text-foreground">
                 {displayName || '白起'}
               </span>
-              <ChevronDown
-                className="hidden h-3.5 w-3.5 shrink-0 text-chat-meta min-[430px]:inline"
-                aria-hidden
-              />
-            </button>
-          </div>
-
-          {pokeText && (
-            <span className="pointer-events-none absolute top-[calc(100%+7px)] whitespace-nowrap rounded-full border border-chat-line bg-chat-pill/95 px-3 py-1 text-[10.5px] text-chat-meta shadow-sm backdrop-blur-md">
-              {pokeText}
             </span>
-          )}
+          </div>
         </div>
-        {/* 右侧按钮组（通话 / 搜索 / 工作线程 / 工作台 / 产出物）已全部搬进左竖栏（LeftRail）。 */}
+        {/* 右侧按钮组（通话 / 搜索 / 工作线程 / 工作台 / 产出物）已全部搬进左竖栏（LeftRail）；
+            通话/清单在「+」面板里，线程/产出物在工作台 tab 里。 */}
       </div>
       )}
 
@@ -2876,15 +2817,6 @@ export function ChatPage() {
           </div>
         </div>
       )}
-
-      {/* 心情浮层：点头像蹦出，点空白 / Esc / 再点头像关闭（数据用心潮，无遮罩不挡聊天） */}
-      <MoodPopover
-        open={moodOpen}
-        onClose={() => setMoodOpen(false)}
-        partnerName={displayName || '白起'}
-        partnerAvatar={partnerAvatar}
-      />
-
 
       {/* 消息列表 + 右下角「回到底部」圆钮。
           pt 必须等于上面 topbar 的 min-h（104px）：首屏内容不被压住，
@@ -3542,62 +3474,95 @@ export function ChatPage() {
             <span className="truncate">{toolStatus}</span>
           </div>
         )}
-        {/* M5 工具调用进度卡：有 tool_call 时在输入区上方实时显示；本轮结束保留到下一轮发送 / 切会话 */}
-        {toolEvents.length > 0 && (
-          <div
-            data-testid="tool-progress-card"
-            className="mx-auto mb-2 w-full max-w-3xl rounded-2xl border border-chat-line bg-chat-pill/95 px-3 py-2 text-xs text-chat-pill-fg shadow-sm backdrop-blur-md"
-          >
-            <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-chat-meta">
-              <Wrench className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span>工具调用</span>
-              {busy && <Loader2 className="h-3 w-3 animate-spin" aria-hidden />}
+        {/* M5 工具调用进度卡（2026-12-20 改版：默认折叠成**一行**，点开才看逐条事件；参考 Operit 的单行任务条）：
+            有 tool_call 时在输入区上方实时显示；本轮结束保留到下一轮发送 / 切会话。
+            折叠头一行摘要：执行中=「执行中：工具名 · 参数」；结束=「N 项 · 已完成」或失败数。 */}
+        {toolEvents.length > 0 && (() => {
+          const runningEv = [...toolEvents].reverse().find((ev) => ev.status === 'running');
+          const runningBrief = runningEv ? toolArgsBrief(runningEv.args) : '';
+          const doneCount = toolEvents.filter((ev) => ev.status === 'done').length;
+          const failCount = toolEvents.filter((ev) => ev.status === 'error').length;
+          const summary = runningEv
+            ? `执行中：${toolLabel(runningEv.name)}${runningBrief ? ` · ${runningBrief}` : ''}`
+            : failCount > 0
+              ? `${toolEvents.length} 项 · ${doneCount} 完成 · ${failCount} 失败`
+              : `${toolEvents.length} 项 · 已完成`;
+          return (
+            <div
+              data-testid="tool-progress-card"
+              className="mx-auto mb-2 w-full max-w-3xl overflow-hidden rounded-2xl border border-chat-line bg-chat-pill/95 text-xs text-chat-pill-fg shadow-sm backdrop-blur-md"
+            >
+              <button
+                type="button"
+                data-testid="tool-progress-toggle"
+                aria-expanded={toolEventsOpen}
+                aria-label={toolEventsOpen ? '收起工具调用详情' : '展开工具调用详情'}
+                title={toolEventsOpen ? '收起工具调用详情' : '展开工具调用详情'}
+                onClick={() => setToolEventsOpen((v) => !v)}
+                className="flex w-full items-center gap-1.5 px-3 py-2 text-left"
+              >
+                <Wrench className="h-3.5 w-3.5 shrink-0 text-chat-meta" aria-hidden />
+                <span className="shrink-0 text-[11px] font-medium text-chat-meta">工具调用</span>
+                <span
+                  data-testid="tool-progress-summary"
+                  className="min-w-0 flex-1 truncate text-[11.5px] text-chat-pill-fg"
+                >
+                  {summary}
+                </span>
+                {busy && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-chat-accent" aria-hidden />}
+                <ChevronDown
+                  className={cn('h-3.5 w-3.5 shrink-0 text-chat-meta transition-transform', toolEventsOpen && 'rotate-180')}
+                  aria-hidden
+                />
+              </button>
+              {toolEventsOpen && (
+                <ul data-testid="tool-progress-list" className="flex flex-col gap-1 border-t border-chat-line/70 px-3 py-2">
+                  {toolEvents.map((ev, i) => {
+                    const waiting = ev.status === 'running' && confirming?.toolName === ev.name;
+                    const brief = toolArgsBrief(ev.args);
+                    return (
+                      <li
+                        key={ev.id}
+                        data-testid={`tool-event-${i}`}
+                        data-status={ev.status}
+                        data-tool={ev.name}
+                        className="flex min-w-0 items-center gap-1.5"
+                      >
+                        {ev.status === 'running' ? (
+                          waiting ? (
+                            <Timer className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden />
+                          ) : (
+                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-chat-accent" aria-hidden />
+                          )
+                        ) : ev.status === 'done' ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" aria-hidden />
+                        ) : (
+                          <XCircle className="h-3.5 w-3.5 shrink-0 text-red-500" aria-hidden />
+                        )}
+                        <span className="shrink-0 font-medium">{toolLabel(ev.name)}</span>
+                        {brief && <span className="min-w-0 flex-1 truncate text-[11px] text-chat-meta">{brief}</span>}
+                        <span
+                          className={cn(
+                            'ml-auto shrink-0 text-[11px]',
+                            waiting
+                              ? 'text-amber-500'
+                              : ev.status === 'running'
+                                ? 'text-chat-accent'
+                                : ev.status === 'done'
+                                  ? 'text-emerald-500'
+                                  : 'text-red-500',
+                          )}
+                        >
+                          {waiting ? '等待确认…' : ev.status === 'running' ? '执行中…' : ev.status === 'done' ? '已完成' : '失败'}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
-            <ul className="flex flex-col gap-1">
-              {toolEvents.map((ev, i) => {
-                const waiting = ev.status === 'running' && confirming?.toolName === ev.name;
-                const brief = toolArgsBrief(ev.args);
-                return (
-                  <li
-                    key={ev.id}
-                    data-testid={`tool-event-${i}`}
-                    data-status={ev.status}
-                    data-tool={ev.name}
-                    className="flex min-w-0 items-center gap-1.5"
-                  >
-                    {ev.status === 'running' ? (
-                      waiting ? (
-                        <Timer className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden />
-                      ) : (
-                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-chat-accent" aria-hidden />
-                      )
-                    ) : ev.status === 'done' ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" aria-hidden />
-                    ) : (
-                      <XCircle className="h-3.5 w-3.5 shrink-0 text-red-500" aria-hidden />
-                    )}
-                    <span className="shrink-0 font-medium">{toolLabel(ev.name)}</span>
-                    {brief && <span className="min-w-0 flex-1 truncate text-[11px] text-chat-meta">{brief}</span>}
-                    <span
-                      className={cn(
-                        'ml-auto shrink-0 text-[11px]',
-                        waiting
-                          ? 'text-amber-500'
-                          : ev.status === 'running'
-                            ? 'text-chat-accent'
-                            : ev.status === 'done'
-                              ? 'text-emerald-500'
-                              : 'text-red-500',
-                      )}
-                    >
-                      {waiting ? '等待确认…' : ev.status === 'running' ? '执行中…' : ev.status === 'done' ? '已完成' : '失败'}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
+          );
+        })()}
         {replyToId && (
           <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-full bg-chat-pill px-3 py-1.5 text-xs text-chat-pill-fg shadow-sm">
             <span className="flex-1 truncate">正在回复这条消息…</span>
@@ -3678,8 +3643,8 @@ export function ChatPage() {
         <div className="mx-auto w-full max-w-3xl">
           {/* 设计稿：一整条胶囊输入（左「模型 ▾」+ 中间输入 + 右「表情 / 语音」），
               右侧再单拎一颗圆形「+」。对白风格入口搬进 + 面板，输入条不再挂药丸。 */}
-          <div className="flex items-center gap-2.5">
-            <div className="flex min-h-[52px] min-w-0 flex-1 items-center gap-1 rounded-full border border-chat-line bg-chat-pill pl-3.5 pr-1.5 shadow-sm transition focus-within:ring-1 focus-within:ring-chat-line">
+          <div className="flex items-end gap-2.5">
+            <div className="flex min-h-[52px] min-w-0 flex-1 items-end gap-1 rounded-[26px] border border-chat-line bg-chat-pill py-1.5 pl-3.5 pr-1.5 shadow-sm transition focus-within:ring-1 focus-within:ring-chat-line">
               <input
                 ref={fileRef}
                 type="file"
@@ -3712,10 +3677,13 @@ export function ChatPage() {
                   e.target.value = '';
                 }}
               />
-              <input
+              {/* 2026-12-20：用户要求「对话框设字数后自动换行、Enter=换行不发送（要能连着写几条再发）」→
+                  改为多行 textarea；发送点右侧「↑」按钮（或 Ctrl/⌘+Enter）。高度随内容自动长（见上方 effect）。 */}
+              <textarea
                 ref={inputRef}
                 data-testid="chat-input"
                 value={input}
+                rows={1}
                 onChange={(e) => {
                   const v = e.target.value;
                   setInput(v);
@@ -3735,10 +3703,14 @@ export function ChatPage() {
                 onKeyDown={(e) => {
                   // 输入法合成中按回车是确认候选词，不应触发发送
                   if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                  if (e.key === 'Enter' && !busy) void send();
+                  // 2026-12-20：Enter=换行（不拦截默认行为）；发送=右侧按钮 / Ctrl+Enter
+                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !busy) {
+                    e.preventDefault();
+                    void send();
+                  }
                 }}
-                placeholder={replyToId ? '回复这条消息…' : '说点什么…'}
-                className="h-9 min-w-0 flex-1 bg-transparent text-[15px] text-foreground outline-none placeholder:text-chat-meta"
+                placeholder={replyToId ? '回复这条消息…（Enter 换行）' : '说点什么…（Enter 换行，点右边发送）'}
+                className="max-h-[128px] min-h-[36px] min-w-0 flex-1 resize-none bg-transparent py-1.5 text-[15px] leading-[1.45] text-foreground outline-none placeholder:text-chat-meta"
               />
 
             </div>
@@ -3811,7 +3783,8 @@ export function ChatPage() {
           <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
             {attachOpen ? (
               <div className="px-4 pb-3 pt-2">
-                {/* 6 列：表情包 / 通话 / 礼物 / 图片 / 拍照 / 文件 / 语音（礼物 2026-11-18 加回） */}
+                {/* 5 列：表情包 / 通话 / 清单 / 礼物 / 小剧场 / 图片 / 拍照 / 文件 / 深度研究 / 语音 / 工具架
+                    （2026-12-20 起「通话 + 清单」从左侧栏并入这里，侧栏只留导航与常用入口） */}
                 <div className="mx-auto grid w-full max-w-[430px] grid-cols-5 gap-x-2 gap-y-3" data-testid="attach-panel">
                   <AttachButton
                     icon={<Smile className="h-6 w-6" />}
@@ -3829,6 +3802,15 @@ export function ChatPage() {
                     onClick={() => {
                       setAttachOpen(false);
                       startCall('voice');
+                    }}
+                  />
+                  <AttachButton
+                    icon={<ListChecks className="h-6 w-6" />}
+                    label="清单"
+                    testid="attach-todo"
+                    onClick={() => {
+                      setAttachOpen(false);
+                      setTodoOpen(true);
                     }}
                   />
                   <AttachButton
@@ -3991,15 +3973,7 @@ export function ChatPage() {
 
       <TodoReceiptSheet open={todoOpen} onOpenChange={setTodoOpen} />
 
-      {/* M10 工作线程 / 深度研究面板：portal 到 body 的底部抽屉；unread 标已读、创建/停止/重试/删除后立即刷新 */}
-      {threadsOpen && (
-        <ThreadsSheet
-          threads={workThreads}
-          conversationId={draftConvId}
-          onClose={() => setThreadsOpen(false)}
-          onRefresh={refreshThreads}
-        />
-      )}
+      {/* 2026-12-20：M10 工作线程 / 深度研究面板已并入「工作台 → 线程」tab（不再在聊天页弹底部抽屉）。 */}
 
       {/* 送礼物（2026-11-18 晚二版，参考抖音聊天礼物面板）：
           顶部分类 tab（花束 / 小摆件 / 纪念品）+ 4 列礼物格子，

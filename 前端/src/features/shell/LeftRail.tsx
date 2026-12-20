@@ -2,19 +2,15 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Briefcase,
-  FileText,
-  GitBranch,
   Heart,
   Home,
-  ListTodo,
   Menu,
   MessageSquare,
   MessagesSquare,
-  Phone,
   Search,
+  Settings,
   Sparkles,
   Target,
-  UserRound,
   Wine,
   type LucideIcon,
 } from 'lucide-react';
@@ -29,20 +25,24 @@ interface NavTab {
   icon: LucideIcon;
 }
 
-/** 上组：原来的底部 5 个标签（2026-12-19 从底部搬到左侧抽屉；顺序按参考图把「聊天」放最上） */
+/**
+ * 顶部「导航区」：页面级入口（2026-12-20 侧栏分区改版）。
+ * 原 5 个标签里的「我的」已移除——它被「设置」取代、挪到侧栏最底部（/me 路由本身保留，
+ * 页面内入口不动）；这里只留 聊天 / 小屋 / 拾光 / ST 四个主页面。
+ */
 const NAV: NavTab[] = [
   { to: '/chat', label: '聊天', icon: MessageSquare },
   { to: '/home', label: '小屋', icon: Home },
   { to: '/together', label: '拾光', icon: Sparkles },
   { to: '/tavern', label: 'ST', icon: Wine },
-  { to: '/me', label: '我的', icon: UserRound },
 ];
 
 const PREFETCH: Record<string, () => Promise<unknown>> = {
   '/home': () => import('@/features/home/HomePage'),
   '/tavern': () => import('@/features/tavern/TavernPage'),
   '/together': () => import('@/features/sky/TogetherPage'),
-  '/me': () => import('@/features/me/MePage'),
+  // 2026-12-20：设置挪到侧栏底部后，悬停/触碰时提前拉取 SettingsPage 分包
+  '/settings': () => import('@/features/settings/SettingsPage'),
 };
 const prefetched = new Set<string>();
 
@@ -68,6 +68,10 @@ const toneCls = (active: boolean) =>
  * 2026-12-19 二次改版：抽屉是覆盖在页面上的 fixed 层，尖角必须是 nav 的直接子元素
  * （不能放在条目里，否则会被滚动容器/内边距/右边框挡住）：绝对定位在 nav 右缘（`-right-px`
  * 正好贴到 nav 外缘、盖住 border-r），填充页面底色 `--cal-bg`，与页面连成一体、不留空隙。
+ *
+ * 2026-12-20 侧栏分区改版：条目分到导航区 / 工具区 / 底部固定区三处，尖角不再按「NAV 下标」
+ * 找目标，而是量 `[aria-current="page"]`（导航链接、工作台条目、底部设置链接都会带），
+ * 所以尖角可能出现在任意一区；为避免被滚动区裁切，仍由 nav 直接渲染、绝对定位在右缘。
  */
 function RailNotch({ top }: { top: number }) {
   return (
@@ -103,6 +107,8 @@ interface ToolItemProps {
   active?: boolean;
   accent?: boolean;
   pressed?: boolean;
+  /** 该条目代表「当前页面」时带 aria-current="page"（工作台）：尖角定位靠它 */
+  current?: boolean;
   data?: Record<string, string | number>;
   /** 图标角上的小点/数字角标 */
   extra?: ReactNode;
@@ -118,6 +124,7 @@ function ToolItem({
   active = false,
   accent = false,
   pressed,
+  current = false,
   data,
   extra,
 }: ToolItemProps) {
@@ -128,6 +135,7 @@ function ToolItem({
       title={title}
       aria-label={ariaLabel}
       aria-pressed={pressed}
+      aria-current={current ? 'page' : undefined}
       data-testid={testid}
       {...data}
       className={cn(
@@ -145,13 +153,20 @@ function ToolItem({
 }
 
 /**
- * 左侧抽屉导航（2026-12-19，参考图改版；同日二次改版为「汉堡按钮 + 弹出侧边栏」）
+ * 左侧抽屉导航（2026-12-19，参考图改版；同日二次改版为「汉堡按钮 + 弹出侧边栏」；
+ * **2026-12-20 侧栏分区改版**：相似功能合并 + 分区留白，不再把所有入口堆成一列）
  *
  * 常驻竖栏会和内部页面抢宽度（页面不是按 56px 侧栏设计的），所以默认收起、页面占满全宽：
  *  - 左上角一个 ☰ 汉堡按钮（`rail-toggle`，fixed，38×38 圆角按钮），点一下滑出 56px 抽屉（覆盖在页面上）；
  *  - 点抽屉外的任何地方（透明遮罩）/ 再点一下 ☰ / 按 Esc / 点任一导航或工具 / 切路由 → 自动收起；
- *  - 上组 = 原底部导航 5 个页面；下组 = 原主聊顶栏的 9 个控件
- *    （搜索 / 通话 / 清单 / 线程 / 工作台 / 产出物 / 模式 / 专注 / 模型）；
+ *  - 抽屉内分三区（视觉上留空 + 细线分隔，不再全堆在一起）：
+ *      1. 顶部「导航区」：聊天 `/chat`、小屋 `/home`、拾光 `/together`、ST `/tavern`（带 aria-current 与尖角）；
+ *      2. 中间「工具区」：搜索 / 工作台 / 日常·私密（对话模式）/ 专注；
+ *      3. 底部固定区（flex 弹性空间撑到最底）：模型选择 + 设置（`rail-settings` → `/settings`，替代原「我的」）；
+ *  - 2026-12-20 移出的入口：通话 / 清单 归入聊天页「+」面板；线程 / 产出物 归入工作台；
+ *    「我的」不再出现在侧栏（`/me` 路由与页面内入口保留，不要删路由）；`railStore` 的
+ *    `RailIntent` 联合类型保持不变（ChatPage 的 switch 仍保留 call/todo/threads/artifacts 兜底），
+ *    只是侧栏不再发这四个意图。
  *  - 主聊顶栏只剩头像 + 名字，底部只剩输入条。
  *  - 页面左上若有返回钮/日期等页头内容，由页面侧加 `.rail-inset`（右移）或 `.rail-push`（下移）避让，
  *    见 index.css 末尾。
@@ -161,6 +176,7 @@ function ToolItem({
  *
  * 工具动作的真实状态在 ChatPage（常驻挂载）：抽屉只发意图（railStore.request），
  * 由 ChatPage 消费；若当前不在聊天页，先回 /chat 再发意图（面板由 ChatPage 渲染）。
+ * 搜索 / 模式 / 专注仍走 `fire(intent)`；工作台 / 设置直接跳转（不入 railIntent）。
  */
 export function LeftRail() {
   const { pathname } = useLocation();
@@ -168,15 +184,13 @@ export function LeftRail() {
   const request = useRailStore((s) => s.request);
   const mode = useRailStore((s) => s.mode);
   const focus = useRailStore((s) => s.focus);
-  const threadsDot = useRailStore((s) => s.threadsDot);
-  const artifactsCount = useRailStore((s) => s.artifactsCount);
   const stationId = useStationStore((s) => s.selectedStationId);
   const model = useStationStore((s) => s.selectedModel);
   const setSelected = useStationStore((s) => s.setSelected);
 
   /** 抽屉开合（局部状态：只有本组件与测试关心） */
   const [open, setOpen] = useState(false);
-  /** 当前页面对应导航项的中心 y（相对 nav 顶），决定反尖角位置 */
+  /** 当前页面对应条目的中心 y（相对 nav 顶），决定反尖角位置 */
   const [notchTop, setNotchTop] = useState<number | null>(null);
   const navRef = useRef<HTMLElement>(null);
 
@@ -184,6 +198,10 @@ export function LeftRail() {
     pathname === to ||
     (to !== '/chat' && pathname.startsWith(`${to}/`)) ||
     (to === '/together' && (pathname === '/goodnight' || pathname === '/notes' || pathname === '/gifts'));
+
+  // 2026-12-20：工作台（工具区）与设置（底部固定区）也是「当前页面」，各自高亮并参与尖角定位
+  const workbenchActive = pathname === '/workbench' || pathname.startsWith('/workbench/');
+  const settingsActive = pathname === '/settings' || pathname.startsWith('/settings/');
 
   // 切路由就收起抽屉（导航项 onClick 也会收，双保险）
   useEffect(() => {
@@ -200,20 +218,15 @@ export function LeftRail() {
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
-  /** 量当前页面导航项的位置：nav 里 5 个 <a> 与 NAV 同序 */
+  /**
+   * 量当前页面条目的位置（2026-12-20 侧栏分区改版）：
+   * 导航区 / 工具区 / 底部固定区都可能有当前页条目，底部还多了设置链接，不能再按 NAV 下标去数 <a>；
+   * 直接量带 `aria-current="page"` 的条目——导航链接、工作台按钮、设置链接三者互斥，同一时刻只有一个。
+   */
   const measure = useCallback(() => {
     const nav = navRef.current;
     if (!nav) return;
-    const links = nav.querySelectorAll<HTMLElement>('a');
-    const idx = NAV.findIndex((t) => {
-      const to = t.to;
-      return (
-        pathname === to ||
-        (to !== '/chat' && pathname.startsWith(`${to}/`)) ||
-        (to === '/together' && (pathname === '/goodnight' || pathname === '/notes' || pathname === '/gifts'))
-      );
-    });
-    const active = idx >= 0 ? links[idx] : undefined;
+    const active = nav.querySelector<HTMLElement>('[aria-current="page"]');
     if (!active) {
       setNotchTop(null);
       return;
@@ -299,143 +312,108 @@ export function LeftRail() {
           paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 6px)',
         }}
       >
-        {/* 反尖角：nav 直接子元素，竖直位置由 measure() 跟着当前页面导航项走 */}
+        {/* 反尖角：nav 直接子元素，竖直位置由 measure() 跟着当前页面条目（[aria-current="page"]）走 */}
         {notchTop !== null && <RailNotch top={notchTop} />}
 
         {/* 顶部留出 ☰ 按钮的位置（不放进滚动容器，滚动时条目不会钻到按钮底下） */}
         <div aria-hidden className="h-[46px] w-full shrink-0" />
 
+        {/* 可滚动区：导航区 + 工具区（底部固定区单独放在滚动区外，见下） */}
         <div
           className="scrollbar-hide flex min-h-0 w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto px-1"
           onScroll={measure}
         >
-          {/* 上组：页面导航（原底部导航 5 个标签） */}
-          {NAV.map((t) => {
-            const active = isNavActive(t.to);
-            return (
-              <Link
-                key={t.to}
-                to={t.to}
-                aria-label={t.label}
-                aria-current={active ? 'page' : undefined}
-                onClick={close}
-                onPointerEnter={() => prefetch(t.to)}
-                onTouchStart={() => prefetch(t.to)}
-                onFocus={() => prefetch(t.to)}
-                className={cn(ITEM_CLS, toneCls(active))}
-              >
-                <t.icon
-                  className={cn('transition-all duration-300', active ? 'h-[21px] w-[21px]' : 'h-[18px] w-[18px]')}
-                  strokeWidth={active ? 1.9 : 1.5}
-                />
-                <span className={cn('text-[8.5px] tracking-[0.1em]', active && 'font-semibold')}>{t.label}</span>
-              </Link>
-            );
-          })}
+          {/* ── 顶部「导航区」：页面级入口（2026-12-20：去掉「我的」，4 个主页面） ── */}
+          <div data-rail-section="nav" className="flex w-full shrink-0 flex-col items-center gap-0.5">
+            {NAV.map((t) => {
+              const active = isNavActive(t.to);
+              return (
+                <Link
+                  key={t.to}
+                  to={t.to}
+                  aria-label={t.label}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={close}
+                  onPointerEnter={() => prefetch(t.to)}
+                  onTouchStart={() => prefetch(t.to)}
+                  onFocus={() => prefetch(t.to)}
+                  className={cn(ITEM_CLS, toneCls(active))}
+                >
+                  <t.icon
+                    className={cn('transition-all duration-300', active ? 'h-[21px] w-[21px]' : 'h-[18px] w-[18px]')}
+                    strokeWidth={active ? 1.9 : 1.5}
+                  />
+                  <span className={cn('text-[8.5px] tracking-[0.1em]', active && 'font-semibold')}>{t.label}</span>
+                </Link>
+              );
+            })}
+          </div>
 
-          <span aria-hidden className="my-1 h-px w-7 shrink-0 bg-[var(--cal-line)]/70" />
+          {/* 分区留白：导航区与工具区之间空出一段 + 一条短细线（2026-12-20 分区改版），不再堆成一列 */}
+          <span aria-hidden className="my-3 h-px w-7 shrink-0 rounded-full bg-[var(--cal-line)]/70" />
 
-          {/* 下组：原主聊顶栏控件（只挪位置；testid / 状态属性沿用，QA 与验收脚本无需改选择器） */}
-          <ToolItem
-            testid="chat-search"
-            icon={<Search className="h-[18px] w-[18px]" strokeWidth={1.7} />}
-            label="搜索"
-            title="搜索记录"
-            ariaLabel="搜索记录"
-            onClick={() => fire('search')}
-          />
-          <ToolItem
-            testid="chat-call"
-            icon={<Phone className="h-[18px] w-[18px]" strokeWidth={1.7} />}
-            label="通话"
-            title="语音通话"
-            ariaLabel="语音通话"
-            onClick={() => fire('call')}
-          />
-          <ToolItem
-            testid="chat-todo-button"
-            icon={<ListTodo className="h-[18px] w-[18px]" strokeWidth={1.7} />}
-            label="清单"
-            title="今日待办小票"
-            ariaLabel="今日待办小票"
-            onClick={() => fire('todo')}
-          />
-          <ToolItem
-            testid="chat-threads"
-            icon={<GitBranch className="h-[18px] w-[18px]" strokeWidth={1.7} />}
-            label="线程"
-            title="工作线程"
-            ariaLabel="工作线程"
-            onClick={() => fire('threads')}
-            extra={
-              threadsDot ? (
-                <span
-                  data-testid="chat-threads-dot"
-                  aria-hidden
-                  className="absolute -right-1.5 -top-1 h-2 w-2 rounded-full bg-chat-accent ring-2 ring-[var(--cal-panel)]"
-                />
-              ) : null
-            }
-          />
-          <ToolItem
-            testid="chat-workbench"
-            icon={<Briefcase className="h-[18px] w-[18px]" strokeWidth={1.7} />}
-            label="工作台"
-            title="工作台"
-            ariaLabel="工作台"
-            active={pathname === '/workbench' || pathname.startsWith('/workbench/')}
-            onClick={() => {
-              setOpen(false);
-              navigate('/workbench');
-            }}
-          />
-          <ToolItem
-            testid="chat-artifacts"
-            icon={<FileText className="h-[18px] w-[18px]" strokeWidth={1.7} />}
-            label="产出物"
-            title="产出物"
-            ariaLabel={`产出物（${artifactsCount}）`}
-            data={{ 'data-count': artifactsCount }}
-            onClick={() => fire('artifacts')}
-            extra={
-              <span
-                data-testid="chat-artifacts-count"
-                className="absolute -right-2 -top-1.5 flex h-[14px] min-w-[14px] items-center justify-center rounded-full bg-chat-accent px-0.5 text-[8px] font-semibold leading-none text-chat-accent-fg shadow-sm"
-              >
-                {artifactsCount > 99 ? '99+' : artifactsCount}
-              </span>
-            }
-          />
-          <ToolItem
-            testid="chat-mode-toggle"
-            icon={
-              intimate ? (
-                <Heart className="h-[18px] w-[18px] fill-current" strokeWidth={1.7} />
-              ) : (
-                <MessagesSquare className="h-[18px] w-[18px]" strokeWidth={1.7} />
-              )
-            }
-            label={intimate ? '私密' : '日常'}
-            title={`当前：${intimate ? '私密深聊 · 长气泡' : '日常 · 短气泡'}\n点一下切换`}
-            ariaLabel={`对话模式：当前${intimate ? '私密深聊 · 长气泡' : '日常 · 短气泡'}`}
-            active={intimate}
-            accent
-            pressed={intimate}
-            data={{ 'data-chat-mode': mode, 'data-mode': intimate ? 'deep' : 'daily' }}
-            onClick={() => fire('toggle-mode')}
-          />
-          <ToolItem
-            testid="chat-focus-toggle"
-            icon={<Target className="h-[18px] w-[18px]" strokeWidth={1.7} />}
-            label="专注"
-            title={focus ? '专注中，点击回到日常' : '进入专注模式'}
-            ariaLabel={focus ? '专注中，点击回到日常' : '进入专注模式'}
-            active={focus}
-            accent
-            pressed={focus}
-            data={{ 'data-focus': focus ? 'focus' : 'daily' }}
-            onClick={() => fire('focus')}
-          />
+          {/* ── 中间「工具区」：搜索 / 工作台 / 日常·私密 / 专注（通话、清单→聊天「+」；线程、产出物→工作台） ── */}
+          <div data-rail-section="tools" className="flex w-full shrink-0 flex-col items-center gap-0.5">
+            <ToolItem
+              testid="chat-search"
+              icon={<Search className="h-[18px] w-[18px]" strokeWidth={1.7} />}
+              label="搜索"
+              title="搜索记录"
+              ariaLabel="搜索记录"
+              onClick={() => fire('search')}
+            />
+            <ToolItem
+              testid="chat-workbench"
+              icon={<Briefcase className="h-[18px] w-[18px]" strokeWidth={1.7} />}
+              label="工作台"
+              title="工作台"
+              ariaLabel="工作台"
+              active={workbenchActive}
+              current={workbenchActive}
+              onClick={() => {
+                setOpen(false);
+                navigate('/workbench');
+              }}
+            />
+            <ToolItem
+              testid="chat-mode-toggle"
+              icon={
+                intimate ? (
+                  <Heart className="h-[18px] w-[18px] fill-current" strokeWidth={1.7} />
+                ) : (
+                  <MessagesSquare className="h-[18px] w-[18px]" strokeWidth={1.7} />
+                )
+              }
+              label={intimate ? '私密' : '日常'}
+              title={`当前：${intimate ? '私密深聊 · 长气泡' : '日常 · 短气泡'}\n点一下切换`}
+              ariaLabel={`对话模式：当前${intimate ? '私密深聊 · 长气泡' : '日常 · 短气泡'}`}
+              active={intimate}
+              accent
+              pressed={intimate}
+              data={{ 'data-chat-mode': mode, 'data-mode': intimate ? 'deep' : 'daily' }}
+              onClick={() => fire('toggle-mode')}
+            />
+            <ToolItem
+              testid="chat-focus-toggle"
+              icon={<Target className="h-[18px] w-[18px]" strokeWidth={1.7} />}
+              label="专注"
+              title={focus ? '专注中，点击回到日常' : '进入专注模式'}
+              ariaLabel={focus ? '专注中，点击回到日常' : '进入专注模式'}
+              active={focus}
+              accent
+              pressed={focus}
+              data={{ 'data-focus': focus ? 'focus' : 'daily' }}
+              onClick={() => fire('focus')}
+            />
+          </div>
+        </div>
+
+        {/* ── 底部固定区（2026-12-20）：滚动区之外的 footer 段，由 flex 弹性空间撑到最底；
+            模型选择 + 设置（设置替代原「我的」固定在侧栏最底下；/me 路由保留） ── */}
+        <div
+          data-rail-section="bottom"
+          className="mt-auto flex w-full shrink-0 flex-col items-center gap-0.5 border-t border-[var(--cal-line)]/70 px-1 pt-2"
+        >
           {/* 模型：原顶栏 ModelPicker 小圆钮 → 抽屉条目（弹窗仍是同一个「模型切换」sheet；开弹窗前先收起抽屉） */}
           <ModelPicker
             variant="rail"
@@ -444,6 +422,24 @@ export function LeftRail() {
             onChange={(sid, m) => setSelected(sid, m)}
             onBeforeOpen={close}
           />
+          {/* 设置：替代原「我的」固定在抽屉最底部；/settings 时高亮并带 aria-current（尖角指向这里） */}
+          <Link
+            to="/settings"
+            data-testid="rail-settings"
+            aria-label="设置"
+            aria-current={settingsActive ? 'page' : undefined}
+            onClick={close}
+            onPointerEnter={() => prefetch('/settings')}
+            onTouchStart={() => prefetch('/settings')}
+            onFocus={() => prefetch('/settings')}
+            className={cn(ITEM_CLS, toneCls(settingsActive))}
+          >
+            <Settings
+              className={cn('transition-all duration-300', settingsActive ? 'h-[21px] w-[21px]' : 'h-[18px] w-[18px]')}
+              strokeWidth={settingsActive ? 1.9 : 1.5}
+            />
+            <span className={cn('text-[8.5px] tracking-[0.1em]', settingsActive && 'font-semibold')}>设置</span>
+          </Link>
         </div>
       </nav>
     </>

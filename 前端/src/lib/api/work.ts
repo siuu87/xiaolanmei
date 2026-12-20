@@ -298,6 +298,10 @@ export const deleteWorkTask = (id: string) =>
 export const getWorkThreads = (limit = 30) =>
   request<{ threads: WorkThreadDTO[] }>(`/api/work/threads${qs({ limit })}`);
 
+/** 线程详情：线程 + 关联任务（步骤/状态）+ 产出物元信息（工作台「线程」面板展开详情用） */
+export const getWorkThreadDetail = (id: string) =>
+  request<WorkThreadDetail>(`/api/work/threads/${id}`);
+
 export const createWorkThread = (input: CreateWorkThreadInput) =>
   request<{ thread: WorkThreadDTO; task: WorkTaskDTO }>('/api/work/threads', {
     method: 'POST',

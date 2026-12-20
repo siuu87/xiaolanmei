@@ -25,7 +25,6 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
-  artifactExportExt,
   artifactKindLabel,
   artifactToLife,
   formatWorkTime,
@@ -36,6 +35,7 @@ import {
   type ArtifactLifeTarget,
   type ArtifactMeta,
 } from '@/lib/api/work';
+import { downloadArtifactContent } from './artifactFile';
 
 export interface ArtifactSidebarProps {
   /** 当前列表（会话 / 全局 / 项目）；空数组时展示空态「还没有产出物」 */
@@ -46,22 +46,6 @@ export interface ArtifactSidebarProps {
   /** 保存/回滚/收进生活后通知父组件重新拉列表 */
   onChanged?: () => void;
 }
-
-/** 文件名清洗：去掉路径分隔符与控制字符，留个可读的名字 */
-const safeFileName = (raw: string): string => {
-  const s = raw
-    .replace(/[\\/:*?"<>|\r\n\t]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 60);
-  return s || 'artifact';
-};
-
-const MIME: Record<string, string> = {
-  html: 'text/html;charset=utf-8',
-  svg: 'image/svg+xml;charset=utf-8',
-  csv: 'text/csv;charset=utf-8',
-};
 
 export function ArtifactSidebar({ artifacts, openId, onClose, onChanged }: ArtifactSidebarProps) {
   const [selectedId, setSelectedId] = useState<string | null>(() => {
@@ -183,19 +167,13 @@ export function ArtifactSidebar({ artifacts, openId, onClose, onChanged }: Artif
   const doExport = () => {
     if (!detail) return;
     try {
-      const ext = artifactExportExt(detail.kind, detail.lang);
-      const name = `${safeFileName(titleDraft || detail.title || 'artifact')}.${ext}`;
-      const blob = new Blob([contentDraft], { type: MIME[ext] ?? 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = name;
-      a.rel = 'noopener';
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      // 导出实现抽到 artifactFile（工作台产出物列表的「下载」共用同一套文件名/MIME 规则）
+      const name = downloadArtifactContent({
+        title: titleDraft || detail.title || 'artifact',
+        kind: detail.kind,
+        lang: detail.lang,
+        content: contentDraft,
+      });
       showToast(`已导出 ${name}`);
     } catch {
       showToast('导出失败');

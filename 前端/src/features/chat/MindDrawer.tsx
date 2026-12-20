@@ -274,9 +274,9 @@ function Sheet({ onClose }: { onClose: () => void }) {
               'h-1.5 w-1.5 shrink-0 rounded-full',
               health === 'ok'
                 ? 'bg-emerald-400'
-                : health === 'probing'
-                  ? 'bg-amber-400 animate-pulse'
-                  : 'bg-rose-500',
+                : health === 'bad'
+                  ? 'bg-rose-500'
+                  : cn('bg-amber-400', health === 'probing' && 'animate-pulse'),
             )}
           />
           {probing ? '重探中…' : HEALTH_TEXT[health]}

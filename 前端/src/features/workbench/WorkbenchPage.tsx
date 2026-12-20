@@ -1,8 +1,10 @@
 /**
  * M5 工作台（`/workbench`）。
  *
- * 六个 tab：
+ * 八个 tab（2026-12-20 第三轮：侧栏「线程」「产出物」入口并入工作台，与「工作台」合并为 8 个分区）：
  * - 任务与产出：M6 真实数据（GET /api/work/tasks、GET /api/work/artifacts），任务卡可暂停/继续/取消/重试；
+ * - 线程：自取数（GET /api/work/threads），内嵌 `<ThreadsPanel/>`：新建/停止/重试/删除工作线程，展开看步骤与来源；
+ * - 产出物：自取数（GET /api/work/artifacts），内嵌 `<ArtifactsPanel/>`：列表预览/下载，点开复用全局 ArtifactSidebar；
  * - 项目空间：M6 真实数据（GET /api/work/projects），项目卡展示资料/对话/产出物计数；
  * - 记忆中心：M7 真实数据（`<MemoryCenter/>`：记忆 / 定稿 / 任务产出三子页，搜索、来源分类、自动写入开关、导出导入）；
  * - 定时任务：M8 才做实，这里只放说明与现有入口；
@@ -25,6 +27,7 @@ import {
   Github,
   Info,
   ListChecks,
+  ListTree,
   Loader2,
   Plug,
   RefreshCw,
@@ -54,6 +57,8 @@ import { MemoryCenter } from '@/features/memory/MemoryCenter';
 import { OpenSourcePanel } from '@/features/openSource/OpenSourcePanel';
 import { TaskCard } from './TaskCard';
 import { AutomationsPanel } from './AutomationsPanel';
+import { ThreadsPanel } from './ThreadsPanel';
+import { ArtifactsPanel } from './ArtifactsPanel';
 import {
   artifactKindLabel,
   getWorkArtifacts,
@@ -66,6 +71,8 @@ import {
 
 const TABS = [
   { key: 'tasks', label: '任务与产出', icon: ListChecks },
+  { key: 'threads', label: '线程', icon: ListTree },
+  { key: 'artifacts', label: '产出物', icon: FileText },
   { key: 'projects', label: '项目空间', icon: FolderKanban },
   { key: 'automations', label: '定时任务', icon: Clock },
   { key: 'memory', label: '记忆中心', icon: Brain },
@@ -382,7 +389,7 @@ export function WorkbenchPage() {
             <span className="chip shrink-0 !text-[10px]">任务 · 产出 · 能力</span>
           </div>
 
-            {/* 六个 tab：窄屏可横向滑动；P1-2 激活项自动滚入视野 */}
+            {/* 八个 tab：窄屏可横向滑动；P1-2 激活项自动滚入视野 */}
           <div
             ref={tabBarRef}
             role="tablist"
@@ -554,6 +561,12 @@ export function WorkbenchPage() {
             )}
           </div>
         )}
+
+        {/* ============ 线程（2026-12-20 并入：自取数 + 内嵌 ThreadsContent） ============ */}
+        {tab === 'threads' && <ThreadsPanel />}
+
+        {/* ============ 产出物（2026-12-20 并入：自取数 + 复用全局 ArtifactSidebar） ============ */}
+        {tab === 'artifacts' && <ArtifactsPanel />}
 
         {/* ============ 项目空间（M6 真实数据） ============ */}
         {tab === 'projects' && (
