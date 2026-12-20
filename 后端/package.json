@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
+    "test": "node node_modules/tsx/dist/cli.mjs --test tests/*.test.ts",
     "build:web": "npm --prefix ../前端 run build",
     "start:host": "npm run build:web && npm start",
     "typecheck": "tsc --noEmit"

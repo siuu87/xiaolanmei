@@ -54,7 +54,7 @@ import { PhotoStack } from '@/components/PhotoStack';
 import { streamChat, type ChatPayloadMessage, type ChatDocument } from '@/lib/api/chatStream';
 import { createMessage as createMessageApi } from '@/lib/api/conversations';
 import { buildSupportContext } from '@/features/tavern/phone/datacore/contextBridge';
-import { uploadImage, urlToDataUrl } from '@/lib/api/attachments';
+import { uploadImage, urlToDataUrl, isImageFile } from '@/lib/api/attachments';
 import { getSettings } from '@/lib/api/settings';
 import { describeImage } from '@/lib/api/vision';
 import { parseWorldbookDocument } from '@/lib/api/styleRules';
@@ -1413,6 +1413,14 @@ export function ChatPage() {
     el.style.height = `${Math.min(Math.max(el.scrollHeight, 36), 128)}px`;
   }, [input]);
 
+  /** 2026-12-20：+ 面板改成微信式「把输入条顶上去」（面板在输入条下方、同处文档流）后，消息区会变矮；
+   *  打开/收起面板时如果原本贴着底，就继续贴住底部，别让最后一条被顶出视野。 */
+  useEffect(() => {
+    if (!atBottom) return;
+    const t = window.setTimeout(() => bottomRef.current?.scrollIntoView({ block: 'end' }), 30);
+    return () => window.clearTimeout(t);
+  }, [attachOpen, stickerOpen, toolsOpen, atBottom]);
+
   /**
    * A2 草稿：会话 id 对齐。首次加载完 / 切会话时先存旧会话草稿，再载入新会话草稿。
    * - 还没加载到会话时先挂在 `.new` 上，加载完成后把已打的字搬进正式会话 key；
@@ -2280,6 +2288,10 @@ export function ChatPage() {
       try {
         const img = await uploadImage(f);
         setPendingImages((prev) => [...prev, img]);
+        if (img.warning) {
+          setToolStatus(img.warning);
+          setTimeout(() => setToolStatus(null), 5000);
+        }
       } catch (e) {
         setToolStatus(`图片上传失败：${(e as Error).message}`);
         setTimeout(() => setToolStatus(null), 3000);
@@ -2291,10 +2303,14 @@ export function ChatPage() {
   const pickFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     for (const f of Array.from(files).slice(0, 4)) {
-      if (f.type.startsWith('image/')) {
+      if (isImageFile(f.name, f.type)) {
         try {
           const img = await uploadImage(f);
           setPendingImages((prev) => [...prev, img]);
+          if (img.warning) {
+            setToolStatus(img.warning);
+            setTimeout(() => setToolStatus(null), 5000);
+          }
         } catch (e) {
           setToolStatus(`图片上传失败：${(e as Error).message}`);
           setTimeout(() => setToolStatus(null), 3000);
@@ -2869,11 +2885,12 @@ export function ChatPage() {
           onClick={onListClick}
           className="scrollbar-thin relative z-[1] h-full overflow-y-auto overscroll-contain bg-transparent px-4"
           // 顶部留 104px 给悬浮顶栏，再叠一层安全区，消息不会被刘海/状态栏切掉；
-          // 底部留 96px 给输入条，同样叠一层手势条安全区，最后一条消息不会被盖住
+          // 2026-12-20：输入条与 + 面板改为文档流内（微信式：+ 把输入条顶上去），不再盖在消息上，
+          // 这里只留一点呼吸边距；手势条安全区改由输入条/面板自己承担
           style={{
             // M5 专注条打开时多让出 40px；M10 工作线程横幅出现时再让出 42px，首条消息不被压住
             paddingTop: `calc(${104 + (focusMode ? 40 : 0) + (threadBannerVisible ? 42 : 0)}px + var(--safe-t, 0px))`,
-            paddingBottom: 'calc(96px + var(--safe-b, 0px))',
+            paddingBottom: '12px',
           }}
         >
           <div className="mx-auto w-full max-w-3xl">
@@ -3473,9 +3490,15 @@ export function ChatPage() {
       {isChatView && (
       <div
         data-testid="chat-input-bar"
-        className="absolute inset-x-0 bottom-0 z-30 bg-transparent px-4 pt-3"
-        // 底部手势条 / Home 指示条：输入条和发送键再抬一点，别贴到屏幕最边缘
-        style={{ paddingBottom: 'calc(var(--safe-b, 0px) + 1rem)' }}
+        // 2026-12-20：从 absolute 悬浮层改成文档流内（scroller 下方）——点 + 时面板出现在输入条下方，
+        // 输入条被顶上去（参考微信）；面板收起后输入条落回底部。
+        className="relative z-30 shrink-0 bg-transparent px-4 pt-3"
+        // 底部手势条 / Home 指示条：输入条和发送键再抬一点，别贴到屏幕最边缘；
+        // 面板打开时安全区交给面板兜底，输入条与面板之间只留一条小缝
+        style={{
+          paddingBottom:
+            attachOpen || stickerOpen || toolsOpen ? '0.5rem' : 'calc(var(--safe-b, 0px) + 1rem)',
+        }}
       >
         {/* 没有可用模型站子时也不弹配置教程，避免挡聊天 */}
         {pendingDocs.length > 0 && (
@@ -3537,7 +3560,11 @@ export function ChatPage() {
           </div>
         )}
         {toolStatus && (
-          <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-full bg-chat-pill px-3 py-1.5 text-xs text-chat-pill-fg shadow-sm">
+          <div
+            data-testid="tool-status"
+            role="status"
+            className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-full bg-chat-pill px-3 py-1.5 text-xs text-chat-pill-fg shadow-sm"
+          >
             <Globe className="h-3.5 w-3.5 animate-pulse" />
             <span className="truncate">{toolStatus}</span>
           </div>
@@ -3716,7 +3743,8 @@ export function ChatPage() {
               <input
                 ref={fileRef}
                 type="file"
-                accept="image/png,image/jpeg,image/gif,image/webp"
+                data-testid="chat-image-input"
+                accept="image/*"
                 multiple
                 hidden
                 onChange={(e) => {
@@ -3727,6 +3755,7 @@ export function ChatPage() {
               <input
                 ref={cameraRef}
                 type="file"
+                data-testid="chat-camera-input"
                 accept="image/*"
                 capture="environment"
                 hidden
@@ -3738,6 +3767,7 @@ export function ChatPage() {
               <input
                 ref={fileDocRef}
                 type="file"
+                data-testid="chat-file-input"
                 accept="*/*"
                 hidden
                 onChange={(e) => {
@@ -3795,7 +3825,7 @@ export function ChatPage() {
               >
                 <span className="block h-[11px] w-[11px] rounded-[2px] bg-current" />
               </button>
-            ) : input.trim() || pendingImages.length > 0 ? (
+            ) : input.trim() || pendingImages.length > 0 || pendingDocs.length > 0 ? (
               <button
                 type="button"
                 onClick={() => void send()}
@@ -3814,17 +3844,22 @@ export function ChatPage() {
                   setToolsOpen(false);
                 }}
                 aria-label="更多功能"
-                aria-expanded={attachOpen || toolsOpen}
+                aria-expanded={attachOpen || stickerOpen || toolsOpen}
                 title="更多功能"
                 data-testid="chat-attach"
                 className={cn(
                   'flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-chat-line shadow-md transition active:scale-95',
-                  attachOpen || toolsOpen
+                  attachOpen || stickerOpen || toolsOpen
                     ? 'bg-chat-me text-chat-me-fg'
                     : 'bg-chat-pill text-chat-pill-fg hover:bg-chat-line',
                 )}
               >
-                <Plus className={cn('h-5 w-5 transition-transform', (attachOpen || toolsOpen) && 'rotate-45')} />
+                <Plus
+                  className={cn(
+                    'h-5 w-5 transition-transform',
+                    (attachOpen || stickerOpen || toolsOpen) && 'rotate-45',
+                  )}
+                />
               </button>
             )}
           </div>
@@ -3839,11 +3874,13 @@ export function ChatPage() {
         <div
           data-testid="chat-bottom-panel"
           data-panel={attachOpen ? 'attach' : stickerOpen ? 'sticker' : 'tools'}
+          // 2026-12-20：面板移到输入条下方、文档流内（微信式：+ 把输入条顶上去），贴着屏幕底部
           className={cn(
-            'flex absolute inset-x-0 bottom-[80px] z-[31] flex-col rounded-t-[26px] bg-chat-sheet pb-[env(safe-area-inset-bottom)]',
+            'relative z-30 flex shrink-0 flex-col rounded-t-[26px] bg-chat-sheet',
             // 表情包要给格子留出高度；「+」面板按内容自适应（设计稿本来就矮一截）
             stickerOpen && 'h-[19rem]',
           )}
+          style={{ paddingBottom: 'calc(var(--safe-b, 0px) + 0.5rem)' }}
         >
           <div className="flex justify-center pt-2.5">
             <span className="h-1 w-10 rounded-full bg-chat-line" aria-hidden />
@@ -3914,12 +3951,32 @@ export function ChatPage() {
                       });
                     }}
                   />
-                  <AttachButton icon={<Image className="h-6 w-6" />} label="图片" onClick={() => fileRef.current?.click()} />
-                  <AttachButton icon={<Camera className="h-6 w-6" />} label="拍照" onClick={() => cameraRef.current?.click()} />
+                  <AttachButton
+                    icon={<Image className="h-6 w-6" />}
+                    label="图片"
+                    testid="attach-image"
+                    onClick={() => {
+                      setAttachOpen(false);
+                      fileRef.current?.click();
+                    }}
+                  />
+                  <AttachButton
+                    icon={<Camera className="h-6 w-6" />}
+                    label="拍照"
+                    testid="attach-camera"
+                    onClick={() => {
+                      setAttachOpen(false);
+                      cameraRef.current?.click();
+                    }}
+                  />
                   <AttachButton
                     icon={<FileText className="h-6 w-6" />}
                     label="文件"
-                    onClick={() => fileDocRef.current?.click()}
+                    testid="attach-file"
+                    onClick={() => {
+                      setAttachOpen(false);
+                      fileDocRef.current?.click();
+                    }}
                   />
                   <AttachButton
                     icon={<Telescope className="h-6 w-6" />}
@@ -3932,7 +3989,8 @@ export function ChatPage() {
                   />
                   <AttachButton
                     icon={<Mic className="h-6 w-6" />}
-                    label="语音"
+                    label={stt.listening ? '停止' : '语音'}
+                    testid="attach-voice"
                     onClick={() => {
                       setAttachOpen(false);
                       if (stt.listening) stt.stop();

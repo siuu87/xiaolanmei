@@ -8,21 +8,68 @@ import { newId, now } from '../utils/id.js';
 /** 附件落盘目录（相对后端工作目录），与 data/blueberry.db 同级 */
 const UPLOAD_DIR = path.resolve(process.cwd(), 'data', 'uploads');
 
-// 允许的图片 mime（多模态发图用），其它类型暂拒绝
-const IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+// 允许的图片 mime（多模态发图用）。手机相册常见 HEIC/HEIF、AVIF，以及部分安卓/旧浏览器的 image/jpg。
+const IMAGE_MIME = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+  'image/avif',
+]);
+// 别名 → 规范 mime（落盘扩展名与回读 Content-Type 都用规范 mime）
+const MIME_ALIAS: Record<string, string> = {
+  'image/jpg': 'image/jpeg',
+  'image/pjpeg': 'image/jpeg',
+  'image/x-png': 'image/png',
+  'image/heic-sequence': 'image/heic',
+  'image/heif-sequence': 'image/heif',
+};
 const EXT: Record<string, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
   'image/gif': 'gif',
   'image/webp': 'webp',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
+  'image/avif': 'avif',
 };
-const MAX_BYTES = 8 * 1024 * 1024; // 8MB
+// 扩展名 → 规范 mime（mime 缺失/非标准时按文件名兜底；GET /files 回读 Content-Type 也用它）
+const EXT_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  avif: 'image/avif',
+};
+const MAX_BYTES = 8 * 1024 * 1024; // 单张图片二进制上限 8MB（超限请前端压缩后上传）
+// 路由级 bodyLimit：8MB 二进制 base64 后约 10.7MB，留 JSON 外壳余量。
+// 注意 Fastify 默认全局 bodyLimit 只有 1MB（线上 800KB 图就 413 的根因），所以这里必须显式放大。
+const UPLOAD_BODY_LIMIT = 12 * 1024 * 1024;
+const SUPPORTED_HINT = 'JPG / PNG / GIF / WEBP / HEIC / HEIF / AVIF';
 
 interface UploadBody {
   name?: string;
   mime?: string;
   data?: string; // base64（可带 data:xxx;base64, 前缀）
   messageId?: string | null;
+}
+
+/** 把请求里的 mime 归一化：data URL 前缀 / 别名 / 缺失或非标准时按扩展名兜底；不支持返回 '' */
+export function normalizeImageMime(rawMime: string | undefined, name: string | undefined, data: string): string {
+  let mime = String(rawMime ?? '').toLowerCase().trim();
+  if (!mime && data.startsWith('data:')) {
+    const semi = data.indexOf(';');
+    if (semi > 5) mime = data.slice(5, semi).toLowerCase().trim();
+  }
+  if (MIME_ALIAS[mime]) mime = MIME_ALIAS[mime];
+  if (IMAGE_MIME.has(mime)) return mime;
+  const ext = String(name ?? '').toLowerCase().split('.').pop() ?? '';
+  return EXT_MIME[ext] ?? '';
 }
 
 /**
@@ -33,11 +80,28 @@ interface UploadBody {
 export async function uploadRoutes(app: FastifyInstance): Promise<void> {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
-  app.post('/upload', async (req, reply) => {
+  // 只作用于本插件（uploadRoutes 以 /api 前缀独立封装注册），不影响其它路由：
+  // 把 Fastify 默认英文 413 换成可诊断的中文提示，其它异常也回 { message }。
+  app.setErrorHandler((err, _req, reply) => {
+    const status = (err as { statusCode?: number }).statusCode ?? 500;
+    if (status === 413) {
+      reply.code(413).send({
+        message: `图片太大，超过服务器允许的上传大小（约 ${MAX_BYTES / 1024 / 1024}MB），请压缩后再试`,
+        code: 'FST_ERR_CTP_BODY_TOO_LARGE',
+      });
+      return;
+    }
+    reply.code(status).send({ message: (err as Error).message || '上传失败' });
+  });
+
+  app.post('/upload', { bodyLimit: UPLOAD_BODY_LIMIT }, async (req, reply) => {
     const body = (req.body ?? {}) as UploadBody;
-    const mime = body.mime?.toLowerCase() ?? '';
-    if (!IMAGE_MIME.has(mime)) {
-      reply.code(400).send({ message: '仅支持 png / jpeg / gif / webp 图片' });
+    const rawMime = String(body.mime ?? '').toLowerCase().trim();
+    const mime = normalizeImageMime(body.mime, body.name, String(body.data ?? ''));
+    if (!mime) {
+      reply.code(400).send({
+        message: `不支持的图片格式（${rawMime || '未知类型'}）。支持 ${SUPPORTED_HINT}，请换一张图片或转成 JPG 后重试`,
+      });
       return;
     }
     let data = body.data ?? '';
@@ -52,7 +116,9 @@ export async function uploadRoutes(app: FastifyInstance): Promise<void> {
     }
     const buffer = Buffer.from(data, 'base64');
     if (buffer.length === 0 || buffer.length > MAX_BYTES) {
-      reply.code(400).send({ message: `图片大小需在 1B ~ ${MAX_BYTES / 1024 / 1024}MB 之间` });
+      reply.code(400).send({
+        message: `图片大小需在 1B ~ ${MAX_BYTES / 1024 / 1024}MB 之间（当前 ${(buffer.length / 1024 / 1024).toFixed(2)}MB），请压缩后再试`,
+      });
       return;
     }
 
@@ -96,8 +162,9 @@ export async function uploadRoutes(app: FastifyInstance): Promise<void> {
       return;
     }
     const ext = path.extname(name).slice(1).toLowerCase();
-    const mime =
-      ext === 'png' ? 'image/png' : ext === 'jpg' ? 'image/jpeg' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : 'application/octet-stream';
+    const mime = EXT_MIME[ext] ?? 'application/octet-stream';
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Cache-Control', 'public, max-age=86400');
     reply.type(mime).send(fs.readFileSync(full));
   });
 }

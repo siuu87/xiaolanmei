@@ -5,19 +5,26 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { env } from '../config/env.js';
+import { synthesizeEdgeMp3 } from './edgeTts.js';
+import { synthesizeHttpMp3 } from './httpTts.js';
+import { isMp3Buffer } from './mp3.js';
 
 /**
- * 夜间电台 TTS 与 WAV 工具（2026-12-17 M2）。
+ * 夜间电台 TTS 与 WAV/MP3 工具（2026-12-17 M2；2026-12-20 M24 多 provider 化）。
  *
- * - 只用 Windows 自带 OneCore 离线语音（powershell.exe + WinRT SpeechSynthesizer，见 tts-winrt.ps1）；
- *   Edge TTS 已确认不可用（403），不要用；非 Windows 一律视为不可用。
- * - 合成结果按 sha1(text + '|' + voice) 缓存为 `radio-audio/<sha1>.wav`，同句重复点播不重复合成。
- * - 合成走子进程，模块内用串行队列排队（避免多个 PowerShell 同时抢语音引擎），单次 20s 超时。
- * - 任何失败统一抛 TtsUnavailableError（带内部原因），路由 catch 后对前端只回 503「本机语音服务不可用」。
- * - 数据目录按 env.databasePath 所在目录推导（生产 cwd=后端 时为 后端/data；测试临时库时落到临时目录，
- *   这样测试不会碰真实 data/）。小剧场追加写 `sleep-audio/ep-<episodeId>.wav`，与 sleepAudio.ts 同目录。
- * - WAV 说明：WinRT 合成出来的 WAV 头部 fmt chunk size=18、data chunk 在 offset 38（不是 44），
- *   所以解析必须按 chunk 遍历；我们写回的 WAV 用标准 44 字节头（fmt size=16, data size=len-44）。
+ * 线上 VPS 是 Linux（无 Windows OneCore / 无 ffmpeg），所以 TTS 改成 provider 链，`RADIO_TTS_PROVIDER` 可配：
+ *  - `auto`（默认）：Windows → winrt → edge → http；非 Windows（VPS）→ edge → http；
+ *  - `winrt`：仅 Windows OneCore（powershell.exe + WinRT SpeechSynthesizer，见 tts-winrt.ps1），输出 wav；
+ *  - `edge`：Edge TTS（微软在线朗读，纯 Node 实现，见 edgeTts.ts），输出 mp3；VPS 实测可用；
+ *  - `http`：Google / 百度 / 有道 HTTP TTS（见 httpTts.ts），输出 mp3；VPS 实测出口不可达，作本机/其它网络兜底；
+ *  - 强制某个 provider（如 `RADIO_TTS_PROVIDER=http`）用于本机测试 Linux 路径。
+ * 任何失败统一抛 TtsUnavailableError（message 带内部原因，路由对前端统一 503 + TTS_UNAVAILABLE_MESSAGE）。
+ *
+ * 缓存：`radio-audio/<sha1>.wav`（winrt，key=text|voice）与 `radio-audio/<sha1>.mp3`（edge/http 共用，key=`mp3:${text}|${voice}`），
+ * 同句重复点播不重复合成；URL 是 `/api/radio/files/<name>`（路由同时认 .wav / .mp3）。
+ * 数据目录按 env.databasePath 所在目录推导（生产 cwd=后端 时为 后端/data；测试临时库时落到临时目录）。
+ * WAV 说明：WinRT 合成出来的 WAV 头部 fmt chunk size=18、data chunk 在 offset 38（不是 44），
+ * 所以解析必须按 chunk 遍历；我们写回的 WAV 用标准 44 字节头（fmt size=16, data size=len-44）。
  */
 
 export type RadioVoice = 'kangkang' | 'huihui' | 'yaoyao';
@@ -28,16 +35,63 @@ const VOICE_DISPLAY: Record<RadioVoice, string> = {
   huihui: 'Huihui',
   yaoyao: 'Yaoyao',
 };
+/** Edge TTS 音色映射（与 winrt 音色气质对齐：kangkang 男声 → Yunxi，huihui 女声 → Xiaoxiao，yaoyao → Xiaoyi）；RADIO_TTS_EDGE_VOICE 可整体覆盖。 */
+const EDGE_VOICE_BY_RADIO: Record<RadioVoice, string> = {
+  kangkang: 'zh-CN-YunxiNeural',
+  huihui: 'zh-CN-XiaoxiaoNeural',
+  yaoyao: 'zh-CN-XiaoyiNeural',
+};
+export function edgeVoiceForRadio(voice: RadioVoice): string {
+  return process.env.RADIO_TTS_EDGE_VOICE?.trim() || EDGE_VOICE_BY_RADIO[voice];
+}
+
+/** 对前端统一的 503 文案（不暴露内部原因；内部原因记服务端日志 / TtsUnavailableError.message）。 */
+export const TTS_UNAVAILABLE_MESSAGE = '语音合成暂不可用，请稍后重试';
+
+export type TtsProvider = 'winrt' | 'edge' | 'http';
+export type TtsProviderMode = 'auto' | TtsProvider;
+export const TTS_PROVIDER_MODES: TtsProviderMode[] = ['auto', 'winrt', 'edge', 'http'];
+const TTS_PROVIDERS: TtsProvider[] = ['winrt', 'edge', 'http'];
 
 const SYNTH_TIMEOUT_MS = 20_000;
 const TTS_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'tts-winrt.ps1');
 
-/** 本机语音合成不可用 / 失败；message 是内部原因（记日志用），对外文案由路由统一成 503。 */
+/** 语音合成不可用 / 失败；message 是内部原因（记日志用），对外文案由路由统一成 TTS_UNAVAILABLE_MESSAGE。 */
 export class TtsUnavailableError extends Error {
-  constructor(message = '本机语音服务不可用') {
+  constructor(message = TTS_UNAVAILABLE_MESSAGE) {
     super(message);
     this.name = 'TtsUnavailableError';
   }
+}
+
+/** 读 `RADIO_TTS_PROVIDER`（auto|winrt|edge|http），非法/缺省回 auto。 */
+export function resolveTtsProviderMode(raw: string | undefined = process.env.RADIO_TTS_PROVIDER): TtsProviderMode {
+  const v = String(raw ?? '').trim().toLowerCase();
+  return (TTS_PROVIDER_MODES as string[]).includes(v) ? (v as TtsProviderMode) : 'auto';
+}
+
+/**
+ * 当前环境要尝试的 provider 顺序：
+ *  - auto：win32 → [winrt, edge, http]；非 win32 → [edge, http]；
+ *  - 显式指定：只试那一个（方便测试/排障，如 RADIO_TTS_PROVIDER=edge 在本机验证 Linux 路径）。
+ */
+export function ttsProviderChain(mode: TtsProviderMode = resolveTtsProviderMode()): TtsProvider[] {
+  if (mode === 'auto') return process.platform === 'win32' ? ['winrt', 'edge', 'http'] : ['edge', 'http'];
+  return [mode];
+}
+
+/** 诊断信息（/api/radio/tts/status 用；不含任何密钥）。 */
+export function ttsProviderStatus() {
+  return {
+    mode: resolveTtsProviderMode(),
+    chain: ttsProviderChain(),
+    platform: process.platform,
+    providers: TTS_PROVIDERS,
+    winrtSupported: process.platform === 'win32',
+    edgeVoice: process.env.RADIO_TTS_EDGE_VOICE?.trim() || 'auto(kangkang→Yunxi / huihui→Xiaoxiao / yaoyao→Xiaoyi)',
+    edgeTimeoutMs: Number(process.env.RADIO_TTS_EDGE_TIMEOUT_MS ?? 20_000) || 20_000,
+    httpTimeoutMs: Number(process.env.RADIO_TTS_HTTP_TIMEOUT_MS ?? 12_000) || 12_000,
+  };
 }
 
 /** 数据目录：与 DATABASE_PATH 同目录（生产 后端/data；测试临时库则自动隔离）。 */
@@ -141,7 +195,7 @@ export function sameWavFormat(a: WavFormat, b: WavFormat): boolean {
   );
 }
 
-// 串行队列：TTS 子进程一次只跑一个，避免 Concurrent 抢语音引擎；失败不阻塞后续任务。
+// 串行队列：TTS 合成一次只跑一个（避免多个 PowerShell 同时抢语音引擎 / 重复合成同一句）；失败不阻塞后续任务。
 let queue: Promise<unknown> = Promise.resolve();
 function enqueue<T>(task: () => Promise<T>): Promise<T> {
   const run = queue.then(task, task);
@@ -200,38 +254,53 @@ function runPowerShell(script: string, args: string[], timeoutMs: number): Promi
 }
 
 export interface SynthesizedSpeech {
-  /** 可直接给前端 <audio> 的 URL：/api/radio/files/<sha1>.wav */
+  /** 可直接给前端 <audio> 的 URL：/api/radio/files/<sha1>.wav 或 .mp3 */
   url: string;
   voice: RadioVoice;
   cached: boolean;
   filePath: string;
+  /** audio/wav（winrt）或 audio/mpeg（edge/http） */
+  mime: 'audio/wav' | 'audio/mpeg';
+  ext: 'wav' | 'mp3';
+  /** 实际产出该音频的 provider */
+  provider: TtsProvider;
 }
 
-/**
- * 合成一段语音（带缓存）。失败抛 TtsUnavailableError（message 为内部原因）。
- * 注意：调用方应保证 text 已 trim 且非空；空文本这里直接抛。
- */
-export async function synthesizeSpeech(rawText: string, rawVoice?: string): Promise<SynthesizedSpeech> {
-  const text = String(rawText ?? '').trim();
-  if (!text) throw new TtsUnavailableError('text 为空，不能合成');
-  if (process.platform !== 'win32') throw new TtsUnavailableError('本机语音服务只支持 Windows');
+export interface SynthesizeOptions {
+  /** 限定 provider 顺序（不传 = 按 RADIO_TTS_PROVIDER / 平台自动决定） */
+  providers?: TtsProvider[];
+  /** 覆盖 Edge 音色短名（默认 RADIO_TTS_EDGE_VOICE 或 zh-CN-XiaoxiaoNeural） */
+  edgeVoice?: string;
+}
 
-  const voice = normalizeVoice(rawVoice);
+function wavCacheHit(filePath: string): boolean {
+  try {
+    return fs.existsSync(filePath) && fs.statSync(filePath).size > 44;
+  } catch {
+    return false;
+  }
+}
+
+function mp3CacheHit(filePath: string): boolean {
+  try {
+    return fs.existsSync(filePath) && fs.statSync(filePath).size > 500;
+  } catch {
+    return false;
+  }
+}
+
+/** Windows OneCore（winrt）合成：wav，key=text|voice。 */
+async function synthWinrt(text: string, voice: RadioVoice, cachedOnly = false): Promise<SynthesizedSpeech> {
+  if (process.platform !== 'win32') throw new TtsUnavailableError('winrt 只支持 Windows');
   const hash = crypto.createHash('sha1').update(`${text}|${voice}`).digest('hex');
   const filePath = path.join(radioAudioDir(), `${hash}.wav`);
   const url = `/api/radio/files/${hash}.wav`;
-
-  const hit = (): boolean => {
-    try {
-      return fs.existsSync(filePath) && fs.statSync(filePath).size > 44;
-    } catch {
-      return false;
-    }
-  };
-  if (hit()) return { url, voice, cached: true, filePath };
+  const base = { url, voice, filePath, mime: 'audio/wav' as const, ext: 'wav' as const, provider: 'winrt' as const };
+  if (wavCacheHit(filePath)) return { ...base, cached: true };
+  if (cachedOnly) throw new TtsUnavailableError('winrt 缓存未命中');
 
   return enqueue(async () => {
-    if (hit()) return { url, voice, cached: true, filePath };
+    if (wavCacheHit(filePath)) return { ...base, cached: true };
     const dir = radioAudioDir();
     fs.mkdirSync(dir, { recursive: true });
     const token = `${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
@@ -248,12 +317,10 @@ export async function synthesizeSpeech(rawText: string, rawVoice?: string): Prom
       }
       if (size <= 44) throw new TtsUnavailableError('语音合成没有产出有效音频');
       fs.renameSync(outFile, filePath);
-      return { url, voice, cached: false, filePath };
+      return { ...base, cached: false };
     } catch (err) {
       if (err instanceof TtsUnavailableError) throw err;
-      throw new TtsUnavailableError(
-        `语音合成失败：${err instanceof Error ? err.message : String(err)}`,
-      );
+      throw new TtsUnavailableError(`语音合成失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       for (const f of [textFile, outFile]) {
         try {
@@ -264,4 +331,100 @@ export async function synthesizeSpeech(rawText: string, rawVoice?: string): Prom
       }
     }
   });
+}
+
+/** Edge / HTTP 合成：mp3，共用缓存 key=`mp3:${text}|${voice}`。 */
+async function synthMp3(
+  text: string,
+  voice: RadioVoice,
+  provider: 'edge' | 'http',
+  opts: SynthesizeOptions,
+  cachedOnly = false,
+): Promise<SynthesizedSpeech> {
+  const hash = crypto.createHash('sha1').update(`mp3:${text}|${voice}`).digest('hex');
+  const filePath = path.join(radioAudioDir(), `${hash}.mp3`);
+  const url = `/api/radio/files/${hash}.mp3`;
+  const base = { url, voice, filePath, mime: 'audio/mpeg' as const, ext: 'mp3' as const, provider };
+  if (mp3CacheHit(filePath)) return { ...base, cached: true };
+  if (cachedOnly) throw new TtsUnavailableError(`${provider} 缓存未命中`);
+
+  return enqueue(async () => {
+    if (mp3CacheHit(filePath)) return { ...base, cached: true };
+    const dir = radioAudioDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const token = `${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+    const outFile = path.join(dir, `.tmp-${token}.mp3`);
+    try {
+      const result =
+        provider === 'edge'
+          ? await synthesizeEdgeMp3(text, { voice: opts.edgeVoice ?? edgeVoiceForRadio(voice) })
+          : await synthesizeHttpMp3(text);
+      if (!result.audio || result.audio.length <= 500 || !isMp3Buffer(result.audio)) {
+        throw new TtsUnavailableError(`${provider} 返回的不是有效 mp3（${result.audio?.length ?? 0}B）`);
+      }
+      fs.writeFileSync(outFile, result.audio);
+      fs.renameSync(outFile, filePath);
+      return { ...base, cached: false };
+    } catch (err) {
+      if (err instanceof TtsUnavailableError) throw err;
+      throw new TtsUnavailableError(`${provider} 合成失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      try {
+        fs.rmSync(outFile, { force: true });
+      } catch {
+        /* ignore */
+      }
+    }
+  });
+}
+
+const PROVIDER_LABEL: Record<TtsProvider, string> = { winrt: 'WinRT 本机语音', edge: 'Edge TTS', http: 'HTTP TTS' };
+
+/**
+ * 合成一段语音（带缓存，按 provider 链自动回退）。失败抛 TtsUnavailableError（message 带内部原因）。
+ * 调用方应保证 text 已 trim 且非空；空文本这里直接抛。
+ */
+export async function synthesizeSpeech(
+  rawText: string,
+  rawVoice?: string,
+  opts: SynthesizeOptions = {},
+): Promise<SynthesizedSpeech> {
+  const text = String(rawText ?? '').trim();
+  if (!text) throw new TtsUnavailableError('text 为空，不能合成');
+  const voice = normalizeVoice(rawVoice);
+  const chain = opts.providers && opts.providers.length > 0 ? opts.providers : ttsProviderChain();
+  const reasons: string[] = [];
+  for (const provider of chain) {
+    try {
+      if (provider === 'winrt') return await synthWinrt(text, voice);
+      return await synthMp3(text, voice, provider, opts);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      reasons.push(`${PROVIDER_LABEL[provider]}：${msg}`);
+      // 非 Windows 下 winrt 必然不可用，不用记成失败原因噪音（auto 链里已排除；显式强制时保留）
+      if (provider === 'winrt' && process.platform !== 'win32' && (opts.providers ?? []).length === 0) reasons.pop();
+    }
+  }
+  throw new TtsUnavailableError(`${TTS_UNAVAILABLE_MESSAGE}（${reasons.join('；') || '没有可用的语音合成方式'}）`);
+}
+
+/** 仅检查缓存（不触发合成）：往期拼接时优先用已缓存的分段，避免重复合成。 */
+export async function synthesizeSpeechCachedOnly(
+  rawText: string,
+  rawVoice?: string,
+  opts: SynthesizeOptions = {},
+): Promise<SynthesizedSpeech | null> {
+  const text = String(rawText ?? '').trim();
+  if (!text) return null;
+  const voice = normalizeVoice(rawVoice);
+  const chain = opts.providers && opts.providers.length > 0 ? opts.providers : ttsProviderChain();
+  for (const provider of chain) {
+    try {
+      if (provider === 'winrt') return await synthWinrt(text, voice, true);
+      return await synthMp3(text, voice, provider, opts, true);
+    } catch {
+      /* 该 provider 无缓存，继续 */
+    }
+  }
+  return null;
 }

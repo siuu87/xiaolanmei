@@ -62,17 +62,26 @@ export const fetchRadioTurn = (body: {
   });
 
 export interface RadioTtsResult {
-  /** 合成后的 WAV 地址（`/api/radio/files/<sha1>.wav`），可直接给 <audio> 播 */
+  /**
+   * 合成后的音频地址，可直接给 <audio> 播：
+   * - `/api/radio/files/<sha1>.wav`（Windows OneCore / winrt）
+   * - `/api/radio/files/<sha1>.mp3`（Edge TTS / HTTP TTS；Linux VPS 走这个）
+   */
   url: string;
   voice: string;
   cached: boolean;
+  /** 音频 MIME：audio/wav 或 audio/mpeg（2026-12-20 M24 多 provider 后新增；老后端可能不返回） */
+  mime?: 'audio/wav' | 'audio/mpeg';
+  ext?: 'wav' | 'mp3';
+  /** 实际产出音频的 provider：winrt | edge | http */
+  provider?: 'winrt' | 'edge' | 'http';
 }
 
 export type RadioTtsVoice = 'kangkang' | 'huihui' | 'yaoyao';
 
 /**
- * 服务端 TTS：把一段话合成 WAV（Windows OneCore 语音），返回可播放地址。
- * 非 2xx（如 503「本机语音服务不可用」）由 request 抛出可读 message，调用方据此退回浏览器语音。
+ * 服务端 TTS：把一段话合成音频（Windows 用 OneCore；Linux VPS 用 Edge TTS，失败回退 HTTP TTS），返回可播放地址。
+ * 非 2xx（503「语音合成暂不可用，请稍后重试」，code=TTS_UNAVAILABLE）由 request 抛出可读 message，调用方据此退回浏览器语音。
  */
 export const fetchRadioTts = (body: { text: string; voice?: RadioTtsVoice }) =>
   request<RadioTtsResult>('/api/radio/tts', {
@@ -80,7 +89,7 @@ export const fetchRadioTts = (body: { text: string; voice?: RadioTtsVoice }) =>
     body: JSON.stringify(body),
   });
 
-/** 往期自动存：把一轮直播里的 speak 段合成并拼进 `ep-<episodeId>.wav`，返回落库的睡眠音频行。 */
+/** 往期自动存：把一轮直播里的 speak 段合成并拼进 `ep-<episodeId>.<wav|mp3>`（winrt→wav，edge/http→mp3），返回落库的睡眠音频行。 */
 export const saveRadioEpisodeTurn = (body: {
   episodeId: string;
   channel?: string;

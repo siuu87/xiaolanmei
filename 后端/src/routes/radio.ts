@@ -16,6 +16,7 @@ import {
   radioUserContext,
 } from '../radio/prompt.js';
 import {
+  TTS_UNAVAILABLE_MESSAGE,
   TtsUnavailableError,
   buildWav,
   normalizeVoice,
@@ -24,9 +25,13 @@ import {
   sameWavFormat,
   sleepAudioDir,
   synthesizeSpeech,
+  ttsProviderChain,
+  ttsProviderStatus,
   wavDurationSec,
+  type TtsProvider,
   type WavFormat,
 } from '../radio/tts.js';
+import { isMp3Buffer, mp3DurationSec } from '../radio/mp3.js';
 
 /**
  * 深夜电台（MIDNIGHT FM，2026-10-19；2026-12-17 M2 可用化）。
@@ -36,10 +41,11 @@ import {
  * - `POST /radio/assets`   新增素材；`DELETE /radio/assets/:id` 软删
  * - `POST /radio/turn`     生成下一段广播稿 → 解析成可执行片段（带 topic/stationId/model；失败重试 1 次）
  * - `POST /radio/parse`    只解析（排查 / 前端调试）
- * - `POST /radio/tts`      Windows OneCore 离线 TTS（带缓存）→ `{url, voice, cached}`
- * - `GET  /radio/files/:name` 回读 TTS 缓存 wav（只认 `<sha1>.wav`）
- * - `POST /radio/episodes/turn` 小剧场旁白：逐段 TTS → 拼成一条 wav 追加到 `sleep-audio/ep-<episodeId>.wav`，
- *   同时 upsert `sleep_audio` 行（同一 episode 再次调用 = 追加旁白，不新增行）
+ * - `POST /radio/tts`      TTS（provider 链：winrt→edge→http，见 radio/tts.ts；带缓存）→ `{url, voice, cached, mime, ext, provider}`
+ * - `GET  /radio/tts/status` 当前 provider 模式/链路（诊断用，不含密钥）
+ * - `GET  /radio/files/:name` 回读 TTS 缓存音频（`<sha1>.wav` 或 `<sha1>.mp3`，分别 audio/wav、audio/mpeg）
+ * - `POST /radio/episodes/turn` 小剧场旁白：逐段 TTS → 拼成一条音频（wav 或 mp3，随 provider）追加到
+ *   `sleep-audio/ep-<episodeId>.<wav|mp3>`，同时 upsert `sleep_audio` 行（同一 episode 再次调用 = 追加旁白，不新增行）
  *
  * **纯台词**：模型只输出可直接念的文本 + 单独成行的记号；
  * 解析器再兜底洗掉括号旁白，保证 TTS 干净。
@@ -253,7 +259,7 @@ export async function radioRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  /** 2026-12-17 M2：Windows 离线 TTS（OneCore，Kangkang 等中文音色），带磁盘缓存 */
+  /** 2026-12-20 M24：多 provider TTS（winrt / edge / http，自动回退，带磁盘缓存）。wav 或 mp3 都可能。 */
   app.post('/radio/tts', async (req, reply) => {
     const body = (req.body ?? {}) as { text?: unknown; voice?: unknown };
     const text = typeof body.text === 'string' ? body.text.trim() : '';
@@ -264,17 +270,28 @@ export async function radioRoutes(app: FastifyInstance): Promise<void> {
     const voice = normalizeVoice(body.voice);
     try {
       const out = await synthesizeSpeech(text.slice(0, TTS_MAX_CHARS), voice);
-      reply.send({ url: out.url, voice: out.voice, cached: out.cached });
+      reply.send({
+        url: out.url,
+        voice: out.voice,
+        cached: out.cached,
+        mime: out.mime,
+        ext: out.ext,
+        provider: out.provider,
+      });
     } catch (err) {
       console.warn('[radio] TTS 不可用：', err instanceof Error ? err.message : String(err));
-      reply.code(503).send({ message: '本机语音服务不可用' });
+      reply.code(503).send({ message: TTS_UNAVAILABLE_MESSAGE, code: 'TTS_UNAVAILABLE' });
     }
   });
 
-  /** 回读 TTS 缓存音频（只认 <sha1>.wav，防目录穿越） */
+  /** 诊断：当前生效的 TTS provider 模式/链路（排查线上 503 用；不含任何密钥）。 */
+  app.get('/radio/tts/status', async () => ttsProviderStatus());
+
+  /** 回读 TTS 缓存音频（只认 <sha1>.wav / <sha1>.mp3，防目录穿越） */
   app.get('/radio/files/:name', async (req, reply) => {
     const { name } = req.params as { name: string };
-    if (!/^[a-f0-9]{12,40}\.wav$/.test(name)) {
+    const m = /^[a-f0-9]{12,40}\.(wav|mp3)$/.exec(name);
+    if (!m) {
       reply.code(404).send({ message: '文件不存在' });
       return;
     }
@@ -285,13 +302,15 @@ export async function radioRoutes(app: FastifyInstance): Promise<void> {
       reply.code(404).send({ message: '文件不存在' });
       return;
     }
-    reply.type('audio/wav').send(buf);
+    reply.type(m[1] === 'mp3' ? 'audio/mpeg' : 'audio/wav').send(buf);
   });
 
   /**
-   * 2026-12-17 M2：小剧场旁白落地。
-   * 把 segments 里所有 speak 段逐段 TTS → 拼成一条 wav（`sleep-audio/ep-<episodeId>.wav`，同 episode 追加）
+   * 2026-12-17 M2 / 2026-12-20 M24：小剧场旁白落地。
+   * 把 segments 里所有 speak 段逐段 TTS → 拼成一条音频（`sleep-audio/ep-<episodeId>.<wav|mp3>`，同 episode 追加）
    * → upsert sleep_audio 行（id='ep-<episodeId>'），返回与 GET /sleep-audio 一致的 DTO。
+   * 每个 provider 内所有段必须同格式：wav（winrt）→ PCM 拼接；mp3（edge/http）→ 字节顺序拼接。
+   * 整条链都失败才 503（不写半截文件）。
    */
   app.post('/radio/episodes/turn', async (req, reply) => {
     const body = (req.body ?? {}) as {
@@ -319,57 +338,105 @@ export async function radioRoutes(app: FastifyInstance): Promise<void> {
       return;
     }
 
-    // 逐段合成（命中缓存就复用），解析出 PCM；任何一段失败都整体 503，不写半截文件。
-    const chunks: Buffer[] = [];
-    let format: WavFormat | null = null;
-    try {
-      for (const text of texts) {
-        const speech = await synthesizeSpeech(text, 'kangkang');
-        const parsed = parseWav(fs.readFileSync(speech.filePath));
-        if (!parsed) throw new TtsUnavailableError('合成音频不是有效的 WAV');
-        if (!format) format = parsed.format;
-        else if (!sameWavFormat(format, parsed.format)) {
-          throw new TtsUnavailableError('各段语音格式不一致，无法拼接');
-        }
-        chunks.push(parsed.pcm);
-      }
-    } catch (err) {
-      console.warn('[radio] 小剧场旁白合成失败：', err instanceof Error ? err.message : String(err));
-      reply.code(503).send({ message: '本机语音服务不可用' });
-      return;
-    }
-    if (!format) {
-      reply.code(503).send({ message: '本机语音服务不可用' });
-      return;
-    }
-
     const epId = `ep-${episodeId}`;
     const dir = sleepAudioDir();
     fs.mkdirSync(dir, { recursive: true });
-    const fileName = `${epId}.wav`;
-    const filePath = path.join(dir, fileName);
 
-    // 同一个 episode 再次调用 = 追加旁白：旧 PCM + 本轮 PCM，重写 RIFF 头；不新增行。
-    let pcm: Buffer = Buffer.concat(chunks);
-    let finalFormat: WavFormat = format;
-    if (fs.existsSync(filePath)) {
+    // 按 provider 链逐段合成：同一个 provider 内所有段合成成功才采用（保证格式一致、可拼接）。
+    let chosen: { provider: TtsProvider; ext: 'wav' | 'mp3'; mime: 'audio/wav' | 'audio/mpeg'; parts: Buffer[] } | null =
+      null;
+    const failures: string[] = [];
+    for (const provider of ttsProviderChain()) {
       try {
-        const oldParsed = parseWav(fs.readFileSync(filePath));
-        if (oldParsed && sameWavFormat(oldParsed.format, format)) {
-          pcm = Buffer.concat([oldParsed.pcm, ...chunks]);
-          finalFormat = oldParsed.format;
+        const parts: Buffer[] = [];
+        for (const text of texts) {
+          const speech = await synthesizeSpeech(text, 'kangkang', { providers: [provider] });
+          const data = fs.readFileSync(speech.filePath);
+          if (speech.ext === 'wav') {
+            if (!parseWav(data)) throw new TtsUnavailableError('合成音频不是有效的 WAV');
+          } else if (!isMp3Buffer(data)) {
+            throw new TtsUnavailableError('合成音频不是有效的 MP3');
+          }
+          parts.push(data);
+        }
+        if (parts.length > 0) {
+          const ext = provider === 'winrt' ? 'wav' : 'mp3';
+          chosen = { provider, ext, mime: ext === 'wav' ? 'audio/wav' : 'audio/mpeg', parts };
+          break;
         }
       } catch (err) {
-        console.warn('[radio] 旧小剧场音频解析失败，按本轮重新写：', (err as Error).message);
+        failures.push(`${provider}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
-    const wav = buildWav(pcm, finalFormat);
-    fs.writeFileSync(filePath, wav);
+    if (!chosen) {
+      console.warn('[radio] 小剧场旁白合成失败：', failures.join('；') || '没有可用的语音合成方式');
+      reply.code(503).send({ message: TTS_UNAVAILABLE_MESSAGE, code: 'TTS_UNAVAILABLE' });
+      return;
+    }
+
+    const fileName = `${epId}.${chosen.ext}`;
+    const filePath = path.join(dir, fileName);
+    // 旧文件若是另一种扩展名（比如之前 winrt 写的 .wav，这次 edge 写 .mp3），删掉旧文件，避免同一行挂两个文件。
+    const otherFilePath = path.join(dir, `${epId}.${chosen.ext === 'wav' ? 'mp3' : 'wav'}`);
+    if (fs.existsSync(otherFilePath)) {
+      try {
+        fs.rmSync(otherFilePath, { force: true });
+      } catch {
+        /* 删不掉不影响新文件写入 */
+      }
+    }
+
+    let duration: number;
+    let size: number;
+    if (chosen.ext === 'wav') {
+      // 同一个 episode 再次调用 = 追加旁白：旧 PCM + 本轮 PCM，重写 RIFF 头；不新增行。
+      const parsedParts = chosen.parts.map((d) => parseWav(d));
+      if (parsedParts.some((p) => !p)) {
+        reply.code(503).send({ message: TTS_UNAVAILABLE_MESSAGE, code: 'TTS_UNAVAILABLE' });
+        return;
+      }
+      const format: WavFormat = parsedParts[0]!.format;
+      if (!parsedParts.every((p) => sameWavFormat(format, p!.format))) {
+        console.warn('[radio] 小剧场旁白各段语音格式不一致，无法拼接');
+        reply.code(503).send({ message: TTS_UNAVAILABLE_MESSAGE, code: 'TTS_UNAVAILABLE' });
+        return;
+      }
+      let pcm: Buffer = Buffer.concat(parsedParts.map((p) => p!.pcm));
+      if (fs.existsSync(filePath)) {
+        try {
+          const oldParsed = parseWav(fs.readFileSync(filePath));
+          if (oldParsed && sameWavFormat(oldParsed.format, format)) {
+            pcm = Buffer.concat([oldParsed.pcm, pcm]);
+          }
+        } catch (err) {
+          console.warn('[radio] 旧小剧场音频解析失败，按本轮重新写：', (err as Error).message);
+        }
+      }
+      const wav = buildWav(pcm, format);
+      fs.writeFileSync(filePath, wav);
+      size = wav.length;
+      duration = Math.round(wavDurationSec(pcm.length, format) * 10) / 10;
+    } else {
+      // mp3（Edge / HTTP）：CBR 帧字节顺序拼接；旧文件同格式则追加在后面；不新增行。
+      let all: Buffer = Buffer.concat(chosen.parts);
+      if (fs.existsSync(filePath)) {
+        try {
+          const old = fs.readFileSync(filePath);
+          if (isMp3Buffer(old)) all = Buffer.concat([old, all]);
+        } catch (err) {
+          console.warn('[radio] 旧小剧场 mp3 读取失败，按本轮重新写：', (err as Error).message);
+        }
+      }
+      fs.writeFileSync(filePath, all);
+      size = all.length;
+      const dur = mp3DurationSec(all);
+      // 兜底：解析不出时长时按 Edge 的 48kbps 估算（仅用于列表展示）；正常都能解析出来。
+      duration = Math.round((dur > 0 ? dur : (all.length * 8) / 48_000) * 10) / 10;
+    }
 
     const ts = now();
     const topic = typeof body.topic === 'string' && body.topic.trim() ? body.topic.trim() : '夜话';
     const title = `深夜电台 · ${topic} · ${episodeStamp(ts)}`.slice(0, 80);
-    const duration = Math.round(wavDurationSec(pcm.length, finalFormat) * 10) / 10;
     const existing = db.select().from(sleepAudio).all().find((r) => r.id === epId) ?? null;
     const maxSort = db
       .select({ max: sleepAudio.sortOrder })
@@ -381,9 +448,9 @@ export async function radioRoutes(app: FastifyInstance): Promise<void> {
     const values = {
       title,
       url: `/api/sleep-audio/files/${fileName}`,
-      mime: 'audio/wav',
+      mime: chosen.mime,
       duration,
-      size: wav.length,
+      size,
       sortOrder,
       updatedAt: ts,
       deletedAt: null,

@@ -11,12 +11,17 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy, Link2, Loader2, Maximize2, Minimize2, Play, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { Check, Copy, Globe, Link2, Loader2, Maximize2, Minimize2, Play, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { createTransport, makeRoomCode, type WatchTransport } from './watchRoomSync';
 import { WatchListStrip } from './WatchListStrip';
 import { WatchCompanionPanel } from './WatchCompanionPanel';
 import { isPlayableUrl, normalizeCategory, useWatchListStore, type WatchItem } from './watchListStore';
-import { fetchWatchCatalog, type WatchCatalogItem } from '@/lib/api/watchCatalog';
+import {
+  fetchWatchCatalog,
+  findWatchSource,
+  type WatchCatalogItem,
+  type WatchSourceCandidate,
+} from '@/lib/api/watchCatalog';
 import { watchSessionKey } from '@/lib/api/watchCompanion';
 import { cn } from '@/lib/utils';
 
@@ -83,6 +88,33 @@ function inWatchlist(list: WatchItem[], item: WatchCatalogItem): boolean {
   return list.some((x) => x.title.trim() === item.title.trim() && (x.url ?? '') === item.url);
 }
 
+/** 联网找片候选的类型徽标（直链 / 播放页 / 流媒体链接） */
+const ONLINE_KIND_LABEL: Record<string, string> = {
+  mp4: 'MP4 直链',
+  webm: 'WebM 直链',
+  m3u8: 'M3U8 流',
+  flv: 'FLV 流',
+  page: '播放页',
+};
+
+/** 是不是能直接喂给 <video> 的直链；片单里可能存着联网找片来的「播放页」，点开要新窗口打开而不是塞进播放器 */
+function isInlineMediaUrl(url: string): boolean {
+  return /\.(?:mp4|m4v|webm)(?:[?#].*)?$/i.test(url.trim());
+}
+
+/** 标题归一（去空白/标点/大小写），给联网找片候选做片单去重 */
+function normWatchKey(x: string): string {
+  return String(x ?? '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+}
+
+/** 联网找片候选是否已在片单（同 url，或归一后同名 → 视为同一条；聊天里已自动加过的不会再重复加） */
+function onlineInList(list: WatchItem[], c: WatchSourceCandidate): boolean {
+  const key = normWatchKey(c.title);
+  return list.some(
+    (x) => (x.url ?? '').trim() === c.url.trim() || (!!key && normWatchKey(x.title) === key),
+  );
+}
+
 export function WatchPlayer({
   onBack,
   onOpenList,
@@ -142,6 +174,14 @@ export function WatchPlayer({
   const findSeqRef = useRef(0);
   /** 找片搜索防抖的定时器句柄：回车立刻查时先取消它，避免 250ms 后再重复查一次 */
   const findTimerRef = useRef<number | undefined>(undefined);
+  // 让 TA 联网找片源（Bing/百度搜索 + 可达性探测 + 模型写 note；总 ≤15s）
+  const [onlineLoading, setOnlineLoading] = useState(false);
+  const [onlineErr, setOnlineErr] = useState('');
+  const [onlineNote, setOnlineNote] = useState('');
+  const [onlineTitle, setOnlineTitle] = useState('');
+  const [onlineEngine, setOnlineEngine] = useState<'bing' | 'baidu' | 'none' | ''>('');
+  const [onlineCandidates, setOnlineCandidates] = useState<WatchSourceCandidate[]>([]);
+  const onlineSeqRef = useRef(0);
 
   const showToast = useCallback((msg: string, ms = 3000) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -323,8 +363,15 @@ export function WatchPlayer({
     (item: WatchItem) => {
       setCatalogItem(null);
       if (isPlayableUrl(item.url)) {
+        const url = item.url!.trim();
+        // 联网找片加进片单的「播放页」（腾讯视频/爱奇艺等 HTML 页）不是视频直链：新窗口打开，别喂给 <video>
+        if (!isInlineMediaUrl(url)) {
+          window.open(url, '_blank', 'noopener,noreferrer');
+          showToast(`《${item.title}》是播放页，已在新窗口打开`, 2800);
+          return;
+        }
         setCurrentItem(item);
-        playFromUrl(item.url!.trim(), item.title, { itemId: item.id });
+        playFromUrl(url, item.title, { itemId: item.id });
         return;
       }
       pendingPlayRef.current = false;
@@ -430,6 +477,14 @@ export function WatchPlayer({
     setFindItems([]);
     setFindTotal(0);
     setFindLoading(true);
+    // 每次打开找片都清掉上一轮「联网找片」的结果/错误，避免旧候选挂在面板里
+    onlineSeqRef.current += 1;
+    setOnlineLoading(false);
+    setOnlineErr('');
+    setOnlineNote('');
+    setOnlineTitle('');
+    setOnlineEngine('');
+    setOnlineCandidates([]);
     setFindOpen(true);
   };
 
@@ -462,6 +517,68 @@ export function WatchPlayer({
       url: item.url,
     });
     showToast(`已加入片单：《${item.title}》`);
+  };
+
+  /* --------------------- 让 TA 联网找片源（M3+ · 2026-12-20） --------------------- */
+  /** 点「让 TA 联网找片源」：把搜索框里的片名交给后端 Bing/百度搜索 + 可达性探测，回候选与中文说明 */
+  const findOnline = async () => {
+    const q = findQ.trim();
+    if (!q) {
+      setOnlineErr('先输入片名，再让 TA 联网找片源');
+      showToast('先输入片名，再让 TA 联网找片源', 2600);
+      return;
+    }
+    const seq = ++onlineSeqRef.current;
+    setOnlineLoading(true);
+    setOnlineErr('');
+    setOnlineNote('');
+    setOnlineTitle('');
+    setOnlineEngine('');
+    setOnlineCandidates([]);
+    try {
+      const res = await findWatchSource(q);
+      if (seq !== onlineSeqRef.current) return;
+      setOnlineCandidates(Array.isArray(res.candidates) ? res.candidates : []);
+      setOnlineNote(res.note || '');
+      setOnlineTitle(res.title || q);
+      setOnlineEngine(res.engine || '');
+    } catch (e) {
+      if (seq !== onlineSeqRef.current) return;
+      setOnlineErr(e instanceof Error ? e.message : '联网找片源没成功');
+    } finally {
+      if (seq === onlineSeqRef.current) setOnlineLoading(false);
+    }
+  };
+
+  /** 候选里的内嵌直链：换片源 → 关找片面板 → 尝试播放（非直链不给播，让用户走「打开播放页」） */
+  const playOnlineCandidate = (c: WatchSourceCandidate) => {
+    if (!c.inline || !isInlineMediaUrl(c.url)) {
+      showToast('这条不是内嵌直链，点「打开播放页」在新窗口看', 2800);
+      return;
+    }
+    setCurrentItem(null);
+    setCatalogItem(null);
+    setFindOpen(false);
+    playFromUrl(c.url.trim(), c.title, { description: `来自联网找片 · ${c.source}` });
+    showToast(`正在放映《${c.title}》`, 2200);
+  };
+
+  /** 把联网找片候选加入片单：保留 url（直链/播放页）；同 url 或同名已在片单 → 不重复加 */
+  const addOnlineCandidateToList = (c: WatchSourceCandidate) => {
+    const store = useWatchListStore.getState();
+    if (onlineInList(store.items, c)) {
+      showToast('这部已经在片单里了');
+      return;
+    }
+    store.add({
+      title: c.title,
+      category: normalizeCategory(`${onlineTitle} ${c.title}`),
+      status: 'planned',
+      note: `来自联网找片 · ${c.source}${c.inline ? '' : ' · 播放页'}`,
+      source: 'manual',
+      url: c.url,
+    });
+    showToast(`已加入片单：《${c.title}》`);
   };
 
   /* --------------------------- 横屏 / 全屏观看 --------------------------- */
@@ -938,6 +1055,18 @@ export function WatchPlayer({
                 )}
               </div>
 
+              {/* 让 TA 联网找片源：片库搜不到时，让 char 上网搜片名、抽直链/播放页并逐个测可达 */}
+              <button
+                type="button"
+                data-testid="watch-find-online"
+                onClick={() => void findOnline()}
+                disabled={onlineLoading}
+                className="mt-2.5 flex h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-gold/15 text-[12px] font-medium text-gold ring-1 ring-gold/35 transition hover:bg-gold/20 active:scale-[0.99] disabled:opacity-60"
+              >
+                {onlineLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}
+                {onlineLoading ? 'TA 正在联网找片源…' : '让 TA 联网找片源'}
+              </button>
+
               {/* 分类 chips：按目录里出现过的中文分类动态生成 */}
               <div className="mt-3 flex flex-wrap gap-1.5">
                 <button
@@ -976,6 +1105,116 @@ export function WatchPlayer({
               </div>
 
               {/* 结果：错误 / 加载 / 空 / 列表 */}
+              {/* 让 TA 联网找片源：加载 / 错误 / 说明 + 候选卡片（直链可播，播放页新窗口打开，均可加入片单） */}
+              {onlineLoading && (
+                <div
+                  data-testid="watch-find-online-loading"
+                  className="mt-3 flex items-center gap-2 rounded-[14px] border border-border bg-card px-3 py-2.5 text-[11.5px] text-muted-foreground"
+                >
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                  TA 正在联网找片源、逐个测能不能播…（最多十几秒）
+                </div>
+              )}
+              {!onlineLoading && onlineErr && (
+                <div
+                  data-testid="watch-find-online-err"
+                  role="alert"
+                  className="mt-3 rounded-[14px] border border-border bg-card px-3 py-2.5 text-[11.5px] text-foreground"
+                >
+                  <p>联网找片源没成功：{onlineErr}</p>
+                  <p className="mt-1 text-muted-foreground">稍后再点一次，或者直接用上面的片库搜索。</p>
+                </div>
+              )}
+              {!onlineLoading && !onlineErr && onlineNote && (
+                <div className="mt-3 rounded-[16px] border border-gold/30 bg-card p-3" data-testid="watch-find-online-results">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                    <p className="text-[11px] tracking-[0.14em] text-gold">
+                      TA 联网找片{onlineTitle ? ` · 《${onlineTitle}》` : ''}
+                    </p>
+                    <span className="text-[10px] text-muted-foreground">
+                      {onlineEngine === 'none'
+                        ? '联网搜索不可用 · 仅内置片库'
+                        : onlineCandidates.length > 0
+                          ? `已实测可达 ${onlineCandidates.length} 条`
+                          : '没找到能播的片源'}
+                    </span>
+                  </div>
+                  <p
+                    data-testid="watch-find-online-note"
+                    className="mt-1.5 break-words text-[12px] leading-relaxed text-foreground"
+                  >
+                    {onlineNote}
+                  </p>
+                  {onlineCandidates.length > 0 && (
+                    <ul className="mt-2.5 space-y-2.5">
+                      {onlineCandidates.map((c, i) => {
+                        const inList = onlineInList(listItems, c);
+                        const playable = c.inline && isInlineMediaUrl(c.url);
+                        return (
+                          <li
+                            key={`${c.url}-${i}`}
+                            data-testid="watch-find-candidate"
+                            data-kind={c.kind}
+                            data-source={c.source}
+                            className="rounded-[12px] border border-border bg-surface-2/60 p-2.5"
+                          >
+                            <p className="break-words text-[12.5px] font-medium leading-snug text-foreground">{c.title}</p>
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                              <span className="rounded-full bg-gold/15 px-2 py-[1px] text-[10px] text-gold">{c.source}</span>
+                              <span className="rounded-full bg-surface-2 px-2 py-[1px] text-[10px] text-muted-foreground">
+                                {ONLINE_KIND_LABEL[c.kind] ?? '播放链接'} · 已测可达
+                              </span>
+                              <span className="rounded-full bg-surface-2 px-2 py-[1px] text-[10px] text-muted-foreground">
+                                {playable ? '可在这里直接播' : '新窗口打开播放页'}
+                              </span>
+                            </div>
+                            <p className="mt-1.5 truncate text-[10px] text-muted-foreground" title={c.url}>
+                              {c.url}
+                            </p>
+                            <div className="mt-2 flex gap-2">
+                              {playable ? (
+                                <button
+                                  type="button"
+                                  data-testid="watch-find-play"
+                                  onClick={() => playOnlineCandidate(c)}
+                                  className="flex h-[34px] flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-gold text-[12px] font-medium text-gold-on transition hover:brightness-105 active:scale-[0.98]"
+                                >
+                                  <Play className="h-3.5 w-3.5" /> 播放
+                                </button>
+                              ) : (
+                                <a
+                                  data-testid="watch-find-open"
+                                  href={c.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="flex h-[34px] flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-surface-2 text-[12px] text-foreground ring-1 ring-border transition hover:bg-surface-3 active:scale-[0.98]"
+                                >
+                                  <Link2 className="h-3.5 w-3.5" /> {c.kind === 'page' ? '打开播放页' : '打开链接'}
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                data-testid="watch-find-add"
+                                onClick={() => addOnlineCandidateToList(c)}
+                                className={cn(
+                                  'flex h-[34px] flex-1 items-center justify-center gap-1.5 rounded-[10px] text-[12px] transition active:scale-[0.98]',
+                                  inList
+                                    ? 'bg-surface-2 text-muted-foreground ring-1 ring-border'
+                                    : 'bg-surface-2 text-foreground ring-1 ring-border hover:bg-surface-3',
+                                )}
+                              >
+                                {inList ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                                {inList ? '已在片单' : '加入片单'}
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              )}
+
               {findErr ? (
                 <div className="mt-8 rounded-[16px] border border-border bg-card p-5 text-center" role="alert">
                   <p className="text-[12px] text-foreground">片库暂时翻不开</p>
@@ -996,9 +1235,11 @@ export function WatchPlayer({
                 </div>
               ) : findItems.length === 0 ? (
                 <div className="mt-8 rounded-[16px] border border-dashed border-border p-6 text-center">
-                  <p className="text-[13px] text-foreground">没找到这部</p>
+                  <p className="text-[13px] text-foreground">内置片库没找到这部</p>
                   <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                    换个词试试，或者点「全部」看看片库里有什么。
+                    {onlineCandidates.length > 0 || onlineNote
+                      ? '看看上面 TA 联网找的结果；换个词再搜搜片库也行。'
+                      : '换个词试试，或者点「全部」看看片库里有什么；也可以点上面的「让 TA 联网找片源」。'}
                   </p>
                 </div>
               ) : (

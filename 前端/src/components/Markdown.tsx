@@ -70,6 +70,19 @@ function CodeBlock({ language, code }: { language?: string; code: string }) {
 const components: Components = {
   // 剥掉 react-markdown 默认的 <pre> 外壳，改由 CodeBlock 自绘
   pre: ({ children }) => <>{children}</>,
+  // 外链新窗口打开（聊天里的片源 / 开源汇总 / 记忆来源等地址，避免同标签跳走聊天页）
+  a: ({ href, children }) => {
+    const external = /^https?:\/\//i.test(href ?? '');
+    return (
+      <a
+        href={href}
+        className="underline decoration-dotted underline-offset-2 hover:decoration-solid"
+        {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+      >
+        {children}
+      </a>
+    );
+  },
   code: ({ className, children }) => {
     const match = /language-(\w+)/.exec(className || '');
     // children 可能是嵌套节点数组，直接 String() 会得到 "[object Object]"，这里提取纯文本

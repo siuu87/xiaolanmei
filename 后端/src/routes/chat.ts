@@ -507,7 +507,9 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     }
   });
 
-  app.post('/chat/stream', async (req: FastifyRequest, reply: FastifyReply) => {
+  // 路由级 bodyLimit：发图（dataUrl base64）与文件正文（【文件】注入）都会让请求体远超 Fastify 默认 1MB。
+  // 8MB 图片 base64≈10.7MB + 多张图 + 文档正文，40MB 足够；超限会回 413，由前端提示"图片/文件太大"。
+  app.post('/chat/stream', { bodyLimit: 40 * 1024 * 1024 }, async (req: FastifyRequest, reply: FastifyReply) => {
     const body = (req.body ?? {}) as ChatStreamBody;
     const messages = Array.isArray(body.messages) ? body.messages : [];
     const { model: defaultModel, temperature } = getModelConfig();

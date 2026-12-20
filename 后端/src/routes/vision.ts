@@ -29,7 +29,8 @@ export function getVisionConfig(): {
 
 /** POST /api/vision/describe —— 用视觉模型把一张图转成文字描述 */
 export async function visionRoutes(app: FastifyInstance): Promise<void> {
-  app.post('/vision/describe', async (req, reply) => {
+  // 路由级 bodyLimit：image 是 base64 data URL，手机原图可到 8MB（base64≈10.7MB），默认 1MB 会 413。
+  app.post('/vision/describe', { bodyLimit: 20 * 1024 * 1024 }, async (req, reply) => {
     const body = (req.body ?? {}) as { image?: string; stationId?: string; model?: string };
     const image = body.image?.trim();
     if (!image) {

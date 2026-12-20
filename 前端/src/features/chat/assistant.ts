@@ -3,12 +3,21 @@ import { usePeriodStore, todayISODate, careMessage } from '@/features/home/perio
 import { useDiaryStore } from '@/features/diary/diaryStore';
 import { useTimetableStore, WEEKDAY_LABELS, DEFAULT_TOTAL_WEEKS, COURSE_COLORS, type Course, type Parity } from '@/features/schedule/timetableStore';
 import { addOpenSource, listOpenSource, refreshOpenSource } from '@/lib/api/openSource';
+import { findWatchSource } from '@/lib/api/watchCatalog';
+import { isPlayableUrl, normalizeCategory, useWatchListStore } from '@/features/sky/watchListStore';
 import {
   detectOpenSourceIntent,
   looksLikeOpenSourceTask,
   OPEN_SOURCE_KIND_LABELS,
   type OpenSourceIntent,
 } from './openSourceIntent';
+import {
+  detectWatchSourceIntent,
+  formatWatchSourceReply,
+  WATCH_SOURCE_EMPTY_TITLE_REPLY,
+  type WatchSourceAdded,
+  type WatchSourceIntent,
+} from './watchIntent';
 
 /** 按文本模糊匹配一条待办（双向包含即可） */
 function findTodo(todos: Todo[], q: string): Todo | undefined {
@@ -134,8 +143,68 @@ async function handleOpenSourceIntent(osi: OpenSourceIntent, raw: string): Promi
   return '发我 GitHub 仓库地址（如 https://github.com/owner/repo 或 owner/repo），我这就加进「工作台 → 开源」汇总 ✅';
 }
 
+/** 标题归一：去空白/标点/大小写，用于片单去重（候选标题常带「（2008）」「_电影」等尾巴） */
+function normWatchTitle(x: string): string {
+  return String(x ?? '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+}
+
 /**
- * 本地意图：经期 / 待办 / 开源汇总的确定性指令，秒回且直接改数据。
+ * 联网找片源本地意图落地（M3+ · 用户需求「片源可以让 char 上网去找」）：
+ * 调后端 `POST /api/watch/find-source`（Bing/百度搜索 → 抽直链/正规平台播放页 → 逐条探测 → 模型写 note），
+ * 把排在最前的最佳候选加进片单（先 load 再 add，避免用 [新条目] 整体覆盖后端已有片单），
+ * 回一条带候选标题 + 来源 + 可见 URL 的 markdown。失败也给中文说明，不抛异常。
+ */
+async function handleWatchSourceIntent(intent: WatchSourceIntent): Promise<string> {
+  if (!intent.title.trim()) return WATCH_SOURCE_EMPTY_TITLE_REPLY;
+
+  let result;
+  try {
+    result = await findWatchSource(intent.query);
+  } catch (err) {
+    const msg = (err as Error).message || '网络开小差了';
+    return `联网找片源没成功：${msg}。稍后再试一次，或者去「一起看」的找片面板手动搜搜看。`;
+  }
+
+  // 最佳候选：后端已把「能直接内嵌播的直链」排在前面，这里取第一个带 http(s) 片源的
+  const best = result.candidates.find((c) => isPlayableUrl(c.url)) ?? null;
+  let added: WatchSourceAdded | null = null;
+  if (best) {
+    try {
+      // 先 load 再 add：add 会把当前列表整体 PUT 回后端，没 load 过会用 [新条目] 覆盖已有片单
+      await useWatchListStore.getState().load();
+      const items = useWatchListStore.getState().items;
+      const wantTitle = normWatchTitle(intent.title);
+      const bestTitle = normWatchTitle(best.title);
+      const exist = items.find(
+        (it) =>
+          (it.url && it.url === best.url) ||
+          (bestTitle && normWatchTitle(it.title) === bestTitle) ||
+          (wantTitle.length >= 2 && normWatchTitle(it.title).includes(wantTitle)),
+      );
+      if (exist) {
+        added = { title: exist.title, already: true };
+      } else {
+        const title = (best.title || result.title || intent.title).trim().slice(0, 80);
+        useWatchListStore.getState().add({
+          title,
+          category: normalizeCategory(`${intent.title} ${best.title}`),
+          status: 'planned',
+          note: `来自联网找片 · ${best.source}${best.inline ? '' : ' · 播放页'}`,
+          source: 'ai',
+          url: best.url,
+        });
+        added = { title, already: false };
+      }
+    } catch {
+      /* 片单写失败不挡回复：候选清单照常给，用户可在观影页手动加 */
+      added = null;
+    }
+  }
+  return formatWatchSourceReply(result, added);
+}
+
+/**
+ * 本地意图：经期 / 待办 / 开源汇总 / 联网找片源的确定性指令，秒回且直接改数据。
  * 命中返回回复文案；未命中返回 null（聊天页再走模型流式 /api/chat/stream）。
  * 2026-12-20 起改为 async：开源汇总要调后端接口（加汇总 / 检查更新）才能回结果。
  */
@@ -148,6 +217,11 @@ export async function matchLocalIntent(raw: string): Promise<string | null> {
   // 日常 / 深聊 / 手机 PWA 都走这里，深聊 + 专注 + 工具架仍可走 AI 工具（open_source_add）。
   const osi = detectOpenSourceIntent(t);
   if (osi) return handleOpenSourceIntent(osi, t);
+
+  // 联网找片源：排在经期/待办之前——「看《XXX》给我找个能播的地址」不能被下面「看/找」类正则截胡；
+  // 命中后会调 /api/watch/find-source（Bing/百度搜索 + 可达性探测，总 ≤15s）并自动把最佳候选加入片单。
+  const wsi = detectWatchSourceIntent(t);
+  if (wsi) return handleWatchSourceIntent(wsi);
 
   // 经期：口头确认「来了」（记入第 1 天）
   if (/^(来了|今天来了|今天开始|来例假了|大姨妈来了|月经来了)/.test(t)) {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBack } from '@/lib/navigateBack';
 import {
   ArrowLeft,
@@ -170,6 +170,8 @@ export function GoodnightPage() {
   const [modelError, setModelError] = useState<string | null>(null);
   /** 服务端 TTS 与浏览器语音都不可用时的「一次性提示」 */
   const [voiceHint, setVoiceHint] = useState('');
+  /** 服务端 TTS 失败但还能退回浏览器朗读 / 只能看文字时的明确提示（M24：不再静默吞掉 503） */
+  const [ttsNotice, setTtsNotice] = useState('');
   /** 今晚想听什么：与 chat 共用同一份状态（goodnightStore），单一数据源 */
   const request = useGoodnightStore((s) => s.request);
   const setRequest = useGoodnightStore((s) => s.setRequest);
@@ -407,6 +409,7 @@ export function GoodnightPage() {
       a.pause();
       a.onended = null;
       a.onerror = null;
+      a.onloadedmetadata = null;
       a.removeAttribute('src');
       a.load();
     } catch {
@@ -415,9 +418,9 @@ export function GoodnightPage() {
   }
 
   /**
-   * 播服务端 TTS 的 WAV（隐藏 audio）：
+   * 播服务端 TTS 的音频（隐藏 audio；wav 或 mp3 都行，M24 起 Linux VPS 走 Edge TTS 的 mp3）：
    * - volume 跟随「音量」滑杆（ambientVolumeRef；滑杆拖动时由 effect 实时同步）；
-   * - 等 ended；30s 还没结束就兜底收尾（并 pause，避免下一句叠音）；
+   * - 等 ended；拿到 metadata 后按真实时长 +5s 重设兜底（无 metadata 时 30s），避免长 mp3 被 30s 定时器截断；
    * - 返回 true=播完（或被兜底结束），false=播放失败 / 被 stopLiveAudio 打断（调用方据此退回浏览器语音或收手）。
    */
   function playLiveAudio(url: string): Promise<boolean> {
@@ -431,6 +434,7 @@ export function GoodnightPage() {
         settled = true;
         window.clearTimeout(timer);
         if (liveAudioFinishRef.current === finish) liveAudioFinishRef.current = null;
+        a.onloadedmetadata = null;
         resolve(ok);
       };
       liveAudioFinishRef.current = finish;
@@ -444,15 +448,23 @@ export function GoodnightPage() {
         a.onerror = null;
         finish(false);
       };
-      // 30s 兜底：WAV 异常 / ended 不触发时别让直播卡死在这一句上
-      timer = window.setTimeout(() => {
-        try {
-          a.pause();
-        } catch {
-          /* noop */
-        }
-        finish(true);
-      }, 30_000);
+      // 兜底：音频异常 / ended 不触发时别让直播卡死在这一句上；长音频按 metadata 时长放宽
+      const armTimer = (ms: number) => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          try {
+            a.pause();
+          } catch {
+            /* noop */
+          }
+          finish(true);
+        }, ms);
+      };
+      armTimer(30_000);
+      a.onloadedmetadata = () => {
+        const dur = a.duration;
+        if (Number.isFinite(dur) && dur > 0) armTimer(Math.max(30_000, dur * 1000 + 5_000));
+      };
       a.muted = false;
       a.volume = Math.min(1, Math.max(0, ambientVolumeRef.current));
       a.src = url;
@@ -475,6 +487,12 @@ export function GoodnightPage() {
     retryRef.current?.();
     retryRef.current = null;
     stopLiveAudio();
+    // 回放 audio 也停掉：回放→直播 切换 / 点开另一条往期时避免两路声音叠在一起
+    try {
+      audioRef.current?.pause();
+    } catch {
+      /* noop */
+    }
     try {
       window.speechSynthesis?.cancel();
     } catch {
@@ -484,6 +502,7 @@ export function GoodnightPage() {
     setStatus('');
     setModelError(null);
     setVoiceHint('');
+    setTtsNotice('');
     voiceHintRef.current = false;
   }, []);
 
@@ -535,19 +554,26 @@ export function GoodnightPage() {
     const alive = () =>
       token === tokenRef.current && abortTurnRef.current === turnMark && playingRef.current && modeRef.current === 'live';
 
-    // 1) 服务端 TTS（Windows OneCore）：隐藏 audio 播 WAV，声音更稳、不依赖浏览器语音包
+    // 1) 服务端 TTS（Windows OneCore / Edge / HTTP）：隐藏 audio 播音频，声音更稳、不依赖浏览器语音包
+    let ttsFail = '';
     try {
       const tts = await fetchRadioTts({ text: clean });
       if (!alive()) return;
       const ok = await playLiveAudio(tts.url);
-      if (ok) return;
-    } catch {
-      /* 本机语音服务不可用 / 合成失败 / 超时 → 退回浏览器语音 */
+      if (ok) {
+        if (ttsNotice) setTtsNotice('');
+        return;
+      }
+      ttsFail = '音频播放失败';
+    } catch (err) {
+      // 服务端语音暂不可用（503）/ 合成失败 / 超时 → 记下原因，退回浏览器语音并明确提示
+      ttsFail = err instanceof Error && err.message ? err.message : '语音合成暂不可用';
     }
     if (!alive()) return;
 
     // 2) 浏览器 speechSynthesis
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      if (ttsFail) setTtsNotice(`服务端语音暂时不可用（${ttsFail}），已改用浏览器朗读`);
       await speakText(text, {
         rate: tone === '耳语' ? 0.78 : tone === '低声' ? 0.84 : 0.9,
         pitch: tone === '耳语' ? 1.04 : 0.92,
@@ -557,6 +583,7 @@ export function GoodnightPage() {
     }
 
     // 3) 两样都没有：文字已经显示在封面（setLine）上，给一次性提示，按字数留阅读时间
+    if (ttsFail) setTtsNotice(`语音合成暂不可用（${ttsFail}），文字已显示`);
     if (!voiceHintRef.current) {
       voiceHintRef.current = true;
       setVoiceHint('这个浏览器没有语音，文字已显示');
@@ -662,6 +689,11 @@ export function GoodnightPage() {
     retryRef.current = null;
     stopLiveAudio();
     try {
+      audioRef.current?.pause();
+    } catch {
+      /* noop */
+    }
+    try {
       window.speechSynthesis?.cancel();
     } catch {
       /* noop */
@@ -673,6 +705,7 @@ export function GoodnightPage() {
     setLine('');
     setModelError(null);
     setVoiceHint('');
+    setTtsNotice('');
     voiceHintRef.current = false;
     // 每场直播一条往期：'re' + 开播时间；切话题 / 重开播换新的 episode
     episodeIdRef.current = 're' + Date.now();
@@ -726,6 +759,7 @@ export function GoodnightPage() {
   const onRetryModel = useCallback(() => {
     if (modeRef.current !== 'live' || !playingRef.current) return;
     setModelError(null);
+    setTtsNotice('');
     setStatus('正在重试…');
     stopLiveAudio();
     try {
@@ -894,9 +928,9 @@ export function GoodnightPage() {
 
   return (
     <div className="goodnight-page relative min-h-full text-foreground">
-      <audio ref={audioRef} preload="metadata" />
+      <audio ref={audioRef} preload="metadata" data-testid="gn-audio-replay" />
       {/* 服务端 TTS 人声：隐藏 audio，由 liveAudioRef 控制；与回放用的 audioRef 分开，互不影响 */}
-      <audio ref={liveAudioRef} preload="auto" className="hidden" aria-hidden="true" />
+      <audio ref={liveAudioRef} preload="auto" className="hidden" aria-hidden="true" data-testid="gn-audio-live" />
 
       {/* ── 顶栏 ── */}
       <div className="rail-inset rail-inset-full flex items-center justify-between px-5 pt-4">
@@ -913,6 +947,7 @@ export function GoodnightPage() {
         </div>
         <button
           onClick={onToggleReplayMode}
+          data-testid="gn-replay-mode"
           className={cn(
             'rounded-full px-3 py-1.5 text-[12px] font-medium transition active:scale-95',
             mode === 'replay'
@@ -939,7 +974,7 @@ export function GoodnightPage() {
             <span className="absolute left-5 top-5 rounded-full bg-white/45 px-3 py-1 text-[11px] font-medium text-foreground backdrop-blur dark:bg-white/[0.06]">
               他的话
             </span>
-            <p className="display px-4 text-2xl font-medium leading-relaxed text-foreground">
+            <p data-testid="gn-cover-text" className="display px-4 text-2xl font-medium leading-relaxed text-foreground">
               {coverText}
             </p>
           </div>
@@ -1014,6 +1049,15 @@ export function GoodnightPage() {
                 {voiceHint}
               </p>
             )}
+            {ttsNotice && (
+              <p
+                data-testid="gn-tts-error"
+                role="status"
+                className="text-[11px] leading-snug text-amber-600 dark:text-amber-300"
+              >
+                {ttsNotice}
+              </p>
+            )}
           </div>
         )}
 
@@ -1043,6 +1087,9 @@ export function GoodnightPage() {
           </button>
           <button
             onClick={onPlayToggle}
+            data-testid="gn-play-toggle"
+            data-playing={playing ? '1' : '0'}
+            data-mode={mode}
             aria-label={playing ? '暂停' : '播放'}
             className="grid h-16 w-16 place-items-center rounded-full text-white shadow-lg transition active:scale-95"
             style={{ background: GN_ACCENT }}
@@ -1181,18 +1228,22 @@ export function GoodnightPage() {
           {loading ? (
             <p className="py-6 text-center text-[13px] text-black/40 dark:text-white/40">加载中…</p>
           ) : items.length === 0 ? (
-            <p className="py-6 text-center text-[13px] text-black/40 dark:text-white/40">
+            <p
+              data-testid="gn-episodes-empty"
+              className="py-6 text-center text-[13px] text-black/40 dark:text-white/40"
+            >
               还没有往期，先开播或添加一段
             </p>
           ) : (
-            <ul className="flex flex-col gap-2">
+            <ul data-testid="gn-episodes" className="flex flex-col gap-2">
               {items.map((it) => (
-                <li key={it.id}>
+                <li key={it.id} data-testid="gn-episode-item" data-episode-id={it.id} data-episode-url={it.url}>
                   <div
                     role="button"
                     tabIndex={0}
                     onClick={() => enterReplay(it)}
                     onKeyDown={(e) => e.key === 'Enter' && enterReplay(it)}
+                    data-testid={`gn-episode-play-${it.id}`}
                     className={cn(
                       'flex items-center gap-3 rounded-2xl border p-2.5 transition active:scale-[0.99]',
                       replayId === it.id && playing
@@ -1212,7 +1263,9 @@ export function GoodnightPage() {
                       <Play className="h-5 w-5" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[14px] font-medium">{it.title}</p>
+                      <p data-testid="gn-episode-title" className="truncate text-[14px] font-medium">
+                        {it.title}
+                      </p>
                       <p className="truncate text-[12px] text-black/45 dark:text-white/45">
                         {new Date(it.createdAt).toLocaleDateString('zh-CN', {
                           month: 'long',
@@ -1223,6 +1276,7 @@ export function GoodnightPage() {
                       </p>
                     </div>
                     <button
+                      data-testid="gn-episode-delete"
                       onClick={(e) => {
                         e.stopPropagation();
                         void onDelete(it.id);
@@ -1239,7 +1293,13 @@ export function GoodnightPage() {
         </div>
 
         {error && (
-          <p className="rounded-2xl bg-red-500/10 px-4 py-2 text-center text-[12px] text-red-500">{error}</p>
+          <p
+            data-testid="gn-error"
+            role="alert"
+            className="rounded-2xl bg-red-500/10 px-4 py-2 text-center text-[12px] text-red-500"
+          >
+            {error}
+          </p>
         )}
       </div>
     </div>

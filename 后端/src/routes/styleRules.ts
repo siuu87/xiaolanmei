@@ -3,10 +3,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { styleRules } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
-// @ts-expect-error pdf-parse 没有类型声明；且必须引 lib 文件，index.js 会跑它自带的测试
-import pdfParse from 'pdf-parse/lib/pdf-parse.js';
-import mammoth from 'mammoth';
-import * as XLSX from 'xlsx';
+import { DOCUMENT_MAX_BYTES, DocumentParseError, parseDocumentBuffer } from '../services/document.js';
 
 /**
  * 世界书条目：「他的资料 → 世界书」里那个可以按 + 增删的列表。
@@ -104,78 +101,34 @@ export async function styleRuleRoutes(app: FastifyInstance): Promise<void> {
    * 文档转文字：世界书导入用（2026-11-25）。
    * 支持 PDF / DOCX / TXT / MD / JSON / HTML；前端拿到 text 后自己切片、建条目。
    * 解析在服务端做，浏览器不用装 pdf.js。
+   * 2026-12-20：TXT/MD/JSON/HTML 前端已本地解析（免网络、秒回），这里仍保留接口兼容；
+   * 路由级 bodyLimit 32MB（20MB 文件 base64 后约 26.7MB，留余量），不再受全局 1MB 限制。
    */
-  app.post('/style-rules/parse-document', { bodyLimit: 25 * 1024 * 1024 }, async (req, reply) => {
+  app.post('/style-rules/parse-document', { bodyLimit: 32 * 1024 * 1024 }, async (req, reply) => {
     const body = (req.body ?? {}) as { name?: string; data?: string };
     const name = String(body.name ?? '').trim();
-    const ext = name.split('.').pop()?.toLowerCase() ?? '';
     const raw = String(body.data ?? '');
     if (!raw) {
       reply.code(400).send({ message: '缺少文件内容' });
       return;
     }
     const b64 = raw.startsWith('data:') ? raw.slice(raw.indexOf(',') + 1) : raw;
+    if (!/^[A-Za-z0-9+/=\s-_]*$/.test(b64)) {
+      reply.code(400).send({ message: '文件内容不是合法的 base64' });
+      return;
+    }
     const buf = Buffer.from(b64, 'base64');
-    if (!buf.length || buf.length > 20 * 1024 * 1024) {
-      reply.code(400).send({ message: '文件需在 1B ~ 20MB 之间' });
+    if (!buf.length || buf.length > DOCUMENT_MAX_BYTES) {
+      reply.code(400).send({ message: `文件需在 1B ~ ${DOCUMENT_MAX_BYTES / 1024 / 1024}MB 之间` });
       return;
     }
     try {
-      let text = '';
-      let pages = 0;
-      let kind = ext;
-      if (ext === 'pdf') {
-        const pageTexts: string[] = [];
-        const parsed = await pdfParse(buf, {
-          // 按页抽文字，保留页码；模型引用时能写 [文件名 p.N]
-          pagerender: async (pageData: {
-            getTextContent: () => Promise<{ items: { str: string; transform: number[] }[] }>;
-          }) => {
-            const content = await pageData.getTextContent();
-            let lastY: number | null = null;
-            let page = '';
-            for (const item of content.items) {
-              const y = item.transform?.[5] ?? null;
-              if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) page += '\n';
-              page += item.str;
-              lastY = y;
-            }
-            pageTexts.push(page.trim());
-            return page;
-          },
-        } as never);
-        pages = parsed.numpages || pageTexts.length;
-        text = pageTexts.length
-          ? pageTexts.map((p, i) => `【第 ${i + 1} 页】\n${p}`).join('\n\n')
-          : parsed.text;
-        kind = 'pdf';
-      } else if (ext === 'docx') {
-        const parsed = await mammoth.extractRawText({ buffer: buf });
-        text = parsed.value;
-        kind = 'docx';
-      } else if (['xlsx', 'xls', 'csv'].includes(ext)) {
-        const wb = XLSX.read(buf, { type: 'buffer', cellDates: true });
-        const sheets: string[] = [];
-        for (const name of wb.SheetNames) {
-          const csv = XLSX.utils.sheet_to_csv(wb.Sheets[name], { blankrows: false });
-          sheets.push(`【工作表：${name}】\n${csv}`);
-        }
-        text = sheets.join('\n\n');
-        pages = wb.SheetNames.length;
-        kind = 'sheet';
-      } else if (['txt', 'md', 'markdown', 'json', 'html', 'htm'].includes(ext)) {
-        text = buf.toString('utf8');
-      } else {
-        reply.code(400).send({ message: `暂不支持 .${ext || '未知'}，支持 PDF / DOCX / XLSX / XLS / CSV / TXT / MD / JSON / HTML` });
-        return;
-      }
-      text = text.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-      if (!text) {
-        reply.code(422).send({ message: '文档里没抽到文字（可能是扫描版 PDF）' });
-        return;
-      }
-      return { text: text.slice(0, 200_000), chars: text.length, pages, kind };
+      return await parseDocumentBuffer(name, buf);
     } catch (e) {
+      if (e instanceof DocumentParseError) {
+        reply.code(e.status).send({ message: e.message });
+        return;
+      }
       reply.code(500).send({ message: `解析失败：${(e as Error).message}` });
     }
   });
