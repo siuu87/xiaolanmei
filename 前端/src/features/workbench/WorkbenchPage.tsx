@@ -1,7 +1,7 @@
 /**
  * M5 工作台（`/workbench`）。
  *
- * 五个 tab：
+ * 六个 tab：
  * - 任务与产出：M6 真实数据（GET /api/work/tasks、GET /api/work/artifacts），任务卡可暂停/继续/取消/重试；
  * - 项目空间：M6 真实数据（GET /api/work/projects），项目卡展示资料/对话/产出物计数；
  * - 记忆中心：M7 真实数据（`<MemoryCenter/>`：记忆 / 定稿 / 任务产出三子页，搜索、来源分类、自动写入开关、导出导入）；
@@ -22,6 +22,7 @@ import {
   Clock,
   FileText,
   FolderKanban,
+  Github,
   Info,
   ListChecks,
   Loader2,
@@ -50,6 +51,7 @@ import {
 } from '@/lib/api/tools';
 import { ArtifactSidebar } from '@/features/artifacts/ArtifactSidebar';
 import { MemoryCenter } from '@/features/memory/MemoryCenter';
+import { OpenSourcePanel } from '@/features/openSource/OpenSourcePanel';
 import { TaskCard } from './TaskCard';
 import { AutomationsPanel } from './AutomationsPanel';
 import {
@@ -68,6 +70,7 @@ const TABS = [
   { key: 'automations', label: '定时任务', icon: Clock },
   { key: 'memory', label: '记忆中心', icon: Brain },
   { key: 'tools', label: '能力与权限', icon: Wrench },
+  { key: 'opensource', label: '开源', icon: Github },
 ] as const;
 
 type TabKey = (typeof TABS)[number]['key'];
@@ -379,7 +382,7 @@ export function WorkbenchPage() {
             <span className="chip shrink-0 !text-[10px]">任务 · 产出 · 能力</span>
           </div>
 
-          {/* 五个 tab：窄屏可横向滑动；P1-2 激活项自动滚入视野 */}
+            {/* 六个 tab：窄屏可横向滑动；P1-2 激活项自动滚入视野 */}
           <div
             ref={tabBarRef}
             role="tablist"
@@ -1140,6 +1143,9 @@ export function WorkbenchPage() {
 
           </div>
         )}
+
+        {/* ============ 开源与导入（GitHub 内容汇总 + 自查更新） ============ */}
+        {tab === 'opensource' && <OpenSourcePanel />}
       </div>
 
       {/* M6 产出物抽屉：全局 artifacts 列表；保存/回滚后刷新 */}

@@ -7,6 +7,11 @@ import { newId, now } from '../utils/id.js';
 /**
  * 开源项目关注清单（工具箱 → 开源项目）。
  *
+ * 2026-12-20：加 `kind` 分类（imported=已接入 / skill=技能、提示词 / reference=参考资料），
+ * 作为「导入过的 GitHub 内容汇总 + 自查更新」的数据底座；并修正非 semver tag
+ * （如 `lianai-jinxiu-v1.0.0`、`unsigned-v2026.10.17-428-r739`）判不出更新的问题。
+ * URL 解析本来就容忍 `/releases/tag/<tag>` 这类地址（取前两段 owner/repo）。
+ *
  * 2026-10-18 改版：
  * - **列表只放用户自己加的项目**。以前是自动扫 package.json 依赖，
  *   里面大部分是用户根本不关心的传递依赖；现在改成空白清单，加什么由用户说了算。
@@ -21,6 +26,10 @@ import { newId, now } from '../utils/id.js';
 
 const API = 'https://api.github.com';
 
+/** 清单分类：imported=已接入（代码/服务来自该仓库）；skill=技能/提示词；reference=参考资料 */
+export const OPEN_SOURCE_KINDS = ['imported', 'skill', 'reference'] as const;
+export type OpenSourceKind = (typeof OPEN_SOURCE_KINDS)[number];
+
 interface ProjectDTO {
   id: string;
   owner: string;
@@ -28,6 +37,7 @@ interface ProjectDTO {
   repoUrl: string;
   name: string;
   note: string | null;
+  kind: string | null;
   description: string | null;
   stars: number | null;
   language: string | null;
@@ -50,6 +60,7 @@ function toDTO(p: typeof openSourceProjects.$inferSelect): ProjectDTO {
     repoUrl: p.repoUrl,
     name: p.name,
     note: p.note,
+    kind: p.kind,
     description: p.description,
     stars: p.stars,
     language: p.language,
@@ -156,16 +167,33 @@ async function fetchLatestRelease(owner: string, repo: string): Promise<ReleaseM
   }
 }
 
-/** 比 version 新才算更新：只比 major.minor.patch 数值，容忍 v 前缀与预发后缀 */
+/**
+ * 比 version 新才算更新。
+ * 只比前 3 段数字（major.minor.patch），容忍 v 前缀；
+ * 兼容非 semver 的 tag（`lianai-jinxiu-v1.0.0`、`unsigned-v2026.10.17-428-r739`）：
+ * 前 3 段相同时，如果标签里还有更多数字段（日期+build）就继续比；
+ * 预发版（`1.2.3-rc.1`）不算比正式版（`1.2.3`）新，反过来正式版比预发版新。
+ * 完全抽不出数字时退回字符串是否相等（不同即算更新）。
+ */
 export function isNewer(latest: string, seen: string): boolean {
-  const parts = (v: string) =>
-    v.replace(/^v/i, '').split(/[.-]/).slice(0, 3).map((s) => {
-      const m = /^\d+/.exec(s);
-      return m ? Number(m[0]) : 0;
-    });
-  const l = parts(latest);
-  const s = parts(seen);
+  if (latest === seen) return false;
+  const nums = (v: string) => v.match(/\d+/g)?.map(Number) ?? [];
+  const l = nums(latest);
+  const s = nums(seen);
+  if (l.length === 0 || s.length === 0) return latest !== seen;
+  // 先比前 3 段主版本
   for (let i = 0; i < 3; i++) {
+    const a = l[i] ?? 0;
+    const b = s[i] ?? 0;
+    if (a !== b) return a > b;
+  }
+  // 主版本相同：正式版比预发版新；预发版不算比正式版新
+  const lPre = latest.includes('-');
+  const sPre = seen.includes('-');
+  if (lPre !== sPre) return !lPre;
+  // 都是日期/build 这类多段数字的 tag：继续比后面的数字段
+  const n = Math.max(l.length, s.length);
+  for (let i = 3; i < n; i++) {
     const a = l[i] ?? 0;
     const b = s[i] ?? 0;
     if (a !== b) return a > b;
@@ -186,7 +214,11 @@ async function probeProject(owner: string, repo: string) {
  * 立刻拉一次详情并落库。返回新行 id。
  * 已在清单（含软删复活）则抛「已经在清单里」；地址无法解析抛「请填…」；GitHub 出错抛原始错误。
  */
-export async function addOpenSourceProject(repoUrl: string, note?: string): Promise<string> {
+export async function addOpenSourceProject(
+  repoUrl: string,
+  note?: string,
+  kind?: OpenSourceKind | null,
+): Promise<string> {
   const parsed = parseRepo(repoUrl);
   if (!parsed) throw new Error('请填 GitHub 仓库地址，如 https://github.com/owner/repo');
   const { owner, repo } = parsed;
@@ -211,6 +243,7 @@ export async function addOpenSourceProject(repoUrl: string, note?: string): Prom
       .set({
         deletedAt: null,
         name: meta.fullName,
+        kind: kind ?? existing.kind,
         description: meta.description,
         stars: meta.stars,
         language: meta.language,
@@ -237,6 +270,7 @@ export async function addOpenSourceProject(repoUrl: string, note?: string): Prom
       repoUrl: `https://github.com/${owner}/${repo}`,
       name: meta.fullName,
       note: note?.trim() || null,
+      kind: kind ?? null,
       description: meta.description,
       stars: meta.stars,
       language: meta.language,
@@ -324,9 +358,15 @@ export async function openSourceRoutes(app: FastifyInstance): Promise<void> {
 
   /** 添加一个项目：传 GitHub 链接或 owner/repo，立刻拉一次详情 */
   app.post('/open-source', async (req, reply) => {
-    const body = (req.body ?? {}) as { repoUrl?: string; note?: string };
+    const body = (req.body ?? {}) as { repoUrl?: string; note?: string; kind?: string | null };
+    const kindRaw = body.kind ?? null;
+    if (kindRaw !== null && kindRaw !== '' && !(OPEN_SOURCE_KINDS as readonly string[]).includes(kindRaw)) {
+      reply.code(400).send({ message: 'kind 只能是 imported / skill / reference' });
+      return;
+    }
+    const kind = (kindRaw === '' ? null : kindRaw) as OpenSourceKind | null;
     try {
-      const id = await addOpenSourceProject(body.repoUrl ?? '', body.note);
+      const id = await addOpenSourceProject(body.repoUrl ?? '', body.note, kind);
       reply.code(201).send({ id });
     } catch (e) {
       const msg = (e as Error).message;
@@ -336,13 +376,18 @@ export async function openSourceRoutes(app: FastifyInstance): Promise<void> {
     }
   });
 
-  /** 改备注 / 改名 */
+  /** 改备注 / 改名 / 改分类 */
   app.patch('/open-source/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const body = (req.body ?? {}) as { note?: string; name?: string };
+    const body = (req.body ?? {}) as { note?: string; name?: string; kind?: string | null };
+    if (body.kind !== undefined && body.kind !== null && body.kind !== '' && !(OPEN_SOURCE_KINDS as readonly string[]).includes(body.kind)) {
+      reply.code(400).send({ message: 'kind 只能是 imported / skill / reference' });
+      return;
+    }
     const set: Record<string, unknown> = { updatedAt: now() };
     if (body.note !== undefined) set.note = body.note.trim() || null;
     if (body.name !== undefined) set.name = body.name.trim() || undefined;
+    if (body.kind !== undefined) set.kind = body.kind ? body.kind : null;
 
     const result = db
       .update(openSourceProjects)

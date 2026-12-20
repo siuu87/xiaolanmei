@@ -959,9 +959,11 @@ export const openSourceProjects = sqliteTable('open_source_projects', {
   owner: text('owner').notNull(), // GitHub owner
   repo: text('repo').notNull(), // GitHub repo
   repoUrl: text('repo_url').notNull(),
-  name: text('name').notNull(), // 展示名，默认 full_name，可改
-  note: text('note'), // 用户备注
-  description: text('description'), // GitHub 仓库描述（刷新时同步）
+    name: text('name').notNull(), // 展示名，默认 full_name，可改
+    note: text('note'), // 用户备注
+    /** 分类（2026-12-20 加）：imported=已接入（代码/服务来自该仓库）、skill=技能/提示词、reference=参考资料；null=未分类 */
+    kind: text('kind'),
+    description: text('description'), // GitHub 仓库描述（刷新时同步）
   stars: integer('stars'),
   language: text('language'),
   homepage: text('homepage'),

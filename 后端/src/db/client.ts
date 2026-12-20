@@ -823,6 +823,7 @@ CREATE TABLE IF NOT EXISTS open_source_projects (
   repo_url TEXT NOT NULL,
   name TEXT NOT NULL,
   note TEXT,
+  kind TEXT,
   description TEXT,
   stars INTEGER,
   language TEXT,
@@ -1125,6 +1126,16 @@ export function initDatabase(): void {
   if (!m3WatchCols.some((c) => c.name === 'url')) {
     try {
       sqlite.exec(`ALTER TABLE watch_items ADD COLUMN url TEXT`);
+    } catch {
+      /* 列已存在/并发迁移失败都不阻断启动；新库 CREATE TABLE 里已含该列 */
+    }
+  }
+
+  // 幂等迁移：M12（2026-12-20）开源清单加 kind（imported / skill / reference），老库补列。
+  const osKindCols = sqlite.prepare(`PRAGMA table_info(open_source_projects)`).all() as { name: string }[];
+  if (!osKindCols.some((c) => c.name === 'kind')) {
+    try {
+      sqlite.exec(`ALTER TABLE open_source_projects ADD COLUMN kind TEXT`);
     } catch {
       /* 列已存在/并发迁移失败都不阻断启动；新库 CREATE TABLE 里已含该列 */
     }

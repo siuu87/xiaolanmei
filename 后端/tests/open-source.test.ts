@@ -59,7 +59,7 @@ function seed(p: Partial<typeof openSourceProjects.$inferInsert> = {}) {
 
 const list = async (app: App) =>
   (await app.inject({ url: '/api/open-source' })).json() as {
-    items: { id: string; hasUpdate: boolean; latestVersion: string | null; seenVersion: string | null }[];
+    items: { id: string; kind: string | null; hasUpdate: boolean; latestVersion: string | null; seenVersion: string | null }[];
     summary: { total: number; updates: number; checkedAt: number | null };
   };
 
@@ -67,6 +67,11 @@ test('parseRepo 容忍各种写法', () => {
   assert.deepEqual(parseRepo('https://github.com/acme/widget'), { owner: 'acme', repo: 'widget' });
   assert.deepEqual(parseRepo('https://github.com/acme/widget.git'), { owner: 'acme', repo: 'widget' });
   assert.deepEqual(parseRepo('github.com/acme/widget/tree/main'), { owner: 'acme', repo: 'widget' });
+  assert.deepEqual(
+    parseRepo('https://github.com/K1ssmytear/LoveNest/releases/tag/lianai-jinxiu-v1.0.0'),
+    { owner: 'K1ssmytear', repo: 'LoveNest' },
+    'releases/tag 地址也要能解析出 owner/repo',
+  );
   assert.deepEqual(parseRepo('acme/widget'), { owner: 'acme', repo: 'widget' });
   assert.deepEqual(parseRepo('  https://github.com/acme/widget  '), { owner: 'acme', repo: 'widget' });
   assert.equal(parseRepo(''), null);
@@ -80,6 +85,21 @@ test('isNewer：容忍 v 前缀与预发后缀，只比三段数值', () => {
   assert.equal(isNewer('v1.2.3', 'v1.2.3'), false, '同版不算更新');
   assert.equal(isNewer('v1.2.2', 'v1.2.3'), false, '更旧不算更新');
   assert.equal(isNewer('1.2.3-rc.1', '1.2.3'), false, '预发版不算比正式版新');
+  assert.equal(isNewer('1.2.3', '1.2.3-rc.1'), true, '正式版比预发版新');
+});
+
+test('isNewer：非 semver tag 也能判出更新', () => {
+  // 带名字前缀的 tag（LoveNest 的 lianai-jinxiu-v1.0.0 这种）
+  assert.equal(isNewer('lianai-jinxiu-v1.0.1', 'lianai-jinxiu-v1.0.0'), true);
+  assert.equal(isNewer('lianai-jinxiu-v1.0.0', 'lianai-jinxiu-v1.0.0'), false, '同一个 tag 不算更新');
+  assert.equal(isNewer('lianai-jinxiu-v1.1.0', 'lianai-jinxiu-v1.0.0'), true);
+  // 日期 + build 号（番茄小说下载器 unsigned-v2026.10.17-428-r739 这种）
+  assert.equal(isNewer('unsigned-v2026.10.30-500-r800', 'unsigned-v2026.10.17-428-r739'), true, '日期更新');
+  assert.equal(isNewer('unsigned-v2026.10.17-429-r740', 'unsigned-v2026.10.17-428-r739'), true, '同日 build 号更大');
+  assert.equal(isNewer('unsigned-v2026.10.17-428-r739', 'unsigned-v2026.10.17-428-r739'), false);
+  // 纯文字 tag：不同即算更新，相同不算
+  assert.equal(isNewer('nightly', 'nightly'), false);
+  assert.equal(isNewer('nightly-2', 'nightly-1'), true);
 });
 
 test('新清单是空的 —— 后端不再自动扫依赖', async () => {
@@ -156,5 +176,47 @@ test('刷新空清单不打网络、直接返回 0', async () => {
   };
   assert.equal(r.updated, 0);
   assert.deepEqual(r.failed, []);
+  await app.close();
+});
+
+test('kind 分类：PATCH 可改，非法值 400，GET 带出来', async () => {
+  const app = await buildApp();
+  const id = seed({ kind: 'imported', note: '已接入' });
+  let r = await list(app);
+  assert.equal(r.items[0]!.kind, 'imported');
+
+  // 改成 skill
+  assert.equal(
+    (await app.inject({ method: 'PATCH', url: `/api/open-source/${id}`, payload: { kind: 'skill' } })).statusCode,
+    200,
+  );
+  r = await list(app);
+  assert.equal(r.items[0]!.kind, 'skill');
+
+  // 非法 kind → 400
+  assert.equal(
+    (await app.inject({ method: 'PATCH', url: `/api/open-source/${id}`, payload: { kind: 'bogus' } })).statusCode,
+    400,
+  );
+  // 清空 kind（null）→ 未分类
+  assert.equal(
+    (await app.inject({ method: 'PATCH', url: `/api/open-source/${id}`, payload: { kind: null } })).statusCode,
+    200,
+  );
+  r = await list(app);
+  assert.equal(r.items[0]!.kind, null);
+
+  // POST 非法 kind 也 400（不塞进清单）
+  assert.equal(
+    (
+      await app.inject({
+        method: 'POST',
+        url: '/api/open-source',
+        payload: { repoUrl: 'https://github.com/acme/other', kind: 'bogus' },
+      })
+    ).statusCode,
+    400,
+  );
+  assert.equal((await list(app)).summary.total, 1);
   await app.close();
 });

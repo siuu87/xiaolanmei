@@ -5,15 +5,18 @@ import {
   listOpenSource,
   refreshOpenSource,
   removeOpenSource,
+  type OpenSourceKind,
   type OpenSourceProjectDTO,
   type OpenSourceSummary,
 } from '@/lib/api/openSource';
 
-/**
- * 开源项目关注清单。
- *
- * 2026-10-18 改版：**清单只放用户自己加的项目**，不再自动扫描 package.json 依赖
- * （以前大部分是用户根本不关心的传递依赖）。列表一开始是空的，加什么由用户决定。
+  /**
+   * 开源项目关注清单（工作台 → 开源）。
+   *
+   * 2026-10-18 改版：**清单只放用户自己加的项目**，不再自动扫描 package.json 依赖
+   * （以前大部分是用户根本不关心的传递依赖）。列表一开始是空的，加什么由用户决定。
+   * 2026-12-20：清单兼作「导入过的 GitHub 内容汇总」——每条带 kind
+   * （imported 已接入 / skill 技能·提示词 / reference 参考资料），面板按类别分组展示。
  *
  * 「检查更新」= 后端去 GitHub 拉最新 release，比 `seenVersion` 新就标 `hasUpdate`。
  */
@@ -27,7 +30,7 @@ interface OpenSourceState {
   refreshing: boolean;
   error: string | null;
   load: () => Promise<void>;
-  add: (repoUrl: string, note?: string) => Promise<void>;
+  add: (repoUrl: string, note?: string, kind?: OpenSourceKind | null) => Promise<void>;
   remove: (id: string) => Promise<void>;
   ack: (id: string) => Promise<void>;
   refresh: (id?: string) => Promise<{ updated: number; failed: number }>;
@@ -77,9 +80,16 @@ export const useOpenSourceStore = create<OpenSourceState>((set, get) => ({
     }
   },
 
-  add: async (repoUrl, note) => {
-    await addOpenSource(repoUrl, note);
-    await get().load();
+  add: async (repoUrl, note, kind) => {
+    set({ error: null });
+    try {
+      await addOpenSource(repoUrl, note, kind);
+      await get().load();
+    } catch (e) {
+      // 添加失败（地址不对 / 已在清单里 / GitHub 限流）也要在面板上说出来
+      set({ error: (e as Error).message });
+      throw e;
+    }
   },
 
   remove: async (id) => {
