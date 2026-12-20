@@ -136,21 +136,45 @@ export function normalizeWatchQuery(raw: string): { query: string; title: string
     title = book[1];
   } else {
     let s = query.replace(/^[「『"“'‘\s]+|[」』"”'’\s]+$/g, '');
-    let cut = s.length;
-    for (const w of NO_BRACKET_STOPS) {
-      const i = s.indexOf(w);
-      if (i > 0 && i < cut) cut = i;
+    // 关键词在前的句式：「帮我找片源：功夫熊猫 / 片源：让子弹飞 / 找片源 功夫熊猫 / 我想在线看功夫熊猫」。
+    // 这类句子如果直接按「请求词截断」，片名会被整段切掉（或只剩请求词），所以先把「关键词 + 分隔符」前的内容去掉，
+    // 冒号/空格/是/叫 之后到句末即片名；再清掉片名尾巴上重复的请求词（如「片源：肖申克的救赎的片源」）。
+    const KF_SEP =
+      /(?:片源|播放源|播放地址|播放链接|视频源|资源|能播的?(?:地址|链接|片源|源)|能看的?(?:地址|链接|片源|源)|在线观看|在线看|哪里看|哪儿看|在哪看|哪能看)\s*(?:[:：]|是|叫|为|——|—|,|，|\s+)\s*(.+)$/;
+    const KF_LOOK = /(?:在线观看|在线看|哪里看|哪儿看|在哪看|哪能看)\s*(.+)$/;
+    const kf = s.match(KF_SEP) ?? s.match(KF_LOOK);
+    if (kf) {
+      let t = kf[1].trim();
+      for (let n = 0; n < 4; n += 1) {
+        const before = t;
+        t = t
+          .replace(
+            /(?:的)?(?:片源|播放源|播放地址|播放链接|视频源|资源|在线观看|在线看|能播的?(?:地址|链接|片源|源)|能看的?(?:地址|链接|片源|源)|谢谢|可以吗|好不好|行吗|给我|帮我|帮忙|一下|呗|吧|吗|呢)\s*[。.!！?？~～]*\s*$/,
+            '',
+          )
+          .replace(/^[「『"“'‘《：:，,\s]+|[」』"”'’》：:，,。\s]+$/g, '')
+          .trim();
+        if (t === before) break;
+      }
+      if (t) title = t;
     }
-    s = s.slice(0, cut);
-    for (let n = 0; n < 4; n += 1) {
-      const before = s;
-      s = s
-        .replace(/^(?:请|麻烦|你|那个|我想|想)?(?:帮我|给我|替我|帮忙|帮|给)?(?:联网|上网)?(?:找一下|找找|找|搜一下|搜搜|搜|查一下|查|看看|看|要)?(?:一下|下)?/, '')
-        .trim();
-      s = s.replace(/^(?:的|个|一部|部|一下)\s*/, '').replace(/[的\s]+$/, '').trim();
-      if (s === before) break;
+    if (!title) {
+      let cut = s.length;
+      for (const w of NO_BRACKET_STOPS) {
+        const i = s.indexOf(w);
+        if (i > 0 && i < cut) cut = i;
+      }
+      s = s.slice(0, cut);
+      for (let n = 0; n < 4; n += 1) {
+        const before = s;
+        s = s
+          .replace(/^(?:请|麻烦|你|那个|我想|想)?(?:帮我|给我|替我|帮忙|帮|给)?(?:联网|上网)?(?:找一下|找找|找|搜一下|搜搜|搜|查一下|查|看看|看|要)?(?:一下|下)?/, '')
+          .trim();
+        s = s.replace(/^(?:的|个|一部|部|一下)\s*/, '').replace(/[的\s]+$/, '').trim();
+        if (s === before) break;
+      }
+      title = s.replace(/^[「『"“'‘《]+|[」』"”'’》]+$/g, '');
     }
-    title = s.replace(/^[「『"“'‘《]+|[」』"”'’》]+$/g, '');
   }
   title = title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE_LEN).trim();
   if (!title) title = query.replace(/[《》]/g, '').slice(0, MAX_TITLE_LEN).trim() || query.slice(0, MAX_TITLE_LEN);
