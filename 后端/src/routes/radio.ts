@@ -41,7 +41,7 @@ import { isMp3Buffer, mp3DurationSec } from '../radio/mp3.js';
  * - `POST /radio/assets`   新增素材；`DELETE /radio/assets/:id` 软删
  * - `POST /radio/turn`     生成下一段广播稿 → 解析成可执行片段（带 topic/stationId/model；失败重试 1 次）
  * - `POST /radio/parse`    只解析（排查 / 前端调试）
- * - `POST /radio/tts`      TTS（provider 链：winrt→edge→http，见 radio/tts.ts；带缓存）→ `{url, voice, cached, mime, ext, provider}`
+ * - `POST /radio/tts`      TTS（provider 链：minimax→edge→http；Windows auto 为 winrt→minimax→edge→http，见 radio/tts.ts；带缓存）→ `{url, voice, cached, mime, ext, provider}`
  * - `GET  /radio/tts/status` 当前 provider 模式/链路（诊断用，不含密钥）
  * - `GET  /radio/files/:name` 回读 TTS 缓存音频（`<sha1>.wav` 或 `<sha1>.mp3`，分别 audio/wav、audio/mpeg）
  * - `POST /radio/episodes/turn` 小剧场旁白：逐段 TTS → 拼成一条音频（wav 或 mp3，随 provider）追加到
@@ -259,7 +259,7 @@ export async function radioRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  /** 2026-12-20 M24：多 provider TTS（winrt / edge / http，自动回退，带磁盘缓存）。wav 或 mp3 都可能。 */
+/** 2026-12-20 M24：多 provider TTS（winrt / minimax / edge / http，自动回退，带磁盘缓存）。wav 或 mp3 都可能。 */
   app.post('/radio/tts', async (req, reply) => {
     const body = (req.body ?? {}) as { text?: unknown; voice?: unknown };
     const text = typeof body.text === 'string' ? body.text.trim() : '';

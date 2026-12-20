@@ -1,7 +1,8 @@
 // M24（2026-12-20）电台 TTS 多 provider 离线单测（不联网、不依赖 Windows SAPI）：
 //   - Sec-MS-GEC v2 token：与可用探针（edge-tts 7.4.2 drm.py 移植）在固定时间戳上的已知向量一致；300s 分桶；
 //   - Edge 文本处理：escapeXml / cleanEdgeText / edgeVoiceName / splitEdgeChunks（转义后 ≤ 3600 字节、尽量按句切）；
-//   - provider 链：RADIO_TTS_PROVIDER=auto|winrt|edge|http 的解析与顺序（auto 在 win32 走 winrt，非 win32 走 edge→http）；
+//   - provider 链：RADIO_TTS_PROVIDER=auto|winrt|minimax|edge|http 的解析与顺序（auto 在 win32 走 winrt，非 win32 走 minimax/edge；
+//     配了 MINIMAX_API_KEY 时 minimax 排在 edge 前，没配时保持旧链）；
 //   - MP3 解析：Edge 输出（48kbps/24kHz mono）帧解析、时长、ID3 跳过、非 mp3 拒绝（`/radio/files` 与 episodes 拼接用）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -113,35 +114,60 @@ test('splitEdgeChunks：每块转义后 ≤ 3600 字节、尽量按句切、拼�
 
 /* ------------------------------ provider 链 ------------------------------ */
 
-test('resolveTtsProviderMode：auto|winrt|edge|http，大小写/空白/非法值', () => {
+test('resolveTtsProviderMode：auto|winrt|minimax|edge|http，大小写/空白/非法值', () => {
   assert.equal(resolveTtsProviderMode(undefined), 'auto');
   assert.equal(resolveTtsProviderMode(''), 'auto');
   assert.equal(resolveTtsProviderMode('  EDGE '), 'edge');
   assert.equal(resolveTtsProviderMode('http'), 'http');
   assert.equal(resolveTtsProviderMode('winrt'), 'winrt');
+  assert.equal(resolveTtsProviderMode('minimax'), 'minimax');
+  assert.equal(resolveTtsProviderMode('  MiniMax '), 'minimax');
   assert.equal(resolveTtsProviderMode('bing'), 'auto');
 });
 
-test('ttsProviderChain：显式强制只走该 provider；auto 按平台', () => {
+test('ttsProviderChain：显式强制只走该 provider；auto 按平台 + MINIMAX_API_KEY 是否配置', () => {
   assert.deepEqual(ttsProviderChain('winrt'), ['winrt']);
+  assert.deepEqual(ttsProviderChain('minimax'), ['minimax']);
   assert.deepEqual(ttsProviderChain('edge'), ['edge']);
   assert.deepEqual(ttsProviderChain('http'), ['http']);
-  assert.deepEqual(
-    ttsProviderChain('auto'),
-    process.platform === 'win32' ? ['winrt', 'edge', 'http'] : ['edge', 'http'],
-  );
+  const oldKey = process.env.MINIMAX_API_KEY;
   const old = process.env.RADIO_TTS_PROVIDER;
   try {
+    // 没配 MiniMax key：保持旧链
+    delete process.env.MINIMAX_API_KEY;
+    assert.deepEqual(
+      ttsProviderChain('auto'),
+      process.platform === 'win32' ? ['winrt', 'edge', 'http'] : ['edge', 'http'],
+    );
+    // 配了 key：minimax 插入到 edge 之前（Windows 仍先 winrt，保留本机 OneCore 语音）
+    process.env.MINIMAX_API_KEY = 'sk-test-dummy';
+    assert.deepEqual(
+      ttsProviderChain('auto'),
+      process.platform === 'win32' ? ['winrt', 'minimax', 'edge', 'http'] : ['minimax', 'edge', 'http'],
+    );
+    assert.deepEqual(ttsProviderChain('minimax'), ['minimax']);
+
     process.env.RADIO_TTS_PROVIDER = 'edge';
     assert.deepEqual(ttsProviderChain(), ['edge']);
     const status = ttsProviderStatus();
     assert.equal(status.mode, 'edge');
     assert.deepEqual(status.chain, ['edge']);
     assert.equal(status.winrtSupported, process.platform === 'win32');
-    assert.deepEqual(status.providers, ['winrt', 'edge', 'http']);
+    assert.deepEqual(status.providers, ['winrt', 'minimax', 'edge', 'http']);
     assert.equal(status.edgeTimeoutMs, 20_000);
     assert.equal(status.httpTimeoutMs, 12_000);
+    assert.equal(status.minimaxConfigured, true);
+    assert.equal(status.minimaxTimeoutMs, 20_000);
+    assert.equal(
+      status.minimaxModel,
+      process.env.RADIO_TTS_MINIMAX_MODEL?.trim() || process.env.MINIMAX_TTS_MODEL?.trim() || 'speech-02-turbo',
+    );
+    assert.ok(!JSON.stringify(status).includes('sk-test-dummy'), 'status 不应返回密钥');
+    process.env.RADIO_TTS_PROVIDER = 'minimax';
+    assert.deepEqual(ttsProviderChain(), ['minimax']);
   } finally {
+    if (oldKey === undefined) delete process.env.MINIMAX_API_KEY;
+    else process.env.MINIMAX_API_KEY = oldKey;
     if (old === undefined) delete process.env.RADIO_TTS_PROVIDER;
     else process.env.RADIO_TTS_PROVIDER = old;
   }

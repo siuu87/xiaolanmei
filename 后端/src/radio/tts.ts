@@ -8,19 +8,29 @@ import { env } from '../config/env.js';
 import { synthesizeEdgeMp3 } from './edgeTts.js';
 import { synthesizeHttpMp3 } from './httpTts.js';
 import { isMp3Buffer } from './mp3.js';
+import {
+  minimaxConfigured,
+  minimaxModel,
+  minimaxTimeoutMs,
+  minimaxVoiceForRadio as minimaxVoiceForRadioRaw,
+  synthesizeMinimaxMp3,
+} from './minimaxTts.js';
 
 /**
  * 夜间电台 TTS 与 WAV/MP3 工具（2026-12-17 M2；2026-12-20 M24 多 provider 化）。
  *
  * 线上 VPS 是 Linux（无 Windows OneCore / 无 ffmpeg），所以 TTS 改成 provider 链，`RADIO_TTS_PROVIDER` 可配：
- *  - `auto`（默认）：Windows → winrt → edge → http；非 Windows（VPS）→ edge → http；
+ *  - `auto`（默认）：配了 `MINIMAX_API_KEY` 时 Windows → winrt → minimax → edge → http；非 Windows（VPS）→ minimax → edge → http；
+ *    没配 MiniMax key 时保持旧链（Windows → winrt → edge → http；非 Windows → edge → http）；
  *  - `winrt`：仅 Windows OneCore（powershell.exe + WinRT SpeechSynthesizer，见 tts-winrt.ps1），输出 wav；
+ *  - `minimax`：MiniMax speech-02-turbo（用户 key，见 minimaxTts.ts），输出 mp3（128kbps/32kHz）；首选，失败回退 edge → http；
  *  - `edge`：Edge TTS（微软在线朗读，纯 Node 实现，见 edgeTts.ts），输出 mp3；VPS 实测可用；
  *  - `http`：Google / 百度 / 有道 HTTP TTS（见 httpTts.ts），输出 mp3；VPS 实测出口不可达，作本机/其它网络兜底；
  *  - 强制某个 provider（如 `RADIO_TTS_PROVIDER=http`）用于本机测试 Linux 路径。
  * 任何失败统一抛 TtsUnavailableError（message 带内部原因，路由对前端统一 503 + TTS_UNAVAILABLE_MESSAGE）。
  *
- * 缓存：`radio-audio/<sha1>.wav`（winrt，key=text|voice）与 `radio-audio/<sha1>.mp3`（edge/http 共用，key=`mp3:${text}|${voice}`），
+ * 缓存：`radio-audio/<sha1>.wav`（winrt，key=text|voice）、`radio-audio/<sha1>.mp3`（edge/http 共用，key=`mp3:${text}|${voice}`），
+ * MiniMax 用独立 mp3 缓存 key（`minimax:<model>|<voice_id>|<text>|<voice>`，避免切 provider/换音色后命中旧音频），
  * 同句重复点播不重复合成；URL 是 `/api/radio/files/<name>`（路由同时认 .wav / .mp3）。
  * 数据目录按 env.databasePath 所在目录推导（生产 cwd=后端 时为 后端/data；测试临时库时落到临时目录）。
  * WAV 说明：WinRT 合成出来的 WAV 头部 fmt chunk size=18、data chunk 在 offset 38（不是 44），
@@ -45,13 +55,18 @@ export function edgeVoiceForRadio(voice: RadioVoice): string {
   return process.env.RADIO_TTS_EDGE_VOICE?.trim() || EDGE_VOICE_BY_RADIO[voice];
 }
 
+/** MiniMax 音色映射（kangkang 男声→male-qn-jingying，huihui→female-tianmei，yaoyao→female-shaonv）；`RADIO_TTS_MINIMAX_VOICE` 可整体覆盖。 */
+export function minimaxVoiceForRadio(voice: RadioVoice): string {
+  return minimaxVoiceForRadioRaw(voice);
+}
+
 /** 对前端统一的 503 文案（不暴露内部原因；内部原因记服务端日志 / TtsUnavailableError.message）。 */
 export const TTS_UNAVAILABLE_MESSAGE = '语音合成暂不可用，请稍后重试';
 
-export type TtsProvider = 'winrt' | 'edge' | 'http';
+export type TtsProvider = 'winrt' | 'minimax' | 'edge' | 'http';
 export type TtsProviderMode = 'auto' | TtsProvider;
-export const TTS_PROVIDER_MODES: TtsProviderMode[] = ['auto', 'winrt', 'edge', 'http'];
-const TTS_PROVIDERS: TtsProvider[] = ['winrt', 'edge', 'http'];
+export const TTS_PROVIDER_MODES: TtsProviderMode[] = ['auto', 'winrt', 'minimax', 'edge', 'http'];
+const TTS_PROVIDERS: TtsProvider[] = ['winrt', 'minimax', 'edge', 'http'];
 
 const SYNTH_TIMEOUT_MS = 20_000;
 const TTS_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'tts-winrt.ps1');
@@ -64,7 +79,7 @@ export class TtsUnavailableError extends Error {
   }
 }
 
-/** 读 `RADIO_TTS_PROVIDER`（auto|winrt|edge|http），非法/缺省回 auto。 */
+/** 读 `RADIO_TTS_PROVIDER`（auto|winrt|minimax|edge|http），非法/缺省回 auto。 */
 export function resolveTtsProviderMode(raw: string | undefined = process.env.RADIO_TTS_PROVIDER): TtsProviderMode {
   const v = String(raw ?? '').trim().toLowerCase();
   return (TTS_PROVIDER_MODES as string[]).includes(v) ? (v as TtsProviderMode) : 'auto';
@@ -72,15 +87,20 @@ export function resolveTtsProviderMode(raw: string | undefined = process.env.RAD
 
 /**
  * 当前环境要尝试的 provider 顺序：
- *  - auto：win32 → [winrt, edge, http]；非 win32 → [edge, http]；
+ *  - auto：配了 MINIMAX_API_KEY 时 win32 → [winrt, minimax, edge, http]；非 win32 → [minimax, edge, http]；
+ *          没配 key 时 win32 → [winrt, edge, http]；非 win32 → [edge, http]；
  *  - 显式指定：只试那一个（方便测试/排障，如 RADIO_TTS_PROVIDER=edge 在本机验证 Linux 路径）。
  */
 export function ttsProviderChain(mode: TtsProviderMode = resolveTtsProviderMode()): TtsProvider[] {
-  if (mode === 'auto') return process.platform === 'win32' ? ['winrt', 'edge', 'http'] : ['edge', 'http'];
+  if (mode === 'auto') {
+    const chain: TtsProvider[] =
+      process.platform === 'win32' ? ['winrt', 'minimax', 'edge', 'http'] : ['minimax', 'edge', 'http'];
+    return minimaxConfigured() ? chain : chain.filter((p) => p !== 'minimax');
+  }
   return [mode];
 }
 
-/** 诊断信息（/api/radio/tts/status 用；不含任何密钥）。 */
+/** 诊断信息（/api/radio/tts/status 用；不含任何密钥，MINIMAX_GROUP_ID 也不返回）。 */
 export function ttsProviderStatus() {
   return {
     mode: resolveTtsProviderMode(),
@@ -88,6 +108,12 @@ export function ttsProviderStatus() {
     platform: process.platform,
     providers: TTS_PROVIDERS,
     winrtSupported: process.platform === 'win32',
+    minimaxConfigured: minimaxConfigured(),
+    minimaxModel: minimaxModel(),
+    minimaxVoice:
+      process.env.RADIO_TTS_MINIMAX_VOICE?.trim() ||
+      'auto(kangkang→male-qn-jingying / huihui→female-tianmei / yaoyao→female-shaonv)',
+    minimaxTimeoutMs: minimaxTimeoutMs(),
     edgeVoice: process.env.RADIO_TTS_EDGE_VOICE?.trim() || 'auto(kangkang→Yunxi / huihui→Xiaoxiao / yaoyao→Xiaoyi)',
     edgeTimeoutMs: Number(process.env.RADIO_TTS_EDGE_TIMEOUT_MS ?? 20_000) || 20_000,
     httpTimeoutMs: Number(process.env.RADIO_TTS_HTTP_TIMEOUT_MS ?? 12_000) || 12_000,
@@ -269,6 +295,8 @@ export interface SynthesizedSpeech {
 export interface SynthesizeOptions {
   /** 限定 provider 顺序（不传 = 按 RADIO_TTS_PROVIDER / 平台自动决定） */
   providers?: TtsProvider[];
+  /** 覆盖 MiniMax voice_id（默认 RADIO_TTS_MINIMAX_VOICE 或电台音色映射） */
+  minimaxVoice?: string;
   /** 覆盖 Edge 音色短名（默认 RADIO_TTS_EDGE_VOICE 或 zh-CN-XiaoxiaoNeural） */
   edgeVoice?: string;
 }
@@ -333,15 +361,23 @@ async function synthWinrt(text: string, voice: RadioVoice, cachedOnly = false): 
   });
 }
 
-/** Edge / HTTP 合成：mp3，共用缓存 key=`mp3:${text}|${voice}`。 */
+/**
+ * MiniMax / Edge / HTTP 合成：mp3。
+ * MiniMax 用独立缓存 key（`minimax:<model>|<voice_id>|<text>|<voice>`），换 provider/音色/模型后不会命中旧音频；
+ * Edge/HTTP 沿用 `mp3:${text}|${voice}`。
+ */
 async function synthMp3(
   text: string,
   voice: RadioVoice,
-  provider: 'edge' | 'http',
+  provider: 'minimax' | 'edge' | 'http',
   opts: SynthesizeOptions,
   cachedOnly = false,
 ): Promise<SynthesizedSpeech> {
-  const hash = crypto.createHash('sha1').update(`mp3:${text}|${voice}`).digest('hex');
+  const cacheKey =
+    provider === 'minimax'
+      ? `minimax:${minimaxModel()}|${minimaxVoiceForRadio(voice)}|${text}|${voice}`
+      : `mp3:${text}|${voice}`;
+  const hash = crypto.createHash('sha1').update(cacheKey).digest('hex');
   const filePath = path.join(radioAudioDir(), `${hash}.mp3`);
   const url = `/api/radio/files/${hash}.mp3`;
   const base = { url, voice, filePath, mime: 'audio/mpeg' as const, ext: 'mp3' as const, provider };
@@ -356,9 +392,11 @@ async function synthMp3(
     const outFile = path.join(dir, `.tmp-${token}.mp3`);
     try {
       const result =
-        provider === 'edge'
-          ? await synthesizeEdgeMp3(text, { voice: opts.edgeVoice ?? edgeVoiceForRadio(voice) })
-          : await synthesizeHttpMp3(text);
+        provider === 'minimax'
+          ? await synthesizeMinimaxMp3(text, { voice: opts.minimaxVoice ?? minimaxVoiceForRadio(voice) })
+          : provider === 'edge'
+            ? await synthesizeEdgeMp3(text, { voice: opts.edgeVoice ?? edgeVoiceForRadio(voice) })
+            : await synthesizeHttpMp3(text);
       if (!result.audio || result.audio.length <= 500 || !isMp3Buffer(result.audio)) {
         throw new TtsUnavailableError(`${provider} 返回的不是有效 mp3（${result.audio?.length ?? 0}B）`);
       }
@@ -378,7 +416,12 @@ async function synthMp3(
   });
 }
 
-const PROVIDER_LABEL: Record<TtsProvider, string> = { winrt: 'WinRT 本机语音', edge: 'Edge TTS', http: 'HTTP TTS' };
+const PROVIDER_LABEL: Record<TtsProvider, string> = {
+  winrt: 'WinRT 本机语音',
+  minimax: 'MiniMax TTS',
+  edge: 'Edge TTS',
+  http: 'HTTP TTS',
+};
 
 /**
  * 合成一段语音（带缓存，按 provider 链自动回退）。失败抛 TtsUnavailableError（message 带内部原因）。
