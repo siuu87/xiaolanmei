@@ -112,7 +112,7 @@ export function ttsProviderStatus() {
     minimaxModel: minimaxModel(),
     minimaxVoice:
       process.env.RADIO_TTS_MINIMAX_VOICE?.trim() ||
-      'auto(kangkang→male-qn-jingying / huihui→female-tianmei / yaoyao→female-shaonv)',
+      'auto(kangkang/huihui/yaoyao→baiqi_8787)',
     minimaxTimeoutMs: minimaxTimeoutMs(),
     edgeVoice: process.env.RADIO_TTS_EDGE_VOICE?.trim() || 'auto(kangkang→Yunxi / huihui→Xiaoxiao / yaoyao→Xiaoyi)',
     edgeTimeoutMs: Number(process.env.RADIO_TTS_EDGE_TIMEOUT_MS ?? 20_000) || 20_000,

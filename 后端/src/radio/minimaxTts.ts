@@ -14,23 +14,28 @@ import { splitHttpChunks } from './httpTts.js';
  *    （128kbps / 32kHz mono，CBR，可被 mp3.ts 解析，也可直接做小剧场拼接）；`extra_info` 带时长/字数。
  *  - 错误信息（status_code / status_msg）写入异常 message 供服务端日志排查，但绝不包含密钥。
  *
- * 音色映射（与 winrt/Edge 气质对齐；`RADIO_TTS_MINIMAX_VOICE` 可整体覆盖）：
- *  - kangkang（电台默认男声，深夜电台 / 小剧场旁白）→ `male-qn-jingying`（精英青年）；
- *  - huihui → `female-tianmei`（甜美）；yaoyao → `female-shaonv`（少女）。
- *  （实测 `WiseLady`/`GentleLady`/`CalmWoman` 这类英文音色 id 在 speech-02-turbo 返回 2054 voice id not exist，不能用。）
+ * 音色（2026-12-20 用户纠正）：**用户指定的音色就是 `baiqi_8787`** —— 它是 voice_id，不是 GroupId！
+ *  - 用 `speech-02-turbo` + `voice_setting.voice_id = 'baiqi_8787'`（不带 GroupId 查询参数）实测 status_code=0、
+ *    返回 1 段自然语音（「现在几点了？我有点困了，你陪我聊会儿天好不好？」audio_length≈5.4s、88,692B）；
+ *  - 电台 kangkang / huihui / yaoyao 三个"音色位"统一用 `baiqi_8787`（之前误把 baiqi_8787 当 GroupId、
+ *    把电台位映射成 male-qn-jingying 等是曲解）；`RADIO_TTS_MINIMAX_VOICE` 仍可整体覆盖；
+ *  - 聊天语音（用户发语音 / 回复语音）同样用 `baiqi_8787`（`VOICE_TTS_VOICE` 可覆盖）。
+ *  （`MINIMAX_GROUP_ID` 只做登记，不参与请求；`male-qn-*`/`female-*` 等内置音色仅在显式覆盖时才会用到。）
  */
 
 export const MINIMAX_TTS_DEFAULT_MODEL = 'speech-02-turbo';
 export const MINIMAX_TTS_DEFAULT_ENDPOINT = 'https://api.minimaxi.com/v1/t2a_v2';
 /** 单次请求文本上限（字符）；超过则按标点切成多块分别合成，再把 CBR mp3 顺序拼接（与电台多段拼接同一做法）。 */
 export const MINIMAX_TTS_MAX_CHARS = 3000;
+/** 用户指定的音色（voice_id）：聊天语音 + 电台统一用这一个。 */
+export const MINIMAX_DEFAULT_VOICE = 'baiqi_8787';
 
 export type MinimaxRadioVoice = 'kangkang' | 'huihui' | 'yaoyao';
 
 export const MINIMAX_VOICE_BY_RADIO: Record<MinimaxRadioVoice, string> = {
-  kangkang: 'male-qn-jingying',
-  huihui: 'female-tianmei',
-  yaoyao: 'female-shaonv',
+  kangkang: MINIMAX_DEFAULT_VOICE,
+  huihui: MINIMAX_DEFAULT_VOICE,
+  yaoyao: MINIMAX_DEFAULT_VOICE,
 };
 
 export function minimaxApiKey(): string {
@@ -54,6 +59,11 @@ export function minimaxModel(): string {
 /** 电台音色 → MiniMax voice_id；`RADIO_TTS_MINIMAX_VOICE` 可整体覆盖。 */
 export function minimaxVoiceForRadio(voice: MinimaxRadioVoice): string {
   return String(process.env.RADIO_TTS_MINIMAX_VOICE ?? '').trim() || MINIMAX_VOICE_BY_RADIO[voice] || MINIMAX_VOICE_BY_RADIO.kangkang;
+}
+
+/** 聊天语音音色：`VOICE_TTS_VOICE` → 用户指定的 `baiqi_8787`。 */
+export function minimaxChatVoice(): string {
+  return String(process.env.VOICE_TTS_VOICE ?? '').trim() || MINIMAX_DEFAULT_VOICE;
 }
 
 /** 整次合成（含分块）超时，默认 20s（可用 `RADIO_TTS_MINIMAX_TIMEOUT_MS` 配，最低 3s）。 */

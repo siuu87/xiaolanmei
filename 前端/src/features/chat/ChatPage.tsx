@@ -37,6 +37,7 @@ import {
   Gift,
   Timer,
   Volume2,
+  VolumeX,
   Clapperboard,
   GitBranch,
   Wrench,
@@ -91,6 +92,8 @@ import { CaptionView } from '@/components/VoiceCaption';
 import { useVoiceCaption } from '@/lib/caption/useVoiceCaption';
 import { useMomentsStore } from '@/features/moments/momentsStore';
 import { useSpeechRecognition } from '@/lib/useSpeechRecognition';
+import { transcribeVoice, synthesizeVoice } from '@/lib/api/voice';
+import { VoiceRecorder, blobToWav16k, canRecordVoice, VOICE_MAX_MS, type VoiceRecording } from '@/lib/audio/voiceRecorder';
 import { HEALTH_TEXT, useModelHealth } from './modelHealth';
 import { ChatSheet } from './ChatSheet';
 import type { CallResult } from './CallOverlay';
@@ -623,22 +626,51 @@ function InnerNote({ text }: { text: string }) {
  * 字幕状态由 `useVoiceCaption` 提供，**和播放键共用同一个时钟** ——
  * 两边各建一个的话，字变深的速度会和 ▶ 的实际进度对不上。
  *
- * 现在还没有真实录音（TTS 未接），所以拿到的是**估算时钟**：
- *  - 逐字变深只用于显示，容器上标 `data-timing-status="estimated"`；
- *  - 每个字都**不带** `data-seek-time` → 不可点、不产生假的跳播时间
- *    （原文 §1：没有可靠时间戳的字，`start` 必须是 `null`，不能转成 0）。
- * 等真实音频 / 逐字时间戳接上，把 `media` / `words` 传进 hook，
- * 点字跳到那个词、词内细分、真实停顿就全部自动生效，这个组件不用再改。
+ * 2026-12-20 双向语音接通：
+ *  - 用户语音（`/api/voice/files/v-….wav`）与助手语音（MiniMax TTS 的 `….mp3`）都带真实 `url`，
+ *    把 `<audio>` 元素作为 `media` 传进 hook → 真音频时钟，字幕跟着真实播放进度走；
+ *  - 旧数据没有 `url` 时退回**估算时钟**（只驱动显示，不给跳播时间），行为不变；
+ *  - 助手刚发来的语音（最后一条）`autoPlay` —— 自动播一次；被浏览器自动播放策略拦下时静默保持暂停，用户点 ▶ 即可。
  */
-function VoiceBubble({ id, ms, text }: { id: string; ms: number; text: string }) {
+function VoiceBubble({
+  id,
+  ms,
+  text,
+  url,
+  autoPlay = false,
+}: {
+  id: string;
+  ms: number;
+  text: string;
+  /** 真实语音地址；旧数据没有 → 估算时钟 */
+  url?: string;
+  /** 新到的助手语音自动播放一次 */
+  autoPlay?: boolean;
+}) {
+  const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null);
+  const [audioError, setAudioError] = useState(false);
+  const autoTriedRef = useRef(false);
   const cap = useVoiceCaption({
     text,
     durationSec: ms / 1000,
-    // 消息 id 就是这一版「音频」的标识：正文被编辑或重新合成后，旧时间轴自动作废
-    audioIdentity: `voice:${id}`,
+    // 消息 id + 音频地址：正文被编辑或重新合成后，旧时间轴自动作废
+    audioIdentity: url ? `voice:${id}:${url}` : `voice:${id}`,
+    // 有真实音频就用真实 <audio> 时钟；没有就退回估算
+    media: audioEl,
     // 还没有逐字时间戳，去问服务端也只会拿到空结果 —— 先不发起请求
     autoFetch: false,
   });
+
+  // 真实音频就绪后自动播一次；被浏览器拦截就保持暂停，等用户点 ▶
+  useEffect(() => {
+    if (!url || !audioEl || !autoPlay || autoTriedRef.current) return;
+    autoTriedRef.current = true;
+    const t = window.setTimeout(() => {
+      void cap.toggle();
+    }, 120);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, audioEl, autoPlay]);
 
   const total = Math.max(0, Math.round(ms / 1000));
   const label = `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
@@ -650,12 +682,23 @@ function VoiceBubble({ id, ms, text }: { id: string; ms: number; text: string })
   }, [text]);
 
   return (
-    <div data-testid="voice-bubble" className="flex flex-col gap-1.5">
+    <div data-testid="voice-bubble" data-voice-url={url ?? ''} className="flex flex-col gap-1.5">
+      {url ? (
+        <audio
+          ref={setAudioEl}
+          src={url}
+          preload="auto"
+          data-testid="voice-audio"
+          onError={() => setAudioError(true)}
+          className="hidden"
+        />
+      ) : null}
       <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={cap.toggle}
           aria-label={cap.playing ? '暂停' : '播放'}
+          data-testid="voice-play"
           className={cn(
             // 用 currentColor：这样放在己方（浅蓝）和对方（浅灰）气泡里都跟着气泡的字色走
             'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-current transition',
@@ -674,15 +717,34 @@ function VoiceBubble({ id, ms, text }: { id: string; ms: number; text: string })
           ))}
         </span>
         <span className="shrink-0 text-[13px] tabular-nums">{label}</span>
-        <button
-          type="button"
-          aria-label="下载语音"
-          title="下载语音"
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full opacity-60 transition hover:opacity-100"
-        >
-          <Download className="h-3.5 w-3.5" />
-        </button>
+        {url ? (
+          <a
+            href={url}
+            download
+            aria-label="下载语音"
+            title="下载语音"
+            data-testid="voice-download"
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full opacity-60 transition hover:opacity-100"
+          >
+            <Download className="h-3.5 w-3.5" />
+          </a>
+        ) : (
+          <button
+            type="button"
+            aria-label="下载语音"
+            title="下载语音"
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full opacity-60 transition hover:opacity-100"
+          >
+            <Download className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
+
+      {audioError ? (
+        <span data-testid="voice-error" className="text-[11px] leading-4 opacity-70">
+          语音加载失败，点 ▶ 再试或刷新页面
+        </span>
+      ) : null}
 
       {/* 转录：跟着播放逐字变深。估算态下不可点，等真实时间戳接上才变成可跳播。
           宽度对齐上面那条波形（约 11rem），免得在 320px 窄屏上把气泡撑破。 */}
@@ -1359,6 +1421,47 @@ export function ChatPage() {
       window.setTimeout(() => setToolStatus(null), 2600);
     },
   });
+  /* ===== 2026-12-20 双向语音：我发语音给他听 / 他发语音给我听 ===== */
+  /** 正在录音（胶囊里显示红点 + 计时，再点一下结束并发送） */
+  const [recording, setRecording] = useState(false);
+  /** 录音已录秒数（UI 计时） */
+  const [recordSec, setRecordSec] = useState(0);
+  /** 语音接口进行中：transcribing=正在识别我的录音；speaking=正在生成他的语音回复 */
+  const [voiceBusy, setVoiceBusy] = useState<'transcribing' | 'speaking' | null>(null);
+  /** 「语音回复」开关：开 → 每条助手回复都念出来；关 → 只在用户发语音时自动念 */
+  const [voiceReplyAll, setVoiceReplyAll] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('blueberry.voiceReplyAll') === '1';
+    } catch {
+      return false;
+    }
+  });
+  /** 刚合成好的那条助手语音：VoiceBubble 收到后自动播一次（只对新语音；刷新页面不会自动播历史语音） */
+  const [autoPlayVoiceId, setAutoPlayVoiceId] = useState<string | null>(null);
+  const recorderRef = useRef<VoiceRecorder | null>(null);
+  const recordStartRef = useRef(0);
+  /** 让录音计时 effect 总能调到最新的「结束录音」（函数声明在下面，用 ref 转发） */
+  const finishRecordingRef = useRef<(cancel?: boolean) => void>(() => {});
+
+  /** 录音计时 + 到 60s 自动结束（和微信一样，说到上限就发出去） */
+  useEffect(() => {
+    if (!recording) return;
+    const t = window.setInterval(() => {
+      const ms = recorderRef.current?.elapsedMs() ?? Date.now() - recordStartRef.current;
+      setRecordSec(Math.floor(ms / 1000));
+      if (ms >= VOICE_MAX_MS) finishRecordingRef.current(false);
+    }, 200);
+    return () => window.clearInterval(t);
+  }, [recording]);
+
+  /** 离开聊天页时别让麦克风一直开着 */
+  useEffect(
+    () => () => {
+      recorderRef.current?.cancel();
+      recorderRef.current = null;
+    },
+    [],
+  );
   /** 通话会话：只有「已接通」才渲染整屏浮层；呼叫中 / 来电由 AppLayout 的弹窗接管 */
   const callPhase = useCallSession((s) => s.phase);
   const sessionKind = useCallSession((s) => s.kind);
@@ -1433,6 +1536,7 @@ export function ChatPage() {
     if (toolConvIdRef.current === draftConvId) return;
     toolConvIdRef.current = draftConvId;
     setToolEvents([]);
+    setAutoPlayVoiceId(null);
   }, [draftConvId]);
   /**
    * M6：拉当前会话的任务与产出物（limit 20）。
@@ -1911,6 +2015,154 @@ export function ChatPage() {
     showFlash('已收进心动');
   };
 
+  /* ===================== 2026-12-20 双向语音：录音 → 转写 → 发送；助手回复 → 朗读 ===================== */
+
+  /**
+   * 把一条已经定稿的助手回复合成语音（MiniMax TTS，音色 baiqi_8787），成功后写进该消息的 meta
+   * （voiceUrl / voiceMs）并落库。失败只打日志：文字照常显示，不显示语音气泡（不打扰聊天）。
+   */
+  const attachVoiceReply = async (assistantId: string) => {
+    const cur = useChatStore.getState().conversation?.messages.find((m) => m.id === assistantId);
+    const text = (cur?.content ?? '').trim();
+    if (!text || cur?.status === 'error') return;
+    setVoiceBusy('speaking');
+    try {
+      const res = await synthesizeVoice(text);
+      if (!res?.url) return;
+      await finalizeMessage(assistantId, { voiceUrl: res.url, voiceMs: res.ms });
+      setAutoPlayVoiceId(assistantId);
+    } catch (err) {
+      console.warn('助手语音回复生成失败（文字回复不受影响）', err);
+      setToolStatus('语音回复合成失败（文字回复不受影响）');
+      window.setTimeout(() => setToolStatus(null), 3600);
+    } finally {
+      setVoiceBusy((v) => (v === 'speaking' ? null : v));
+    }
+  };
+
+  /** 把一段录音转成文字并作为用户语音消息发出去，然后让助手用语音回复。 */
+  const sendVoiceRecording = async (rec: VoiceRecording) => {
+    if (busy || voiceBusy) return;
+    setVoiceBusy('transcribing');
+    try {
+      const wav = await blobToWav16k(rec.blob);
+      if (wav.ms < 300) {
+        showFlash('录音太短了，多说一会儿再发');
+        return;
+      }
+      const res = await transcribeVoice(wav.base64, { mime: 'audio/wav', ms: wav.ms });
+      const text = (res.text ?? '').trim();
+      if (!text) {
+        showFlash('没听清，再说一遍？');
+        return;
+      }
+      const conv = useChatStore.getState().conversation;
+      if (!conv) return;
+      const parentId =
+        replyToId && conv.messages.some((m) => m.id === replyToId) ? replyToId : conv.activeMessageId;
+      const q = quoteMsg;
+      const userMsg: ChatMessage = {
+        id: uid(),
+        role: 'user',
+        content: text,
+        parentId,
+        status: 'done',
+        createdAt: Date.now(),
+        quote: q ?? undefined,
+        voiceMs: res.ms > 0 ? res.ms : wav.ms,
+        voiceUrl: res.url,
+      };
+      setReplyToId(null);
+      setQuoteMsg(null);
+      await appendMessage(userMsg);
+      setVoiceBusy(null);
+      const base = parentId ? pathTo(conv, parentId).map(toPayload) : [];
+      // 引用同时告诉模型「这条在接哪句话」
+      const payloadUser = q ? { ...toPayload(userMsg), content: `（引用 ${q.label}）\n${text}` } : toPayload(userMsg);
+      // 用户发的是语音 → 助手也用语音回（文字正文照样在字幕里逐字显示）
+      await produceReply(text, userMsg.id, [...base, payloadUser], undefined, false, true);
+    } catch (err) {
+      setVoiceBusy(null);
+      const msg = (err as Error)?.message || '未知错误';
+      setToolStatus(`语音发送失败：${msg}`);
+      window.setTimeout(() => setToolStatus(null), 3600);
+    }
+  };
+
+  /** 结束录音：cancel=false → 转写并发送；true → 直接丢弃并关麦 */
+  const finishRecording = (cancel = false) => {
+    const rec = recorderRef.current;
+    if (!rec) {
+      setRecording(false);
+      return;
+    }
+    recorderRef.current = null;
+    setRecording(false);
+    setRecordSec(0);
+    if (cancel) {
+      rec.cancel();
+      return;
+    }
+    void rec
+      .stop()
+      .then((out) => {
+        if (!out || out.blob.size === 0) {
+          showFlash('没有录到声音，再试一次');
+          return;
+        }
+        void sendVoiceRecording(out);
+      })
+      .catch((err) => {
+        setToolStatus(`录音失败：${(err as Error)?.message || '未知错误'}`);
+        window.setTimeout(() => setToolStatus(null), 3200);
+      });
+  };
+  finishRecordingRef.current = finishRecording;
+
+  /** 点胶囊里的麦克风：没在录 → 开录；正在录 → 结束并发送。已开着面板先收起。 */
+  const toggleRecording = async () => {
+    if (busy || voiceBusy) return;
+    if (recording) {
+      finishRecording(false);
+      return;
+    }
+    if (!canRecordVoice()) {
+      setToolStatus('当前浏览器不支持录音（需要麦克风权限与 MediaRecorder）');
+      window.setTimeout(() => setToolStatus(null), 3000);
+      return;
+    }
+    setAttachOpen(false);
+    setStickerOpen(false);
+    setToolsOpen(false);
+    try {
+      const rec = new VoiceRecorder();
+      recorderRef.current = rec;
+      await rec.start();
+      recordStartRef.current = Date.now();
+      setRecordSec(0);
+      setRecording(true);
+    } catch (err) {
+      recorderRef.current = null;
+      setRecording(false);
+      setToolStatus(`无法开始录音：${(err as Error)?.message || '未知错误'}`);
+      window.setTimeout(() => setToolStatus(null), 3200);
+    }
+  };
+
+  /** 「语音回复」开关：每条回复都念 / 只在用户发语音时念 */
+  const toggleVoiceReplyAll = () => {
+    setVoiceReplyAll((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('blueberry.voiceReplyAll', next ? '1' : '0');
+      } catch {
+        /* ignore */
+      }
+      showFlash(next ? '语音回复：每条都会念给你听' : '语音回复：发语音时才念');
+      return next;
+    });
+  };
+
   /**
    * 发流式请求 + 接事件（M1：普通回复 /「继续写」/「重试」共用同一套接线）。
    * 只负责：发请求、把 delta/推理/工具/票卡/礼物/任务事件接到 assistantId 上、收尾落库、复位 busy；
@@ -1923,6 +2175,7 @@ export function ChatPage() {
     intent,
     documents,
     forceTools,
+    voiceReply,
   }: {
     assistantId: string;
     context: ChatPayloadMessage[];
@@ -1933,6 +2186,8 @@ export function ChatPage() {
     documents?: ChatDocument[];
     /** M5 工具架：这条消息强制开工具（只由 send 传一次；继续写/重试不强制） */
     forceTools?: boolean;
+    /** 双向语音：这条回复落定后合成语音挂到该消息上（用户发语音 / 开了「每条都念」时） */
+    voiceReply?: boolean;
   }) => {
     setBusy(true);
 
@@ -2154,6 +2409,14 @@ export function ChatPage() {
     streamMsgRef.current = null;
     setBusy(false);
 
+    // 双向语音：回复已定稿 → 合成语音并写进该消息的 meta（voiceUrl / voiceMs）。失败不影响文字回复。
+    if (voiceReply && !idleTimedOut && !controller.signal.aborted) {
+      const settled = useChatStore.getState().conversation?.messages.find((m) => m.id === assistantId);
+      if (settled && settled.status !== 'error' && (settled.content ?? '').trim()) {
+        void attachVoiceReply(assistantId);
+      }
+    }
+
     // 阶段 6：回复完成后后台消化（提取记忆 + 到阈值滚动摘要）；M7：真写入时挂回执
     autoDigest(onMemoryReceipt);
   };
@@ -2165,6 +2428,7 @@ export function ChatPage() {
     context: ChatPayloadMessage[],
     documents?: ChatDocument[],
     forceTools?: boolean,
+    voiceReply?: boolean,
   ) => {
     // 夜航船 v4：以 `$` 开头的是小剧场指令（如 `$暂停当前剧情，写一篇…`），必须交给服务端旁路；
     // 本地意图里的「写一篇…→添加待办」等正则会把它截胡（2026-12-17 QA 发现主聊 `$` 被拦）。
@@ -2176,14 +2440,17 @@ export function ChatPage() {
     // 不再依赖模式和工具；专注 / 工具架（forceTools）照旧走 /api/chat/stream。
     const local = focusMode || userText.trim().startsWith('$') ? null : await matchLocalIntent(userText);
     if (local !== null) {
+      const localId = uid();
       await appendMessage({
-        id: uid(),
+        id: localId,
         role: 'assistant',
         content: local,
         parentId,
         status: 'done',
         createdAt: Date.now(),
       });
+      // 本地意图的确定性回复也支持朗读（用户发语音 / 开了「每条都念」时）
+      if (voiceReply) void attachVoiceReply(localId);
       return;
     }
 
@@ -2196,7 +2463,7 @@ export function ChatPage() {
       status: 'streaming',
       createdAt: Date.now(),
     });
-    await runStream({ assistantId, context, userMessageId: parentId, documents, forceTools });
+    await runStream({ assistantId, context, userMessageId: parentId, documents, forceTools, voiceReply });
   };
 
   /**
@@ -2430,7 +2697,8 @@ export function ChatPage() {
     // 工具架「填模板」置的一次性开关：只随这条消息强制开工具，发完即清
     const forceTools = forceToolsRef.current;
     forceToolsRef.current = false;
-    await produceReply(contentText, userMsg.id, [...base, payloadUser], docs, forceTools);
+    // 开了「语音回复：每条都念」→ 这条文字回复也让助手念出来
+    await produceReply(contentText, userMsg.id, [...base, payloadUser], docs, forceTools, voiceReplyAll);
   };
 
   /**
@@ -3169,7 +3437,13 @@ export function ChatPage() {
                           </div>
                         </div>
                       ) : m.voiceMs ? (
-                        <VoiceBubble id={m.id} ms={m.voiceMs} text={m.content} />
+                        <VoiceBubble
+                          id={m.id}
+                          ms={m.voiceMs}
+                          text={m.content}
+                          url={m.voiceUrl}
+                          autoPlay={m.role === 'assistant' && m.id === autoPlayVoiceId}
+                        />
                       ) : m.role === 'assistant' ? (
                         <>
                           <AssistantBody content={m.content} streaming={m.status === 'streaming'} owner={ownerName} plain={!longChat && !isLongReply} />
@@ -3559,6 +3833,20 @@ export function ChatPage() {
             </button>
           </div>
         )}
+        {/* 双向语音进行中：识别我的录音 / 生成他的语音回复 */}
+        {voiceBusy && (
+          <div
+            data-testid="voice-status"
+            data-voice-busy={voiceBusy}
+            role="status"
+            className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-full bg-chat-pill px-3 py-1.5 text-xs text-chat-pill-fg shadow-sm"
+          >
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+            <span className="truncate">
+              {voiceBusy === 'transcribing' ? '正在听写你的语音…' : '正在合成语音回复…'}
+            </span>
+          </div>
+        )}
         {toolStatus && (
           <div
             data-testid="tool-status"
@@ -3777,45 +4065,110 @@ export function ChatPage() {
               />
               {/* 2026-12-20：用户要求「对话框设字数后自动换行、Enter=换行不发送（要能连着写几条再发）」→
                   改为多行 textarea；发送点右侧「↑」按钮（或 Ctrl/⌘+Enter）。高度随内容自动长（见上方 effect）。 */}
-              <textarea
-                ref={inputRef}
-                data-testid="chat-input"
-                value={input}
-                rows={1}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setInput(v);
-                  persistDraft(v);
-                }}
-                onFocus={() => {
-                  // 微信：一聚焦输入框就收面板（那边是弹键盘，这边没有键盘概念）
-                  setAttachOpen(false);
-                  setStickerOpen(false);
-                  setToolsOpen(false);
-                  // 移动端：键盘弹起会把可视区压矮，等它动画结束再贴底，
-                  // 否则按旧高度算出来的滚动位置会让最后一条消息被挡住。
-                  window.setTimeout(() => {
-                    bottomRef.current?.scrollIntoView({ block: 'end' });
-                  }, 300);
-                }}
-                onKeyDown={(e) => {
-                  // 输入法合成中按回车是确认候选词，不应触发发送
-                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                  // 2026-12-20：Enter=换行（不拦截默认行为）；发送=右侧按钮 / Ctrl+Enter
-                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !busy) {
-                    e.preventDefault();
-                    void send();
-                  }
-                }}
-                placeholder={replyToId ? '回复这条消息…（Enter 换行）' : '说点什么…（Enter 换行，点右边发送）'}
-                className="max-h-[128px] min-h-[36px] min-w-0 flex-1 resize-none bg-transparent py-1.5 text-[15px] leading-[1.45] text-foreground outline-none placeholder:text-chat-meta"
-              />
-
+              {recording ? (
+                /* 双向语音：录音中 → 胶囊里变成计时条（红点 + 秒数），再点麦克风或右侧红色按钮结束并发送 */
+                <div
+                  data-testid="voice-recording"
+                  className="flex min-h-[36px] min-w-0 flex-1 items-center gap-2 py-1.5 text-[15px] text-foreground"
+                >
+                  <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-red-500" />
+                  <span className="shrink-0 tabular-nums">
+                    正在录音 {Math.floor(recordSec / 60)}:{String(recordSec % 60).padStart(2, '0')}
+                  </span>
+                  <span className="min-w-0 truncate text-xs text-chat-meta">再点麦克风发送 · 最长 60 秒</span>
+                </div>
+              ) : (
+                <textarea
+                  ref={inputRef}
+                  data-testid="chat-input"
+                  value={input}
+                  rows={1}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setInput(v);
+                    persistDraft(v);
+                  }}
+                  onFocus={() => {
+                    // 微信：一聚焦输入框就收面板（那边是弹键盘，这边没有键盘概念）
+                    setAttachOpen(false);
+                    setStickerOpen(false);
+                    setToolsOpen(false);
+                    // 移动端：键盘弹起会把可视区压矮，等它动画结束再贴底，
+                    // 否则按旧高度算出来的滚动位置会让最后一条消息被挡住。
+                    window.setTimeout(() => {
+                      bottomRef.current?.scrollIntoView({ block: 'end' });
+                    }, 300);
+                  }}
+                  onKeyDown={(e) => {
+                    // 输入法合成中按回车是确认候选词，不应触发发送
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                    // 2026-12-20：Enter=换行（不拦截默认行为）；发送=右侧按钮 / Ctrl+Enter
+                    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !busy) {
+                      e.preventDefault();
+                      void send();
+                    }
+                  }}
+                  placeholder={replyToId ? '回复这条消息…（Enter 换行）' : '说点什么…（Enter 换行，点右边发送）'}
+                  className="max-h-[128px] min-h-[36px] min-w-0 flex-1 resize-none bg-transparent py-1.5 text-[15px] leading-[1.45] text-foreground outline-none placeholder:text-chat-meta"
+                />
+              )}
+              {/* 双向语音（2026-12-20）：胶囊内右侧两颗小钮 ——
+                  ① 语音回复开关：开=每条回复都念（亮起）；关=只在用户发语音时念（默认）；
+                  ② 发语音：点一下开始录（MediaRecorder），再点一下结束 → 转写 → 作为我的语音消息发出 → 助手用语音回。 */}
+              <button
+                type="button"
+                onClick={toggleVoiceReplyAll}
+                aria-pressed={voiceReplyAll}
+                aria-label={
+                  voiceReplyAll ? '语音回复：每条都念（点一下改成只在发语音时念）' : '语音回复：只在发语音时念（点一下改成每条都念）'
+                }
+                title={voiceReplyAll ? '语音回复：每条都念' : '语音回复：只在发语音时念'}
+                data-testid="chat-voice-reply-toggle"
+                data-on={voiceReplyAll ? '1' : '0'}
+                className={cn(
+                  'flex h-8 w-8 shrink-0 items-center justify-center self-end rounded-full transition active:scale-95',
+                  voiceReplyAll ? 'bg-chat-me text-chat-me-fg shadow-sm' : 'text-chat-meta hover:bg-chat-line/60',
+                )}
+              >
+                {voiceReplyAll ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => void toggleRecording()}
+                disabled={!!voiceBusy}
+                aria-label={recording ? '结束录音并发送' : '发语音'}
+                title={recording ? '结束录音并发送' : '发语音：点一下开始录音，再点一下发送'}
+                data-testid="chat-voice-btn"
+                data-recording={recording ? '1' : '0'}
+                className={cn(
+                  'flex h-8 w-8 shrink-0 items-center justify-center self-end rounded-full transition active:scale-95 disabled:opacity-40',
+                  recording ? 'bg-red-500 text-white shadow-sm' : 'text-chat-meta hover:bg-chat-line/60',
+                )}
+              >
+                {voiceBusy === 'transcribing' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : recording ? (
+                  <span className="block h-3 w-3 rounded-[2px] bg-current" />
+                ) : (
+                  <Mic className="h-4 w-4" />
+                )}
+              </button>
             </div>
 
             {/* 最右·独立圆钮：空=「+」开面板 / 有字=「↑」发送 / 生成中=「■」停止。
                 设计稿里这颗钮在胶囊**外面**，并随输入状态换成黑底白箭头。 */}
-            {busy ? (
+            {recording ? (
+              <button
+                type="button"
+                onClick={() => finishRecording(false)}
+                aria-label="结束录音并发送"
+                title="结束录音并发送"
+                data-testid="chat-voice-send"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-chat-line bg-red-500 text-white shadow-md transition active:scale-95"
+              >
+                <ArrowUp className="h-5 w-5" />
+              </button>
+            ) : busy ? (
               <button
                 type="button"
                 onClick={stop}

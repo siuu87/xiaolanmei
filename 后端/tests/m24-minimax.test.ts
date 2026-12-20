@@ -13,8 +13,10 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import {
+  MINIMAX_DEFAULT_VOICE,
   MINIMAX_TTS_DEFAULT_MODEL,
   MINIMAX_VOICE_BY_RADIO,
+  minimaxChatVoice,
   minimaxConfigured,
   minimaxModel,
   minimaxTimeoutMs,
@@ -85,15 +87,18 @@ test('MiniMax 配置：key 判定、模型优先级、超时、电台音色映�
       assert.equal(minimaxModel(), MINIMAX_TTS_DEFAULT_MODEL);
       assert.equal(minimaxModel(), 'speech-02-turbo');
       assert.equal(minimaxTimeoutMs(), 20_000);
+      // 2026-12-20 用户纠正：音色就是 baiqi_8787（voice_id，不是 GroupId）；电台三个音色位 + 聊天语音统一用它
+      assert.equal(MINIMAX_DEFAULT_VOICE, 'baiqi_8787');
+      assert.equal(minimaxChatVoice(), 'baiqi_8787');
       assert.deepEqual(MINIMAX_VOICE_BY_RADIO, {
-        kangkang: 'male-qn-jingying',
-        huihui: 'female-tianmei',
-        yaoyao: 'female-shaonv',
+        kangkang: 'baiqi_8787',
+        huihui: 'baiqi_8787',
+        yaoyao: 'baiqi_8787',
       });
-      assert.equal(minimaxVoiceForRadio('kangkang'), 'male-qn-jingying');
-      assert.equal(minimaxVoiceForRadio('huihui'), 'female-tianmei');
-      assert.equal(minimaxVoiceForRadio('yaoyao'), 'female-shaonv');
-      assert.equal(radioMinimaxVoice('kangkang'), 'male-qn-jingying');
+      assert.equal(minimaxVoiceForRadio('kangkang'), 'baiqi_8787');
+      assert.equal(minimaxVoiceForRadio('huihui'), 'baiqi_8787');
+      assert.equal(minimaxVoiceForRadio('yaoyao'), 'baiqi_8787');
+      assert.equal(radioMinimaxVoice('kangkang'), 'baiqi_8787');
       // MINIMAX_GROUP_ID 不参与配置判定/请求
       assert.equal(minimaxConfigured(), false);
     },
@@ -117,6 +122,12 @@ test('MiniMax 配置：key 判定、模型优先级、超时、电台音色映�
       assert.equal(radioMinimaxVoice('huihui'), 'female-yujie');
     },
   );
+  withEnv({ VOICE_TTS_VOICE: undefined }, () => {
+    assert.equal(minimaxChatVoice(), 'baiqi_8787', '聊天语音默认音色 = baiqi_8787');
+  });
+  withEnv({ VOICE_TTS_VOICE: '  custom_voice_1  ' }, () => {
+    assert.equal(minimaxChatVoice(), 'custom_voice_1', 'VOICE_TTS_VOICE 可覆盖聊天语音音色');
+  });
   withEnv(
     { MINIMAX_API_KEY: 'sk-x', MINIMAX_TTS_MODEL: 'speech-02-turbo', RADIO_TTS_MINIMAX_MODEL: 'speech-02-hd', RADIO_TTS_MINIMAX_TIMEOUT_MS: '25000' },
     () => {
@@ -282,10 +293,10 @@ test('tts.ts 接入：providers=[minimax] → provider=minimax / mp3 / 独立缓
     assert.deepEqual(fs.readFileSync(out.filePath), MP3);
     assert.equal(path.dirname(out.filePath), radioAudioDir());
     // 独立缓存 key：minimax:<model>|<voice_id>|<text>|<radio voice> → 不会与 edge/http 共用音频
-    const wantHash = crypto.createHash('sha1').update(`minimax:speech-02-turbo|male-qn-jingying|${text}|kangkang`).digest('hex');
+    const wantHash = crypto.createHash('sha1').update(`minimax:speech-02-turbo|baiqi_8787|${text}|kangkang`).digest('hex');
     assert.equal(path.basename(out.filePath), `${wantHash}.mp3`);
     assert.equal(mock.state.requests.length, 1);
-    assert.equal(mock.state.requests[0].body.voice_setting.voice_id, 'male-qn-jingying');
+    assert.equal(mock.state.requests[0].body.voice_setting.voice_id, 'baiqi_8787', '电台默认音色 = baiqi_8787');
 
     // 第二次：命中缓存，不再请求 MiniMax
     const again = await synthesizeSpeech(text, 'kangkang', { providers: ['minimax'] });
@@ -300,11 +311,11 @@ test('tts.ts 接入：providers=[minimax] → provider=minimax / mp3 / 独立缓
     assert.equal(cachedOnly!.cached, true);
     assert.equal(cachedOnly!.url, out.url);
 
-    // 换 MiniMax 音色（huihui 默认 female-tianmei）→ 不同缓存 key，重新请求
+    // huihui 现在也用同一个音色 baiqi_8787，但缓存 key 带电台音色位 → 仍独立文件、重新请求
     const huihui = await synthesizeSpeech(text, 'huihui', { providers: ['minimax'] });
     assert.notEqual(huihui.url, out.url);
     assert.equal(mock.state.requests.length, 2);
-    assert.equal(mock.state.requests[1].body.voice_setting.voice_id, 'female-tianmei');
+    assert.equal(mock.state.requests[1].body.voice_setting.voice_id, 'baiqi_8787');
 
     // 失败路径：业务错误 → TtsUnavailableError（对外 503 文案 + 内部原因带 MiniMax 业务码）
     mock.state.mode = 'bizError';

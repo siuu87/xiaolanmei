@@ -50,6 +50,8 @@ export interface ChatMessage {
   inner?: string;
   /** 语音消息时长（毫秒）；有值就渲染成「▶ 波形 mm:ss ⤓」气泡 */
   voiceMs?: number;
+  /** 真实语音文件地址（2026-12-20 双向语音：用户录音 /api/voice/files/v-….wav，或助手 TTS /api/voice/files/<hash>.mp3）；旧数据没有时走估算时钟 */
+  voiceUrl?: string;
   /** 通话记录卡；有值就渲染成卡片而不是气泡 */
   call?: ChatCall;
   /** 礼物卡（2026-11-18）：在聊天里送出的礼物；有值渲染成礼物卡而不是气泡 */
@@ -96,6 +98,7 @@ interface MessageMeta {
   quote?: ChatQuote;
   inner?: string;
   voiceMs?: number;
+  voiceUrl?: string;
   call?: ChatCall;
   gift?: ChatGift;
   task?: ChatTask;
@@ -150,6 +153,7 @@ function parseMeta(meta?: string | null): Omit<ChatMessage, 'id' | 'role' | 'con
       quote: obj.quote && typeof obj.quote.label === 'string' ? obj.quote : undefined,
       inner: typeof obj.inner === 'string' && obj.inner.trim() ? obj.inner : undefined,
       voiceMs: typeof obj.voiceMs === 'number' && obj.voiceMs > 0 ? obj.voiceMs : undefined,
+      voiceUrl: typeof obj.voiceUrl === 'string' && obj.voiceUrl.trim() ? obj.voiceUrl : undefined,
       call,
       gift,
       task,
@@ -169,7 +173,7 @@ export function serializeMeta(msg: Partial<ChatMessage>): string | null {
   const reasoning = msg.reasoning && msg.reasoning.trim() ? msg.reasoning : undefined;
   const inner = msg.inner && msg.inner.trim() ? msg.inner : undefined;
   const hasAny =
-    !!images || !!msg.sticker || !!reasoning || !!msg.quote || !!inner || !!msg.voiceMs || !!msg.call || !!msg.gift || !!msg.task || !!msg.ticket;
+    !!images || !!msg.sticker || !!reasoning || !!msg.quote || !!inner || !!msg.voiceMs || !!msg.voiceUrl || !!msg.call || !!msg.gift || !!msg.task || !!msg.ticket;
   if (!hasAny) return null;
   return JSON.stringify({
     ...(images ? { images } : {}),
@@ -178,6 +182,7 @@ export function serializeMeta(msg: Partial<ChatMessage>): string | null {
     ...(msg.quote ? { quote: msg.quote } : {}),
     ...(inner ? { inner } : {}),
     ...(msg.voiceMs ? { voiceMs: msg.voiceMs } : {}),
+    ...(msg.voiceUrl ? { voiceUrl: msg.voiceUrl } : {}),
     ...(msg.call ? { call: msg.call } : {}),
     ...(msg.gift ? { gift: msg.gift } : {}),
     ...(msg.task ? { task: msg.task } : {}),
