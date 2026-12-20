@@ -31,6 +31,8 @@ pai-voice/.venv/
 # 只排除运行时产物（state / .env / 依赖），源码要进仓库让 update.sh 带上
 /xinchao/state/
 /xinchao/.env
+/xinchao/.env.*
+/xinchao/.env.bak*
 /xinchao/node_modules/
 /xinchao/*.log
 
@@ -63,3 +65,18 @@ android/app/release/
 /gen_ops.py
 /ops_all.txt
 /read_*.png
+
+# 稳定轮（2026-12-21）：本机数据备份目录（含 .env 密钥，绝不入库）
+/备份/
+
+# 稳定轮（2026-12-21）：qa:all 一键全量回归的输出（日志/汇总/报告）
+/qa-out/
+
+# 稳定轮（2026-12-21）：根目录旧数据导出/设计 PDF 已移入 备份/_loose、导出/设计稿（不入库）；
+# 导出/ 只入库根目录的 .md 台账与 README（截图/apk/备份/html 等过程产物忽略）
+/chat_backup_*.json
+/memory_backup_*.json
+/轻量级备份_*.json
+/*.pdf
+/导出/*
+!/导出/*.md

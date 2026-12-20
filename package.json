@@ -1,0 +1,12 @@
+{
+  "name": "xiaolanmei",
+  "version": "1.0.0",
+  "private": true,
+  "description": "小蓝莓（前端 前端/ + 后端 后端/）仓库根入口：一键全量回归 qa:all、套件清单 qa:list、后端单测 test:backend；备份脚本见 scripts/backup.mjs",
+  "scripts": {
+    "qa:all": "node scripts/qa-all.mjs",
+    "qa:list": "node scripts/qa-all.mjs --list",
+    "test:backend": "node scripts/qa-all.mjs --only=backend",
+    "backup": "node scripts/backup.mjs"
+  }
+}

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import {
@@ -92,6 +92,10 @@ import { transcribeVoice, synthesizeVoice } from '@/lib/api/voice';
 import { VoiceRecorder, blobToWav16k, canRecordVoice, VOICE_MAX_MS, type VoiceRecording } from '@/lib/audio/voiceRecorder';
 import { HEALTH_TEXT, useModelHealth } from './modelHealth';
 import { ChatSheet } from './ChatSheet';
+import { MessageMenu, MenuAction } from './MessageMenu';
+import { QuoteCard } from './QuoteCard';
+import { ThoughtInline } from './ThoughtInline';
+import { InlineStamp } from './InlineStamp';
 import type { CallResult } from './CallOverlay';
 import { useCallSession, triggerIncomingCall } from './callSession';
 import { callStatusWord, type CallKind } from '@/lib/api/calls';
@@ -339,121 +343,6 @@ function ContinueCard({
   );
 }
 
-/**
- * 微信式长按菜单：一块**深色小浮层**，贴着被长按的那条消息弹出（2026-10-18 用户要求
- * 「类似微信长按消息的那个样子」）。
- *
- * 几个刻意为之的细节：
- * - **不铺满屏**：宽度固定 184，只包住菜单本身；外面是一层透明背板，点一下就关。
- * - **上下自动翻面**：消息上方空间够就往上弹（默认，微信也是往上），否则翻到下方，
- *   两边的「小尖角」跟着换边，让人一眼看出这块菜单属于哪条消息。
- * - **横向钳制**：靠近屏幕边缘时菜单会往里推，不会溢出屏幕。
- * - 深色底是写死的 `#4c4c4c`（和微信一致），深浅主题下都保持这个观感 —— 这是全站少数
- *   「故意不走 token」的地方，跟聊天气泡那种跟随主题的规则不冲突。
- */
-function MessageMenu({
-  anchor,
-  onClose,
-  children,
-}: {
-  anchor: { top: number; bottom: number; left: number; width: number } | null;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  // 2026-12-20 task-48：长按菜单整体小一号（184→168），保持微信浮层观感（底色仍走 popover token）
-  const W = 168;
-  const GAP = 8;
-  const vw = typeof window === 'undefined' ? 420 : window.innerWidth;
-  const vh = typeof window === 'undefined' ? 800 : window.innerHeight;
-  const width = Math.min(W, Math.max(120, vw - 16));
-  const menuRef = useRef<HTMLDivElement>(null);
-  const [menuH, setMenuH] = useState(0);
-  // 菜单实际高度（已受下面的 max-h-[62vh] 限制）：量到后校正上下位置，保证 390 宽 / 矮视口也不被裁
-  useLayoutEffect(() => {
-    const el = menuRef.current;
-    if (!el) return;
-    const h = el.offsetHeight;
-    if (h > 0) setMenuH((prev) => (Math.abs(prev - h) > 0.5 ? h : prev));
-  }, [children, anchor]);
-
-  // 没有锚点（理论上不会发生）就退回屏幕中央，至少别把菜单丢掉
-  const a = anchor ?? { top: vh / 2, bottom: vh / 2, left: vw / 2 - width / 2, width };
-  const centerX = a.left + a.width / 2;
-  const left = Math.min(Math.max(8, centerX - width / 2), Math.max(8, vw - width - 8));
-  const EDGE = 8;
-  // 定位：优先放在放得下的一侧（上方贴锚点上沿 / 下方贴锚点下沿）；两侧都放不下就选空间大的一侧，
-  // 再把菜单整体夹回视口 [EDGE, vh-EDGE] 内。返回顶部坐标 top。
-  const menuTop = (h: number) => {
-    const below = a.bottom + GAP;
-    const above = a.top - GAP - h;
-    const fitsBelow = below + h <= vh - EDGE;
-    const fitsAbove = above >= EDGE;
-    let t: number;
-    if (fitsBelow && fitsAbove) t = a.top > 220 ? above : below;
-    else if (fitsBelow) t = below;
-    else if (fitsAbove) t = above;
-    else t = a.bottom + GAP <= vh / 2 ? below : above; // 都放不下：靠哪边近就贴哪边，再夹回视口
-    return Math.min(Math.max(EDGE, t), Math.max(EDGE, vh - EDGE - h));
-  };
-  const pos: React.CSSProperties = { left, top: menuTop(menuH || 360), width };
-
-  return createPortal(
-    <div data-testid="msg-menu-layer" className="fixed inset-0 z-[1400]" onClick={onClose}>
-      <div
-        ref={menuRef}
-        data-testid="msg-menu"
-        data-menu
-        role="menu"
-        onClick={(e) => e.stopPropagation()}
-        style={pos}
-        className="animate-bb-pop fixed max-h-[62vh] overflow-y-auto overscroll-contain rounded-[14px] border border-chat-line/70 bg-popover py-1 text-popover-foreground shadow-[0_14px_34px_-18px_hsl(var(--shadow-color)/0.35)]"
-      >
-        {/* 内层再挂一个 chat-menu：菜单内容的实际尺寸（宽 168、高随菜单项），方便 QA 量尺寸；
-            外层 msg-menu 仍负责贴锚点定位 / 限高滚动，testid 不变 */}
-        <div data-testid="chat-menu" className="flex flex-col">
-          {children}
-        </div>
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
-/**
- * 消息操作菜单里的一行：深色底上的白字 + 图标（微信长按菜单那套观感）。
- * 只在 `MessageMenu` 里用。
- */
-function MenuAction({
-  icon,
-  label,
-  onClick,
-  danger,
-  testid,
-}: {
-  icon: ReactNode;
-  label: string;
-  onClick: () => void;
-  danger?: boolean;
-  testid?: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      data-testid={testid}
-      onClick={onClick}
-      className={cn(
-        'flex w-full items-center gap-2 px-2.5 py-[7px] text-left text-[13px] leading-[1.35] transition',
-        'hover:bg-surface-2 active:bg-surface-3',
-        danger ? 'text-destructive' : 'text-popover-foreground',
-      )}
-    >
-      <span className={cn('flex h-[15px] w-[15px] shrink-0 items-center justify-center', danger ? 'text-destructive' : 'text-muted-foreground')}>{icon}</span>
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-    </button>
-  );
-}
-
 /** 贴图气泡：显示大贴图，未知贴图回退为 emoji 字符 */
 function StickerBubble({ emoji }: { emoji: string }) {
   const img = resolveSticker(emoji);
@@ -461,25 +350,6 @@ function StickerBubble({ emoji }: { emoji: string }) {
     <img src={img} alt="表情" draggable={false} className="h-24 w-24 select-none object-contain" />
   ) : (
     <span className="text-6xl leading-none">{emoji}</span>
-  );
-}
-
-/**
- * 组末时间戳（2026-12-20 版式：贴在**该组最后一条气泡**的正下方，随气泡同侧对齐）。
- *
- * 只显示 `H:MM` —— 日期已经由跨天分隔线交代，气泡旁再挂一遍 `MM/DD HH:MM`
- * 会把留白挤没；这也是原稿里「8:06」那种轻量写法。
- */
-function InlineStamp({ ts }: { ts?: number }) {
-  const d = ts ? new Date(ts) : null;
-  if (!d) return null;
-  return (
-    <span
-      data-testid="msg-stamp"
-      className="block whitespace-nowrap text-[11px] leading-none tabular-nums text-chat-meta"
-    >
-      {`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`}
-    </span>
   );
 }
 
@@ -619,60 +489,6 @@ function DateDivider({ label }: { label: string }) {
         {label}
       </span>
       <span className="h-px flex-1 bg-gradient-to-l from-transparent to-chat-line" aria-hidden />
-    </div>
-  );
-}
-
-/**
- * 微信式引用卡（2026-12-20）：不再挂在气泡外面，而是嵌在**当前这条消息气泡内部顶部**。
- * 灰底小字、左侧竖线、「谁：原文摘要」最多两行截断；引用内容直接跟着这条消息一起被看到。
- *
- * 能定位到被引用的原消息时，它是一颗按钮：点击滚动到原消息并闪一下（原消息同时带
- * 「被引用」小标记 + 淡高亮）；定位不到（原消息在别的分支/已删除）就退化成纯展示。
- * `data-testid="quote-card"` 保留。
- */
-function QuoteCard({
-  label,
-  targetId,
-  onJump,
-}: {
-  label: string;
-  /** 被引用原消息的 id；找不到时为 undefined */
-  targetId?: string;
-  onJump?: (targetId: string) => void;
-}) {
-  // 「谁：原文摘要」拆成加粗的说话人和正文；没有冒号就整段当正文
-  const cut = label.indexOf('：');
-  const who = cut > 0 ? label.slice(0, cut) : '';
-  const text = cut > 0 ? label.slice(cut + 1) : label;
-  const body = (
-    <span className="chat-quote-text">
-      {who ? <span className="chat-quote-who">{who}：</span> : null}
-      {text}
-    </span>
-  );
-  if (targetId && onJump) {
-    return (
-      <button
-        type="button"
-        data-testid="quote-card"
-        data-quote-target={targetId}
-        aria-label={`引用自${who || '上一条'}：${text}（点击查看原消息）`}
-        onClick={(e) => {
-          e.stopPropagation();
-          onJump(targetId);
-        }}
-        className="chat-quote-card"
-      >
-        <Quote aria-hidden />
-        {body}
-      </button>
-    );
-  }
-  return (
-    <div data-testid="quote-card" className="chat-quote-card">
-      <Quote aria-hidden />
-      {body}
     </div>
   );
 }
@@ -1080,90 +896,6 @@ function ThoughtSheet({ reasoning, owner, onClose }: { reasoning: string; owner:
         </div>
       )}
     </ChatSheet>
-  );
-}
-
-/**
- * 思考链内联块（2026-12-20，task-48）：直接显示在助手消息**最上面**（在「〉白起想说」与气泡之上）。
- *
- * - 默认展开：流式期间 `reasoning` 实时增长就长在这里，用户直接看得见；完成后也保留。
- * - 小号灰字 + 左上「思考」标识；短思考不出现多余按钮。
- * - 超过约 7 行 → 限高（11.5rem）内部滚动并跟随到底；同时右上给「收起/展开」，
- *   收起只露两行带渐隐，免得长思考把消息主体顶出屏幕。
- * - 旧的 `thought-entry`（〉白起想说）与 `thought-sheet` 下弹窗仍保留：点 label 可看全文；
- *   本块正文容器 `data-testid="thought-text"`（可见），弹窗内正文改用 `thought-sheet-text` 避免重名。
- */
-function ThoughtInline({
-  text,
-  streaming,
-  hasContent = false,
-}: {
-  text: string;
-  streaming: boolean;
-  /** 正文是否已经开始输出：正文都出来了但还没留下思考（非推理模型）时，不再提示「还在想」 */
-  hasContent?: boolean;
-}) {
-  const [collapsed, setCollapsed] = useState(false);
-  const [overlong, setOverlong] = useState(false);
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const bodyText = text.trim();
-  // 量一下是否「超长」：流式增长到阈值时按钮才出现，收完后保持
-  useEffect(() => {
-    const el = bodyRef.current;
-    if (!el) return;
-    const long = el.scrollHeight > 150;
-    setOverlong((v) => (v === long ? v : long));
-  }, [bodyText, streaming]);
-  // 流式期间自动把内部滚动跟到底，最新想到的那句总在视野里
-  useEffect(() => {
-    if (!streaming || collapsed) return;
-    const el = bodyRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [bodyText, streaming, collapsed]);
-  return (
-    <div
-      data-testid="thought-inline"
-      data-thought-streaming={streaming ? '1' : undefined}
-      className="chat-thought"
-    >
-      <div className="chat-thought-head">
-        <span>{streaming ? '思考中' : '思考'}</span>
-        {streaming ? (
-          <span className="ml-0.5 flex items-center gap-[3px]" aria-hidden>
-            <span className="think-dot h-1 w-1 rounded-full bg-current" style={{ animationDelay: '0ms' }} />
-            <span className="think-dot h-1 w-1 rounded-full bg-current" style={{ animationDelay: '150ms' }} />
-            <span className="think-dot h-1 w-1 rounded-full bg-current" style={{ animationDelay: '300ms' }} />
-          </span>
-        ) : null}
-        {overlong ? (
-          <button
-            type="button"
-            data-testid="thought-inline-toggle"
-            aria-expanded={!collapsed}
-            className="chat-thought-toggle"
-            onClick={() => setCollapsed((v) => !v)}
-          >
-            {collapsed ? '展开' : '收起'}
-            <ChevronDown className={cn('h-3 w-3 transition-transform', collapsed && 'rotate-180')} />
-          </button>
-        ) : null}
-      </div>
-      {bodyText ? (
-        <div
-          ref={bodyRef}
-          data-testid="thought-text"
-          className={cn(
-            'chat-thought-body',
-            overlong && !collapsed && 'chat-thought-body--long',
-            overlong && collapsed && 'chat-thought-body--collapsed',
-          )}
-        >
-          {bodyText}
-        </div>
-      ) : streaming && !hasContent ? (
-        <div className="chat-thought-body chat-thought-hint">还在想，没落笔…</div>
-      ) : null}
-    </div>
   );
 }
 
