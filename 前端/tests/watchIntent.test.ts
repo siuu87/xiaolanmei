@@ -35,6 +35,17 @@ test('detect：需求原话「帮我找《XXX》的片源 / 看 XX 给我找个�
     ['有没有功夫熊猫能看的', '功夫熊猫'],
     ['帮我看《让子弹飞》找个能播的地址', '让子弹飞'],
     ['你知道在哪里看让子弹飞吗', '让子弹飞'],
+    // qa 实测：关键词在前、片名在后的冒号/空格句式（「帮我找片源：XXX」）
+    ['帮我找片源：肖申克的救赎', '肖申克的救赎'],
+    ['帮我找片源: 功夫熊猫', '功夫熊猫'],
+    ['帮我找片源 肖申克的救赎', '肖申克的救赎'],
+    ['找片源：阿甘正传', '阿甘正传'],
+    ['片源：让子弹飞', '让子弹飞'],
+    ['片源是肖申克的救赎', '肖申克的救赎'],
+    ['给我找能播的地址：功夫熊猫', '功夫熊猫'],
+    ['在线看：肖申克的救赎', '肖申克的救赎'],
+    ['哪里看：功夫熊猫', '功夫熊猫'],
+    ['让子弹飞有片源吗', '让子弹飞'],
   ];
   for (const [raw, title] of cases) {
     const r = T(raw);
@@ -88,6 +99,10 @@ test('extractWatchTitle：书名号内优先；无书名号剥动词/句式/后�
   assert.equal(extractWatchTitle('哪里能看让子弹飞'), '让子弹飞');
   assert.equal(extractWatchTitle('有没有功夫熊猫能看的'), '功夫熊猫');
   assert.equal(extractWatchTitle('帮我找片源'), '');
+  assert.equal(extractWatchTitle('帮我找片源：肖申克的救赎'), '肖申克的救赎');
+  assert.equal(extractWatchTitle('帮我找片源 肖申克的救赎'), '肖申克的救赎');
+  assert.equal(extractWatchTitle('片源：'), '');
+  assert.equal(extractWatchTitle('片源吗'), '');
 });
 
 test('formatWatchSourceReply：note + 编号候选（来源/类型）+ URL 独立成行 + 已加入片单提示', () => {
