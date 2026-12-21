@@ -14,7 +14,7 @@
 - **文档**：新增 `导出/木星-世界书怎么放-使用说明-2026-12-21.md`（含「七、如果要开好多好长的（小红书下载的那些）」）与 `导出/木星-第九轮-聊天氛围与世界书-2026-12-21.md`；README 世界书段落 / 聊天段同步更新。
 - **测试**：`后端/tests/r9-worldbook.test.ts`（API 新字段校验 / 深度注入位置·角色·命中·排序合并·预算·变量·票聊 80 条 / 表情包提示词块）、`后端/tests/r9-worldbook-usage.test.ts`（用量纯函数）；`qa-m27.mjs`（R9 浏览器验收，挂进 `scripts/qa-all.mjs` 后共 16 套浏览器 + 后端 = 17 项）；旧 15 套浏览器回归初始化时设 `blueberry.pacing='off'` 跑旧行为。
 - 改动文件：后端 `src/db/schema.ts`、`src/db/client.ts`、`src/routes/styleRules.ts`、`src/routes/prompts.ts`、`src/routes/chat.ts`、`tests/r9-worldbook*.test.ts`；前端 `src/features/chat/replyFx.ts`（新）、`ChatPage.tsx`、`chatStore.ts`、`src/features/tickets/TicketChatPage.tsx`、`src/features/prompts/StyleRulesPanel.tsx`、`src/features/prompts/WorldbookImport.tsx`、`src/lib/worldbookJson.ts`（新）、`src/lib/worldbookUsage.ts`（新）、`src/lib/api/styleRules.ts`、`chatStream.ts`、`tickets.ts`。
-- 验证：`node scripts/qa-all.mjs --out=qa-out/r9` → **17/17 套件全绿，1792/1792 项（100%）**，0 失败 / 0 超时，26 分 09 秒（报告 `qa-out/r9/20261221-184344/report.md`）；后端单测 455/455（含 R9 40 条）；前端构建 `index-BxHHmw80.js` + `index-DB2T5PMF.js` + `index-BfqzcYgs.css`；线上验收 {{ONLINE}}。详见 `导出/木星-第九轮-聊天氛围与世界书-2026-12-21.md`。
+- 验证：`node scripts/qa-all.mjs --out=qa-out/r9` → **17/17 套件全绿，1792/1792 项（100%）**，0 失败 / 0 超时，26 分 09 秒（报告 `qa-out/r9/20261221-184344/report.md`）；后端单测 455/455（含 R9 40 条）；前端构建 `index-BxHHmw80.js` + `index-DB2T5PMF.js` + `index-BfqzcYgs.css`；线上验收 **49/49 通过**（2026-12-21 19:16 生效，commit `a553780` / tag `v0.49.0` 已推 gitee：首页新资产与本机字节一致，`/chat` 26 条记录正常、无续接卡/无回执，`/partner` 世界书面板与导入导出正常；线上库当前 0 条世界书条目，显示空态）。详见 `导出/木星-第九轮-聊天氛围与世界书-2026-12-21.md`。
 
 ### 2026-12-21（第八轮 / 补丁）聊天页去续接卡、聊天记录不再出现记忆回执
 
@@ -22,7 +22,7 @@
 - **聊天记录不再出现「记住」痕迹**：主聊不再在助手消息下显示「已记住 N 条（查看 / 忘掉）」`MemoryReceipt`，也不再显示「📝 已记入备忘录：… / 📝 …为…记下：… / 📝 已为…记下：…」chips；票聊不再显示 `scope=ticket` 回执与开船后的顶部 `scope=open` 回执条；主聊 / 票聊的票卡不再显示票卡下的 `scope=ticket-card` 记忆回执，票卡信息行 `chat-ticket-info` 从「小剧场 · 约 3,200 字 · 已记入记忆」变为「小剧场 · 约 3,200 字」（对戏仍是「对戏」）。
 - **后台与其它页面保留**：自动提炼记忆（每 3 条回复一次）、`memo` 工具写备忘录、开船 / 小剧场写回记忆均照旧；记忆中心、票内页「写回的记忆」/ 开船回执、小剧场阅读页的「已记入记忆」标识与回执保留（不在聊天记录里）；长按菜单的「记进灵感库 / 收进心动」属用户主动操作 + 1.8s 轻提示，保留。
 - 改动文件：`前端/src/features/chat/ChatPage.tsx`、`前端/src/features/tickets/TicketChatPage.tsx`、`前端/src/features/tickets/ChatTicketCard.tsx`（无后端改动）。
-- 验证：与第九轮同一次 `qa:all`（`qa-out/r9/20261221-184344/report.md`）：17/17 套件全绿、1792/1792 项，其中 `qa-m7` 53/53 复验聊天记录无回执、无续接卡，票内页与阅读页回执保留；前端构建 `index-BxHHmw80.js` + `index-DB2T5PMF.js` + `index-BfqzcYgs.css`（与第九轮同包）；线上验收 {{ONLINE}}。详见 `导出/木星-第八轮-聊天页清爽收尾-2026-12-21.md`。
+- 验证：与第九轮同一次 `qa:all`（`qa-out/r9/20261221-184344/report.md`）：17/17 套件全绿、1792/1792 项，其中 `qa-m7` 53/53 复验聊天记录无回执、无续接卡，票内页与阅读页回执保留；前端构建 `index-BxHHmw80.js` + `index-DB2T5PMF.js` + `index-BfqzcYgs.css`（与第九轮同包）；线上验收 **49/49 通过**（2026-12-21 19:16 随 `v0.49.0` 上线：`/chat` 无续接卡、无记忆回执）。详见 `导出/木星-第八轮-聊天页清爽收尾-2026-12-21.md`。
 
 ### 2026-12-21（稳定轮 / 第七轮）`qa:all` 一把尺子、`backup` 一份保险、ChatPage 拆分、仓库与文档大扫除（无可见新功能）
 
