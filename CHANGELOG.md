@@ -4,6 +4,21 @@
 
 > **补记说明（2026-12-21 稳定轮）**：2026-11-24 之后到 12-20 的几十次提交没有逐条回写本文件（只更新了代码与 `导出/` 里的轮次报告）。这里按「轮次」补一份摘要，逐条细节见各轮报告与 `git log --since=2026-11-24`。从稳定轮起恢复约定：**每轮收口四步 = 更新本文件与 README → 跑 `npm run qa:all` → `npm run backup` + git tag → 构建部署并做线上验收**。
 
+### 2026-12-21（第十轮）体验修复：慢网兜底与缓存 / 时间戳回显清洗 / Enter 一行提示 / 抽屉 56→64 / 气泡细节（不动大模样）
+
+- **原则**：不恢复底部 Tab、不加多角色入口 / 会话列表、不重排抽屉与桌面布局；只修「不动骨架就能修」的体验问题（审查报告 `导出/木星-前端体验审查-对比主流与小手机-2026-12-21.md`）。留待以后拍板：Enter 发送 + 设置开关、设置 / 工作台三层分组与术语、二级页 ☰+←、默认头像、拾光宫格化等。
+- **请求超时与加载失败重试**：新增 `前端/src/lib/api/http.ts`（`fetchWithTimeout` 默认 15s、可传 `timeoutMs`、合并外部 `signal`；`TimeoutError` / `HttpError` / `isTimeoutError`）；`conversations.ts` 的 `request` 走 15s；`weather.ts` 6s；`tavern.ts` 的 `getStStatus` / `probeStStatus` 12s。聊天历史三态：失败显示 `chat-load-error`「会话加载失败 / 网络开了小差，消息都还在。点重试再拉一次。」+ `chat-load-retry`（重试中「重试中… / 正在重新拉取消息…」），不再一直「加载中…」；`chatStore` 加 `loadError`，`load()` 即重试。酒馆失败显示 `tavern-error`「酒馆暂时连不上」+ 原因行 + `tavern-retry`（清 30s 探测缓存再重探）/ `tavern-error-config` / 返回聊天。`router.tsx` 加 `RouteErrorBoundary`：懒加载 chunk 失败或渲染抛错显示 `route-error`「这一页没加载出来」+ `route-error-retry` / `route-error-back`。天气小组件超时 / 失败落到原有「暂不可用」+ 重试。
+- **缓存与 Service Worker**：`server.ts` 静态缓存头：`/assets/*` → `public, max-age=31536000, immutable`；`index.html` / SPA fallback / `sw.js` / `version.json` → `no-cache`；`/api/*` → `no-store`。`sw.js` v5（`blueberry-shell-v5`）：`/assets/*` 缓存优先（12s 超时；回源遇到 200 `text/html` fallback 一律当 504，不污染缓存）；页面导航网络优先 8s 超时，超时 / 断网回缓存外壳（无外壳回离线页）；其它同源静态文件 stale-while-revalidate；`/api/*`、非 GET、跨域、`/sw.js`、`/version.json`、`/dashboard*` 不拦截；`activate` 清掉所有旧 cache。
+- **首屏按需加载**：`App.tsx` 首屏只立即 load `station`、`sticker`；`todo / period / diary / timetable` 等首屏会话加载结束（或 8s 兜底）后空闲时再 load；`/memorial`、`/schedule` 深链由路由感知补 load；首页日历自己按需 load 经期；首页 / 聊天 / 设置等页面数据仍由各页面自己 load。
+- **时间戳防回显（存储不动）**：`后端/src/routes/prompts.ts` 新增 `TIME_ECHO_NOTE`，紧跟 `[timeSense]` 之后常驻（主聊 + PaiVoice 共用）：让模型不要把 `[Mon 2026-12-21 10:15:12 CST]` 这类系统时间标注当正文输出 / 复述 / 模仿；新增纯函数 `前端/src/features/chat/echoTimestamp.ts`（`stripEchoedTimestamp(text, { partial })`，最多剥 3 层、流式半截前缀先隐藏）并在 ChatPage `maskedContent` 入口统一接线（普通气泡 / 多气泡 / pacing / 贴图文本 / 代码卡 / 引用 / 语音转写 / 长按外发 / 空态）；库里的原文一字不改。
+- **Enter 一行提示（默认键位不变）**：仍是 Enter 换行、点 ↑ 或 Ctrl/⌘+Enter 发送。首次进入在输入条上方文档流里显示 `chat-enter-hint`「Enter 换行 · 点右侧 ↑ 发送」+ 关闭 ×；发送过一条（或点 ×）写 `localStorage['blueberry.enterHintSeen']='1'` 后不再出现；`+` 面板底部说明 `chat-attach-hint` 也改一次性（关闭面板写 `blueberry.attachHintSeen`）；发送钮补 `aria-label/title="发送（↑）"`。
+- **抽屉小改**：56→64px（`--rail-w-px`）、标签 8.5→11px（`data-rail-label`）、条目 46→50px、图标 18→20px（当前项 22px）；加 hover 底 / 按压缩放 / focus-visible；未选中文字对比度 55%→65%；☰ 38×38、三区分组与顺序、当前项尖角、设置置底、全部原 testid 不变；各页左上避让（`.rail-inset*`）同步 64。
+- **气泡细节**：日期分隔条只写「今天 / 昨天 / M月D日」；组末时间戳 5 分钟窗口以「已显示戳」为准去重（同发送者、同天、≤5 分钟紧邻；跨 5 分钟 / 跨天再打，仍贴在组末气泡下）；连发气泡间距 12→6px（`mb-2`→`mb-1` + 工具条 `mt-1`→`mt-0.5`，仅连发之间；组末到下一组仍 12px）；助手贴纸 96→84 CSS px（`h-24 w-24`→`h-[84px] w-[84px]`；审查报告「160–180」是 DPR2 物理像素，基线实际 96）；「+」面板底部说明首次打开才显示。
+- **文案与状态**：角色页去掉「在线」改中性灰点 +「最近活跃 · N 小时前 / 刚刚 / 还没聊过天」（`character-status`）；「认识 N 天」→「在一起 N 天」（`character-together-days`，与首页小屋同源 `loveDays()`）；夜航船船票联系人空态「还没登过船」+「回夜航船新建一张船票，开船后它就会出现在这里。」，0 张票时不再显示底部「点开一张船票…」引导；拾光 `MOMENTS`→`TOGETHER`；小屋 / 首页日历星期改中文单字「一…日」（字号 10→11）。
+- **测试**：新增 `后端/tests/ux-echo-timestamp.test.ts`（10 测）；新增 `qa-m28` 验收本轮修复（缓存头 / 回显清洗 / Enter 提示 / 路由错误边界 / 加载失败重试 / 抽屉 / 角色页 / 夜航船 / 拾光 / 中文星期 / SW v5），登记进 `scripts/qa-all.mjs`（现 17 套浏览器 + 后端 = 18 项）；旧套件按有意变更更新 `qa-m26` 时间戳断言、`qa-newui` 抽屉宽度等，不弱化意图。
+- **验证**：后端单测 **465/465**；前端 `tsc --noEmit` + `npm run build`（20:45:14）→ `index-CNIQs_7S.js`（747KB）+ `index-0qVKQiE_.css`（250KB）+ `sw.js` v5；`node scripts/qa-all.mjs --out=qa-out/r10` → {{QA_RESULT}}；线上：{{ONLINE_LINE}}。
+- 改动文件：见 `导出/木星-第十轮-体验修复-2026-12-21.md`「四、改动文件」。
+
 ### 2026-12-21（第九轮）助手表情包 + 气泡节奏 + 世界书 @深度 / JSON 导入导出 / 长文档用量提示
 
 - **助手表情包**：模型回复里可写 `[表情:名字]`（全角 / `【表情：名字】` 也认），前端清洗标记、正文照常落库，贴图另起一颗气泡排在文字之后（`chat-sticker-bubble`）；整轮最多一张、只在合适场景发；名字 = 内置 12 个 emoji + 我的表情包；名字不可用则只删标记不显示；TTS / 引用 / 自动记忆 / 复制都用清洗后的正文；续写 / 重写 / 刷新 / 切会话后贴图仍在。可用名字由前端每轮带给后端（`stickerNames`），为空的普通请求不多出提示词块。用户自己的表情包、语音、礼物、票卡不受影响。

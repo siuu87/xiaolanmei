@@ -90,7 +90,11 @@ const ST_PROBE_TTL = 30_000;
 export async function probeStStatus(force = false): Promise<boolean> {
   if (!force && stUp !== null && Date.now() - stProbedAt < ST_PROBE_TTL) return stUp;
   try {
-    const s = await request<{ configured: boolean; up: boolean }>('/api/st/status');
+    // R10：探活也带超时，后端/ST 卡住时不再永久 pending
+    const s = await request<{ configured: boolean; up: boolean }>('/api/st/status', undefined, {
+      timeoutMs: 12_000,
+      label: '检测酒馆连接',
+    });
     stUp = !!s.up;
   } catch {
     stUp = false;
@@ -109,7 +113,11 @@ export interface StStatusDTO {
 
 /** 读取 ST 完整状态（不写探测缓存），用于取 iframe 源地址 */
 export async function getStStatus(): Promise<StStatusDTO> {
-  return request<StStatusDTO>('/api/st/status');
+  // R10：最多等 12s；超时/失败抛错，由 TavernPage 展示错误态 + 重试，不再无限转圈
+  return request<StStatusDTO>('/api/st/status', undefined, {
+    timeoutMs: 12_000,
+    label: '连接酒馆',
+  });
 }
 
 /** 供设置页展示：当前是否走了 ST 数据源 */

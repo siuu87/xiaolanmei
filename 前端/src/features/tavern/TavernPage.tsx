@@ -12,9 +12,10 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { useBack } from '@/lib/navigateBack';
-import { ArrowLeft, RefreshCw, Settings2, PlugZap, Loader2 } from 'lucide-react';
+import { ArrowLeft, RefreshCw, Settings2, PlugZap, Loader2, WifiOff } from 'lucide-react';
 import { useImmersiveStore } from '@/stores/immersiveStore';
 import { getStStatus, invalidateStStatus } from '@/lib/api/tavern';
+import { isTimeoutError } from '@/lib/api/http';
 import { StConfigPage } from './phone/StConfigPage';
 
 /** 取 ST 地址；本机地址统一用 localhost 作 iframe 源，避免跨站导致 ST 的 cookie 被拦。 */
@@ -35,6 +36,8 @@ export function TavernPage() {
   const setImmersive = useImmersiveStore((s) => s.setImmersive);
   const [stUrl, setStUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // R10：连接探测超时/失败时给出可重试的错误态，不再无限转圈或只显示「未连接」
+  const [error, setError] = useState<string | null>(null);
   const [showConfig, setShowConfig] = useState(false);
   const [iframeKey, setIframeKey] = useState(0);
 
@@ -46,17 +49,28 @@ export function TavernPage() {
 
   const resolve = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const s = await getStStatus();
       setStUrl(s.up && s.url ? normalizeStUrl(s.url) : null);
-    } catch {
+    } catch (err) {
       setStUrl(null);
+      // 超时/中文业务错误直接展示；浏览器原生的 "Failed to fetch" 等英文报错换成人话
+      const raw = err instanceof Error ? err.message : '';
+      const readable = raw && (/[\u4e00-\u9fff]/.test(raw) || isTimeoutError(err)) ? raw : '';
+      setError(readable || '连接失败，请检查网络或确认 SillyTavern 正在运行');
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    void resolve();
+  }, [resolve]);
+
+  // 重试：先清掉 30s 探测缓存再重新探测
+  const retry = useCallback(() => {
+    invalidateStStatus();
     void resolve();
   }, [resolve]);
 
@@ -73,6 +87,48 @@ export function TavernPage() {
         <div className="flex flex-1 flex-col items-center justify-center gap-3">
           <Loader2 className="h-6 w-6 animate-spin text-gold" />
           <p className="text-sm text-muted-foreground">正在连接 SillyTavern…</p>
+        </div>
+      ) : error ? (
+        <div
+          data-testid="tavern-error"
+          className="flex flex-1 flex-col items-center justify-center gap-5 px-6 text-center"
+        >
+          <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-surface-2">
+            <WifiOff className="h-8 w-8 text-gold" />
+          </span>
+          <div>
+            <h1 className="text-lg font-semibold text-foreground">酒馆暂时连不上</h1>
+            <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground">
+              {error}
+              <br />
+              请检查网络，或确认 SillyTavern 已启动后再重试。
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              data-testid="tavern-retry"
+              onClick={retry}
+              className="rounded-lg bg-gold px-5 py-2.5 text-sm font-medium text-gold-on transition hover:bg-gold"
+            >
+              重试
+            </button>
+            <button
+              type="button"
+              data-testid="tavern-error-config"
+              onClick={() => setShowConfig(true)}
+              className="rounded-lg bg-surface-2 px-5 py-2.5 text-sm text-foreground transition hover:bg-surface-3"
+            >
+              连接设置
+            </button>
+            <button
+              type="button"
+              onClick={goBack}
+              className="rounded-lg bg-surface-2 px-5 py-2.5 text-sm text-foreground transition hover:bg-surface-3"
+            >
+              返回聊天
+            </button>
+          </div>
         </div>
       ) : stUrl ? (
         <>

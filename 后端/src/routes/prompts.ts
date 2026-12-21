@@ -24,6 +24,15 @@ const ANNIVERSARY = PERSONA_ANNIVERSARY_FALLBACK;
 const PERIOD_TALK_RE = /经期|生理期|月经|大姨妈|姨妈|痛经|例假|肚子疼|肚子痛|腰酸/;
 const PERIOD_STYLE_NOTE = `【经期对话】这轮在聊经期或身体不适：不要自称“小蓝莓”，不要出现“小蓝莓”、🫐、品牌名、署名或名字前缀；像亲近的人自然说话。可以在句尾自然带一个可爱的颜文字或 emoji（例如 ˶ᵔ ᵕ ᵔ˶、(๑•́ ₃ •̀๑)、🌷、🫧），由你根据语气自己挑，最多一个，不要每句都加，也不要堆叠。`;
 
+/**
+ * R10（2026-12-21）时间戳防回显：`messageTimestamps.ts` 的 decorateMessages 在送模型前会给消息开头
+ * 临时拼 `[Mon 2026-12-21 10:15:12 CST] `（不落库，只让模型知道时间）。模型偶尔会照抄这层标注当正文，
+ * 于是在 `[timeSense]` 之后固定追加这段约束（只约束输出，不关闭时间标注）。
+ * 注意：chat.ts 与 paivoice.ts 都走 buildSystemPrompt，所以在这里一处生效；前端展示层另有
+ * `前端/src/features/chat/echoTimestamp.ts` 兜底清洗历史已落库的回显。
+ */
+export const TIME_ECHO_NOTE = `【时间标注别回显】消息开头形如 [Mon 2026-12-21 10:15:12 CST]（可能带 · +9h 44m）的方括号内容是系统给你看的时间标注，不是对方说的话。只把它当时间参考；回复里不要输出、复述或模仿这类方括号时间/星期/日期/CST 标记，直接说话即可。`;
+
 /** 距恋爱起点的整天数（按本地日期算，避免时区把日期算偏一天）；起点未设置/无效时返回 0 */
 function loveDaysSince(iso: string, now: Date): number {
   if (!iso) return 0;
@@ -142,6 +151,8 @@ export function buildSystemPrompt(
     ...(hasDiet ? [[DIET_GRADING_BLOCK]] : []),
     [styleBlock],
     [timeSense],
+    // R10：时间标注防回显（紧跟在 [timeSense] 之后；常驻，不随经期等条件开关）
+    [TIME_ECHO_NOTE],
     ...(periodTalk ? [[PERIOD_STYLE_NOTE]] : []),
   ];
   return blocks

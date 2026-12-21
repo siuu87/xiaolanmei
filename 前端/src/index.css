@@ -2922,30 +2922,35 @@ body {
 }
 
 /* =========================================================
-   左上角 ☰ 汉堡避让（2026-12-19）
-   - 抽屉收起后 ☰ 固定在左上角（left 10 / top safe-t+8 / 38×38），会盖住页面左上约 48px 宽、46px 高的区域。
-   - 页头/内容容器加 `.rail-inset`：把内容左缘推到「max(56px, 原本的左缘)」——手机上是 56px，
-     平板/桌面内容本来就居中在 56px 以外时自动回到原样，连续无跳变，桌面端不会多缩进。
+   左上角 ☰ 汉堡避让（2026-12-19；2026-12-21 体验修复轮：抽屉 56→64px，避让同步到 64）
+   - 抽屉收起后 ☰ 固定在左上角（left 13 / top safe-t+8 / 38×38），会盖住页面左上约 51px 宽、46px 高的区域。
+   - 页头/内容容器加 `.rail-inset`：把内容左缘推到「max(64px, 原本的左缘)」——手机上是 64px（= 抽屉宽，
+     标题紧贴抽屉右缘并留出间隙；宽度取 `--rail-w-px`，与 LeftRail 的抽屉宽度同一份来源），
+     平板/桌面内容本来就居中在 64px 以外时自动回到原样，连续无跳变，桌面端不会多缩进。
      几个变量对应不同页头结构（父容器左内边距 / 居中容器宽度）：
        .rail-inset-p16  → 页头在 px-4 的父容器内（工作台 / 项目 / READ / 绘本）
        .rail-inset-p20  → 页头在 px-5 的父容器内（拾光）
        .rail-inset-2xl  → 居中容器 max-w-2xl（绘本 / 个人主页）
        .rail-inset-3xl  → 居中容器 max-w-3xl（MCP 页）
-       .rail-inset-full → 整宽页头（设置 / 日记本 / 书架 / 生活小工具 / 时间线 / 票聊 / 深夜电台），永远 56px
+       .rail-inset-full → 整宽页头（设置 / 日记本 / 书架 / 生活小工具 / 时间线 / 票聊 / 深夜电台），永远 64px
        .rail-inset-pair → 同时给右边同样的内边距（READ 页头标题要真正居中）
    - 首页日期那种「没有按钮、只有文字」的页头加 `.rail-push`：窄屏时整体下移 26px，日期落到 ☰ 下方、
      仍与下方内容左对齐（不右移）。
    - 网页版播放器顶栏的返回钮是绝对定位 left-0（相对 px-[30px] 容器内的 header），用 `.rail-abs-back`
-     在小屏把它右移到 56px 处，避开 ☰。
+     在小屏把它右移到 64px 处（64 - 容器 px-30 = 34px），避开 ☰。
    - 无层规则：直接覆盖 Tailwind utilities（.px-4 / .px-5 / .pt-1 / .left-0 等），不需要 !important。
    ========================================================= */
+/* 抽屉宽度（LeftRail 的 w-[var(--rail-w-px)] 与下方避让计算共用同一份；2026-12-21 体验修复轮 56→64px） */
+:root {
+  --rail-w-px: 64px;
+}
 .rail-inset {
   --rail-w: 448px;
   --rail-parent: 0px;
   --rail-base: 16px;
   --rail-pad: max(
     var(--rail-base),
-    calc(56px - var(--rail-parent) - max(0px, (100vw - var(--rail-w)) / 2))
+    calc(var(--rail-w-px, 64px) - var(--rail-parent) - max(0px, (100vw - var(--rail-w)) / 2))
   );
   padding-left: var(--rail-pad);
 }
@@ -2978,7 +2983,7 @@ body {
   --rail-base: 16px;
 }
 .rail-abs-back {
-  left: max(0px, calc(26px - max(0px, (100vw - 420px) / 2)));
+  left: max(0px, calc(var(--rail-w-px, 64px) - 30px - max(0px, (100vw - 420px) / 2)));
 }
 .rail-push {
   padding-top: 30px;

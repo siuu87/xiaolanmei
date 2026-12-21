@@ -19,6 +19,7 @@ import {
 import { StyleRulesPanel } from '@/features/prompts/StyleRulesPanel';
 import { MemoSection } from '@/features/memo/MemoSection';
 import { listPrompts, createPrompt, patchPrompt } from '@/lib/api/prompts';
+import { loveDays } from '@/features/shell/loveDays';
 
 /**
  * 他的资料页（/partner，对齐 2026-11-04 设计稿 97:4：封面 + 上叠白卡版式；
@@ -30,7 +31,7 @@ import { listPrompts, createPrompt, patchPrompt } from '@/lib/api/prompts';
  * 编辑页被这套取代（入口统一改到首页 / 抽屉点头像）。
  *
  * 结构：顶栏（返回 / 他的资料）→ 浅蓝小封面 + 白卡上叠
- * → 头像骑线 → 头部居中（本名大字 / 备注小字·可就地改 / 在线小药丸）
+ * → 头像骑线 → 头部居中（本名大字 / 备注小字·可就地改 / 在一起天数 / 最近活跃小药丸）
  * → 4 格统计（消息 / 通话 / 记忆 / 信件）→ 各就地编辑区块 → 最近印象。
  */
 export function CharacterPage() {
@@ -139,18 +140,20 @@ export function CharacterPage() {
   // 大字 = 本名（没填就退回备注 / 会话标题）；备注只做头像下那行小字
   const displayName = partnerName.trim() || remark || conversation?.title || '白起';
 
-  // 「认识 N 天」：取会话里最早一条消息的那天（没有消息就不写天数）
-  const firstTs = messages.reduce<number | null>(
-    (min, m) => (m.createdAt && (min === null || m.createdAt < min) ? m.createdAt : min),
+  /**
+   * 「在一起 N 天」（2026-12-21 体验修复轮）：与首页小屋「已经在一起 N 天」同一份数据源
+   * （`loveDays()` + `LOVE_START`，纯本地日期差、无请求）；不再用「认识 N 天」（会话最早一条消息）
+   * 那个与小屋对不上的口径——同一块屏上「认识 2 天」和「在一起 2991 天」会让人以为数据算错了。
+   */
+  const togetherDays = loveDays();
+
+  // 最近活跃：取最后一条有时间的消息（不分谁说的），只陈述「最近一次有动静是什么时候」；
+  // 不再写「在线」——没有实时在线状态，9 小时前说过话不该声称在线（2026-12-21 体验修复轮）。
+  const lastChatAt = messages.reduce<number | null>(
+    (max, m) => (m.createdAt && (max === null || m.createdAt > max) ? m.createdAt : max),
     null,
   );
-  const knownDays = firstTs ? Math.max(1, Math.ceil((Date.now() - firstTs) / 86_400_000)) : null;
-
-  // 在线状态：拿对方最后一次说话的时间说事，不编造数值
-  const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant' && m.content);
-  const statusText = lastAssistant?.createdAt
-    ? `在线 · ${relative(lastAssistant.createdAt)}`
-    : '在线';
+  const statusText = lastChatAt ? `最近活跃 · ${relative(lastChatAt)}` : '还没聊过天';
 
   const msgCount = messages.length;
   const memCount = memories?.length ?? 0;
@@ -184,9 +187,9 @@ export function CharacterPage() {
         coverPill="更换封面"
         onCoverPillClick={coverUploader.trigger}
       >
-        {/* 头部居中：本名大字 / 备注小字（可编辑）/ 认识天数 / 在线药丸。
+        {/* 头部居中：本名大字 / 备注小字（可编辑）/ 在一起天数 / 最近活跃药丸。
             2026-11-18 用户定（参考 Nid douillet）：名字和备注都在头像下面，
-            备注不再占一行大字；改完备注后下面那行认识天数一直在；
+            备注不再占一行大字；改完备注后下面那行在一起天数一直在；
             真正的身份靠下面的世界书和人设知道。 */}
         <div className="flex flex-col items-center px-4">
           <h2
@@ -204,11 +207,14 @@ export function CharacterPage() {
             maxLength={12}
             onSave={(v) => savePartnerRemark(v)}
           />
-          <span className="mt-1 text-[12px] leading-none text-chat-meta">
-            {knownDays ? `认识 ${knownDays} 天` : '刚认识'}
+          <span data-testid="character-together-days" className="mt-1 text-[12px] leading-none text-chat-meta">
+            在一起 {togetherDays} 天
           </span>
-          <span className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-chat-pill px-3 py-1.5 text-[11px] text-chat-pill-fg">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
+          <span
+            data-testid="character-status"
+            className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-chat-pill px-3 py-1.5 text-[11px] text-chat-pill-fg"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/45" aria-hidden />
             {statusText}
           </span>
         </div>
@@ -376,14 +382,14 @@ function SectionLabel({ left, right }: { left: string; right: string }) {
   );
 }
 
-/** 「刚刚 / N 分钟前 / N 小时前」 */
+/** 「刚刚 / N 分钟前 / N 小时前 / N 天前」（配合「最近活跃 · …」使用，不带「说过话」） */
 function relative(ts: number): string {
   const mins = Math.max(0, Math.round((Date.now() - ts) / 60000));
-  if (mins < 1) return '刚说完话';
-  if (mins < 60) return `${mins} 分钟前说过话`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours} 小时前说过话`;
-  return `${Math.round(hours / 24)} 天前说过话`;
+  if (mins < 1) return '刚刚';
+  if (mins < 60) return `${mins} 分钟前`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  return `${Math.floor(hours / 24)} 天前`;
 }
 
 /** 记忆行左边那格：10.28 */

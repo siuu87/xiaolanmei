@@ -7,7 +7,7 @@
  *
  * 用法
  * ----
- *   node scripts/qa-all.mjs                 默认全量：16 套浏览器 QA + 后端单测（约 28–33 分钟）
+ *   node scripts/qa-all.mjs                 默认全量：17 套浏览器 QA + 后端单测（约 31–37 分钟）
  *   node scripts/qa-all.mjs --list          列出套件、预计耗时与说明
  *   node scripts/qa-all.mjs --only=qa-m5,qa-m26,backend   只跑指定套件（按给出顺序）
  *   node scripts/qa-all.mjs --skip=qa-m7    全量但跳过指定套件
@@ -51,13 +51,13 @@
  *   被测构建：前端/dist/index.html mtime 2026-12-21 00:52:45 ｜ assets: index-XXXX.js, index-YYYY.js, index-ZZZZ.css
  *   输出目录：D:\小蓝莓\qa-out\20261221-010500
  *   端口 3013/3014：free / free
- *   计划：17 个套件 [qa-m1, qa-m5, …, qa-m26, qa-m27, backend]
+ *   计划：18 个套件 [qa-m1, qa-m5, …, qa-m26, qa-m27, qa-m28, backend]
  *
- *   ▶ [ 1/17] qa-m1 — M1 基础回归…
- *   ✔ [ 1/17] qa-m1           ✅ PASS  182/182   114s
+ *   ▶ [ 1/18] qa-m1 — M1 基础回归…
+ *   ✔ [ 1/18] qa-m1           ✅ PASS  182/182   114s
  *   ...
- *   ▶ [17/17] backend — 后端单测（cd 后端 && npm test）…
- *   ✔ [17/17] backend         ✅ PASS  409/409   41s
+ *   ▶ [18/18] backend — 后端单测（cd 后端 && npm test）…
+ *   ✔ [18/18] backend         ✅ PASS  409/409   41s
  *
  *   ══════════════════════════════════════════════════════════════
  *     qa:all 汇总 ｜ 2026-12-21 01:32:10 ｜ 总耗时 27分10秒
@@ -67,7 +67,7 @@
  *     ✅ backend        409/409    41s
  *   ──────────────────────────────────────────────────────────────
  *     总通过率：1944/1944 = 100.0%
- *     套件：17 个 ｜ 通过 17 ｜ 失败 0 ｜ 超时 0 ｜ 异常 0
+ *     套件：18 个 ｜ 通过 18 ｜ 失败 0 ｜ 超时 0 ｜ 异常 0
  *     失败套件：无
  *     报告：D:\小蓝莓\qa-out\20261221-010500\report.md
  *     汇总：D:\小蓝莓\qa-out\20261221-010500\summary.json
@@ -78,7 +78,7 @@
  * ----------------------
  *   # 小蓝莓 · qa:all 全量回归报告
  *   ## 1. 结论
- *   **✅ 全绿通过** — 17 个套件（16 套浏览器 QA + 后端单测）全部通过；无失败、无超时。
+ *   **✅ 全绿通过** — 18 个套件（17 套浏览器 QA + 后端单测）全部通过；无失败、无超时。
  *   ## 3. 逐套结果
  *   | 套件 | 项数 | 通过 | 失败 | 耗时 | 状态 |
  *   | --- | ---: | ---: | ---: | ---: | --- |
@@ -116,7 +116,7 @@ const SCHEMA = 'qa-all/1';
 const PORT_WAIT_MAX_MS = 5 * 60 * 1000;
 const SUITE_GAP_MS = 1500;
 
-/** 默认全量：16 套浏览器 QA（顺序即执行顺序）。seconds 为估算耗时，仅用于 --list 与报告说明。 */
+/** 默认全量：17 套浏览器 QA（顺序即执行顺序）。seconds 为估算耗时，仅用于 --list 与报告说明。 */
 const BROWSER_SUITES = [
   { name: 'qa-m1', file: 'qa-m1.mjs', seconds: 115, desc: 'M1 基础回归：重写/续写/草稿/重试/删除与分支回落 + $ 小剧场→票卡→阅读页 + 深色布局（含 dist 新鲜度校验）' },
   { name: 'qa-m5', file: 'qa-m5.mjs', seconds: 70, desc: '双用底座：工作台 / 权限三档 / 调用记录 / 专注 / 工具架 / 确认流' },
@@ -134,6 +134,7 @@ const BROWSER_SUITES = [
   { name: 'qa-m24', file: 'qa-m24.mjs', seconds: 120, desc: 'M24：图片/文件上传、电台 /goodnight、找片源（含真实 TTS）' },
   { name: 'qa-m26', file: 'qa-m26.mjs', seconds: 130, desc: '第六轮新需求 8 项：模式切换 / 语音条 / placeholder / 菜单 / 引用 / 表情包 / 思考链 / 时间戳（含真实 MiniMax TTS）' },
   { name: 'qa-m27', file: 'qa-m27.mjs', seconds: 150, desc: 'R9：表情包指令（最多一张/轮）/ 气泡节奏（0.8–2.2s 首条 + 0.6–1.2s 间隔 + off 回退）/ 世界书 @深度注入 + JSON 导入 + 用量警告' },
+  { name: 'qa-m28', file: 'qa-m28-ux-fixes.mjs', seconds: 210, desc: 'R10 体验收口：缓存头/SW v5/离线回退 · 回显时间戳清洗 · Enter 与 + 面板一次性提示 · 加载失败兜底(route-error/chat-load-error) · 抽屉 64px/11px/50px · 时间戳 5 分钟去重 · 贴纸 84px · 角色页/夜航船/拾光/小屋文案 · 64px 页头避让' },
 ];
 
 /** 可选：真实外网模型 E2E（--extended 或 --only 显式点名）。 */
@@ -249,7 +250,7 @@ const USAGE = [
   '  --help, -h             显示本帮助',
   '',
   '示例：',
-    '  node scripts/qa-all.mjs                              # 默认全量：16 套浏览器 QA + 后端单测（约 28–33 分钟）',
+    '  node scripts/qa-all.mjs                              # 默认全量：17 套浏览器 QA + 后端单测（约 31–37 分钟）',
   '  node scripts/qa-all.mjs --list                       # 看清单',
   '  node scripts/qa-all.mjs --only=qa-m5,qa-m26,backend  # 只跑指定套件（顺序按给出顺序）',
   '  node scripts/qa-all.mjs --only=qa-m5                 # 冒烟验证（约 70s）',
@@ -653,6 +654,21 @@ function parseSuiteOutput(name, text, startedAtMs) {
   if (name === 'qa-m1') {
     m = lastMatch(t, '===\\s*RESULT:\\s*total=(\\d+)\\s+passed=(\\d+)\\s+failed=(\\d+)(?:[^\\n]*?fatals=(\\d+))?');
     if (m) return { total: +m[1], passed: +m[2], failed: +m[3], fatals: m[4] != null ? +m[4] : null, summaryLine: lineAt(m.index) };
+  }
+
+  // R10 qa-m28：`[totals] {"checks":N,"pass":P,"fail":F,"soft":S,"fatal":false}`；checks 为硬检查数（soft 为观察项/软提示，不计入通过率）。
+  if (name === 'qa-m28') {
+    m = lastMatch(t, '\\[totals\\]\\s*(\\{[^\\n]*\\})');
+    if (m) {
+      try {
+        const j = JSON.parse(m[1]);
+        if (Number.isFinite(j.checks) && Number.isFinite(j.pass) && Number.isFinite(j.fail)) {
+          const soft = Number.isFinite(j.soft) ? j.soft : 0;
+          return { total: j.checks, passed: j.pass, failed: j.fail, softMiss: 0, softNotes: soft, summaryLine: lineAt(m.index) };
+        }
+      } catch {}
+    }
+    return null;
   }
 
   if (name === 'qa-m26' || name === 'qa-m27') {
@@ -1126,7 +1142,7 @@ function renderReport(s) {
   L.push('```powershell');
   L.push('cd D:\\小蓝莓');
   L.push('node scripts/qa-all.mjs --list                 # 查看套件清单 / 预计耗时');
-    L.push('node scripts/qa-all.mjs                        # 默认全量：16 套浏览器 QA + 后端单测');
+    L.push('node scripts/qa-all.mjs                        # 默认全量：17 套浏览器 QA + 后端单测');
   L.push('node scripts/qa-all.mjs --only=qa-m5           # 冒烟 / 单个套件');
   if (bad.length) {
     const onlyArg = bad.map((e) => e.name).join(',');
@@ -1152,6 +1168,8 @@ function renderReport(s) {
   L.push(`- 各套完整日志：\`${path.join(s.runDir, '<套件>.log')}\`（共 ${s.suites.length} 个）`);
   L.push('- 第六轮截图：`.workbuddy/m-audit/m26-shots/`（qa-m26 产出，浅色 + 深色，390px 宽）');
   L.push('- 第六轮原始结果：`.workbuddy/m-audit/m26-qa-results.json`、`m26-qa-full.log`、`m26-qa-report.md`');
+  L.push('- R10 截图：`.workbuddy/m-audit/m28-shots/`（qa-m28 产出；同步一份到 `qa-out/r10/`）');
+  L.push('- R10 原始结果：`.workbuddy/m-audit/m28-qa-results.json`、`m28-qa.log`（另有 `qa-r10-diag*.mjs` 诊断脚本）');
   L.push('');
   return L.join('\n');
 }

@@ -5,7 +5,8 @@ import { zhCN } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
 import { daySpecial } from './chineseCalendar';
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+/** 周一起始的中文单字星期（2026-12-21 体验修复轮：原英文首字母 M/T/W/T/F/S/S 与中文界面不一致） */
+const WEEKDAYS_CN = ['一', '二', '三', '四', '五', '六', '日'];
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -17,9 +18,9 @@ function toKey(y: number, m: number, d: number): string {
   return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
-/** 某天的周几首字母（周一起始：M/T/W/T/F/S/S） */
-function weekdayInitialOf(y: number, m: number, d: number): string {
-  return WEEKDAYS[(new Date(y, m - 1, d).getDay() + 6) % 7][0];
+/** 某天的周几（周一起始：一/二/三/四/五/六/日） */
+function weekdayCharOf(y: number, m: number, d: number): string {
+  return WEEKDAYS_CN[(new Date(y, m - 1, d).getDay() + 6) % 7];
 }
 
 /** 某天在日历上的标注（经期 / 纪念日 / 节假日 / 节日节气 / 日程）—— 心情 2026-11-18 删 */
@@ -114,13 +115,14 @@ function CompactDots({ dec }: { dec?: CalendarDayDecoration }) {
 
 const DAY_COMPONENTS = { DayButton: CalendarDayButton };
 const CALENDAR_FORMATTERS = {
+  // 展开态表头也改中文单字（周一起始，与下面的日期网格一致）；不再用 M/T/W/Th/Fri/Sat/Sun
   formatWeekdayName: (date: Date) =>
-    ['M', 'T', 'W', 'Th', 'Fri', 'Sat', 'Sun'][(date.getDay() + 6) % 7],
+    WEEKDAYS_CN[(date.getDay() + 6) % 7],
 };
 
 /**
  * 折叠日历（无外壳卡片，由外层提供底色/圆角/阴影，便于与下方详情「相接」）：
- * - 展开态 = 完整月视图网格（周一起始，衬线英文，日期下带标注）；
+ * - 展开态 = 完整月视图网格（周一起始，星期为中文单字「一…日」，日期下带标注）；
  * - 收起态 = 连续跨月的横向日期胶囊：当月正常色、上/下月灰色，点灰色跳到那月；
  * - 「back to today」回到今天并选中；
  * - 收起/展开把手在底部；状态记忆上次（localStorage）。
@@ -329,8 +331,8 @@ export function CollapsibleCalendar({
                     )}
                   >
                     {dec?.workFlag && <WorkBadge flag={dec.workFlag} />}
-                    <span className="text-[8px] uppercase leading-none opacity-60">
-                      {weekdayInitialOf(y, m, d)}
+                    <span className="text-[10px] leading-none opacity-70">
+                      {weekdayCharOf(y, m, d)}
                     </span>
                     <span
                       className={cn(
@@ -371,7 +373,8 @@ export function CollapsibleCalendar({
               month: 'jp-month',
               month_grid: 'jp-grid',
               weekdays: 'jp-weekdays',
-              weekday: 'jp-weekday',
+              // 中文单字比原英文缩写宽：字号 10→11、改无衬线、收窄字距，避免在紧凑的七列里发虚
+              weekday: 'jp-weekday !font-sans !text-[11px] !tracking-[0.08em]',
               week: 'jp-week',
               day: 'jp-day',
               day_button: 'jp-day-button',

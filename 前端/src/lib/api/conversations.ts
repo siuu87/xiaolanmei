@@ -1,3 +1,5 @@
+import { fetchWithTimeout, HttpError } from './http';
+
 export interface ConversationDTO {
   id: string;
   title: string;
@@ -19,23 +21,37 @@ export interface MessageDTO {
   createdAt: number;
 }
 
-export async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    // 仅当有 body 时带 Content-Type，否则无 body 的请求（如 DELETE）会被后端拒绝
-    headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
-  });
-  if (!res.ok) {
-    let message = `请求失败 (${res.status})`;
-    try {
-      // 兼容两种错误体：老路由 `{ message }`，M6 work 路由 `{ error }`
-      const data = (await res.json()) as { message?: string; error?: string };
-      if (data?.message) message = data.message;
-      else if (data?.error) message = data.error;
-    } catch {
-      /* ignore */
+export async function request<T>(
+  url: string,
+  init?: RequestInit,
+  opts?: { timeoutMs?: number; label?: string },
+): Promise<T> {
+  let res: Response;
+  try {
+    // R10：统一走带超时的 fetch（默认 15s），慢网/断网不再永久 pending
+    res = await fetchWithTimeout(
+      url,
+      {
+        ...init,
+        // 仅当有 body 时带 Content-Type，否则无 body 的请求（如 DELETE）会被后端拒绝
+        headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
+      },
+      opts,
+    );
+  } catch (err) {
+    if (err instanceof HttpError) {
+      let message = `请求失败 (${err.status})`;
+      try {
+        // 兼容两种错误体：老路由 `{ message }`，M6 work 路由 `{ error }`
+        const data = (await err.response.json()) as { message?: string; error?: string };
+        if (data?.message) message = data.message;
+        else if (data?.error) message = data.error;
+      } catch {
+        /* ignore */
+      }
+      throw new Error(message);
     }
-    throw new Error(message);
+    throw err;
   }
   return (await res.json()) as T;
 }

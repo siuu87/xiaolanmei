@@ -355,8 +355,10 @@ export function TicketsPage() {
           </div>
         )}
 
-        {/* 页面底部：点阵乌篷船背景（整船 20%，不拦点击）+ 一句提示；票少时贴底、票多时跟后 */}
-        {!loading && (
+        {/* 页面底部：点阵乌篷船背景（整船 20%，不拦点击）+ 一句提示；票少时贴底、票多时跟后。
+            2026-12-21 体验修复轮：0 张票时只剩上面一个空状态，不再放「点开一张船票…」——
+            没票可点，两段引导会互相打架；有票（rows.length > 0）才显示。 */}
+        {!loading && rows.length > 0 && (
           <div className="mt-auto pt-2">
             <BoatBackground className="mx-auto w-full" />
             <p className="mt-1 text-center text-[11.5px] leading-relaxed text-muted-foreground">

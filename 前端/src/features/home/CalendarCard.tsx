@@ -43,6 +43,8 @@ export function CalendarCard() {
   useEffect(() => {
     loadMemorials();
     loadDiary();
+    // R10：App 首屏不再无条件拉经期数据；首页日历自己按需加载（已加载则跳过，避免重复请求）
+    if (!usePeriodStore.getState().loaded) void usePeriodStore.getState().load();
   }, [loadMemorials, loadDiary]);
 
   const [selectedDate, setSelectedDate] = useState<string | null>(null);

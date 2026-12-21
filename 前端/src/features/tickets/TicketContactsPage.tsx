@@ -80,13 +80,16 @@ export function TicketContactsPage() {
       </div>
 
       {list.length === 0 ? (
-        <div className="rounded-[14px] bg-surface px-6 py-9 text-center shadow-sm">
+        <div
+          data-testid="ticket-contacts-empty"
+          className="rounded-[14px] bg-surface px-6 py-9 text-center shadow-sm"
+        >
           <TicketIcon className="mx-auto h-7 w-7 text-muted-foreground" strokeWidth={1.6} />
           <p className="mt-3 text-[14px] font-medium text-foreground">
-            {query ? '没有匹配的船票' : '还没有船票'}
+            {query ? '没有匹配的船票' : '还没登过船'}
           </p>
           <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
-            {query ? '换个关键词试试' : '回夜航船新建一张船票，它就会出现在这里。'}
+            {query ? '换个关键词试试' : '回夜航船新建一张船票，开船后它就会出现在这里。'}
           </p>
           {!query && (
             <button

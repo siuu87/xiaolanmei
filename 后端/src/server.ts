@@ -4,6 +4,7 @@ import fastifyStatic from '@fastify/static';
 import { env } from './config/env.js';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import { initDatabase } from './db/client.js';
 import { healthRoutes } from './routes/health.js';
 import { chatRoutes } from './routes/chat.js';
@@ -101,6 +102,15 @@ async function main(): Promise<void> {
 
   // 开发阶段放开 CORS；后续上 VPS 由 nginx 反代同源后按需收紧
   await app.register(cors, { origin: true });
+
+  // R10：/api/* 一律不进浏览器/代理缓存（会话、待办、天气等实时数据不能吃旧响应）。
+  // 必须在各路由 register 之前挂，才能覆盖下面所有 /api 路由（含 Remember-Me 代理里的 /api/v1/*）。
+  app.addHook('onSend', async (request, reply, payload) => {
+    if (request.url === '/api' || request.url.startsWith('/api/')) {
+      reply.header('Cache-Control', 'no-store');
+    }
+    return payload;
+  });
 
   // 路由统一挂在 /api 前缀下
   await app.register(healthRoutes, { prefix: '/api' });
@@ -200,9 +210,34 @@ async function main(): Promise<void> {
   const webRoot =
     process.env.WEB_ROOT ?? fileURLToPath(new URL('../../前端/dist', import.meta.url));
   if (existsSync(webRoot)) {
-    await app.register(fastifyStatic, { root: webRoot, prefix: '/' });
+    /*
+     * R10 静态缓存策略（与前端 public/sw.js 的 blueberry-shell-v5 配合）：
+     * - /assets/*：文件名带内容 hash，长缓存一年 + immutable，重复访问不再回源；
+     * - index.html / sw.js / version.json：必须每次回源校验，避免发版后旧壳引旧 chunk / 旧 SW 不更新；
+     * - 其余根目录静态文件（图标、manifest 等）：短缓存 1 小时。
+     * ETag / Last-Modified 仍由 @fastify/static 默认生成，支持 304 协商。
+     */
+    const CACHE_IMMUTABLE = 'public, max-age=31536000, immutable';
+    const CACHE_REVALIDATE = 'no-cache, no-store, must-revalidate';
+    const CACHE_SHORT = 'public, max-age=3600';
+    const cacheControlFor = (filePath: string): string => {
+      const rel = path.relative(webRoot, filePath).split(path.sep).join('/');
+      if (rel.startsWith('assets/')) return CACHE_IMMUTABLE;
+      if (rel.endsWith('.html') || rel === 'sw.js' || rel === 'version.json') return CACHE_REVALIDATE;
+      return CACHE_SHORT;
+    };
+    await app.register(fastifyStatic, {
+      root: webRoot,
+      prefix: '/',
+      cacheControl: false, // 关掉默认的 max-age=0，统一由 setHeaders 按文件类型写入
+      setHeaders: (res, filePath) => {
+        res.setHeader('Cache-Control', cacheControlFor(filePath));
+      },
+    });
     app.setNotFoundHandler((req, reply) => {
       if (req.method === 'GET' && !req.url.startsWith('/api')) {
+        // SPA fallback 返回的也是 index.html：同样禁止缓存，否则发版后仍加载旧壳
+        reply.header('Cache-Control', CACHE_REVALIDATE);
         return reply.sendFile('index.html');
       }
       return reply.status(404).send({ message: 'Not Found' });

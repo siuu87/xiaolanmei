@@ -1,5 +1,5 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom';
-import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
+import { Component, lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { AppLayout } from './layout/AppLayout';
 
 /**
@@ -81,7 +81,54 @@ function RoutePending() {
   );
 }
 
-const withSuspense = (node: ReactNode) => <Suspense fallback={<RoutePending />}>{node}</Suspense>;
+/**
+ * 覆盖层 chunk 下载失败（弱网 / 断网 / 旧版 Service Worker 缓存）时的兜底：
+ * 否则 lazy 抛错会一直转圈或直接白屏。重试 = 整页刷新（顺带重新拉 index.html）。
+ */
+class RouteErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    console.error('[route] 页面资源加载失败', error);
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="min-h-full bg-page-bg" role="alert" data-testid="route-error">
+        <div className="mx-auto flex min-h-[50vh] w-full max-w-md flex-col items-center justify-center gap-3 px-6 text-center">
+          <div className="text-[15px] font-medium text-foreground">这一页没加载出来</div>
+          <div className="text-[12px] leading-relaxed text-muted-foreground">可能是网络慢了一下。重试一次，通常就好了。</div>
+          <div className="mt-1 flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="route-error-retry"
+              onClick={() => window.location.reload()}
+              className="rounded-full bg-foreground px-5 py-2 text-[13px] font-medium text-background active:scale-95"
+            >
+              重试
+            </button>
+            <button
+              type="button"
+              data-testid="route-error-back"
+              onClick={() => { window.location.href = '/chat'; }}
+              className="rounded-full border border-border px-5 py-2 text-[13px] text-foreground"
+            >
+              回聊天
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+}
+
+const withSuspense = (node: ReactNode) => (
+  <RouteErrorBoundary>
+    <Suspense fallback={<RoutePending />}>{node}</Suspense>
+  </RouteErrorBoundary>
+);
 
 /** 聊天是底座常驻层（AppLayout 里直接挂），路由上留个空位只为给个 URL */
 const Noop = () => null;

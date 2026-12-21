@@ -280,6 +280,12 @@ export function subtreeIds(conv: Conversation, msgId: string): string[] {
 interface ChatState {
   conversation: Conversation | null; // 唯一会话（单窗口）
   loaded: boolean;
+  /**
+   * R10：最近一次 load() 是否失败（超时/断网/接口报错）。初始 false。
+   * load 开始与成功时置 false，catch 时置 true（同时 loaded 仍置 true，表示「加载流程已结束」）。
+   * 页面据此展示错误态 + 重试；再次调用 load() 即可重试，成功后会清掉 loadError 并填充 conversation。
+   */
+  loadError: boolean;
   load: () => Promise<void>;
   appendMessage: (msg: ChatMessage) => Promise<void>;
   updateMessage: (
@@ -303,8 +309,11 @@ const DEFAULT_TITLE = '木星';
 export const useChatStore = create<ChatState>((set, get) => ({
   conversation: null,
   loaded: false,
+  loadError: false,
 
   load: async () => {
+    // 重试/首次加载开始时先清掉上一次的错误标记（正常情况下它本来就是 false，不会闪现错误态）
+    if (get().loadError) set({ loadError: false });
     try {
       /**
        * 「换窗」已彻底移除：整个 App 只有这一条会话，永不断裂。
@@ -348,10 +357,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
           messages: mapped,
         },
         loaded: true,
+        loadError: false,
       });
     } catch (err) {
       console.error('加载会话失败', err);
-      set({ loaded: true });
+      // loaded 仍置 true（加载流程结束、不再转圈），loadError 供页面区分「加载失败」与「空会话」并给出重试
+      set({ loaded: true, loadError: true });
     }
   },
 

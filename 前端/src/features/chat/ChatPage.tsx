@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
+  CornerDownLeft,
   Check,
   X,
   Copy,
@@ -113,6 +114,7 @@ import {
   type ReplyPacer,
   type ReplyPacingSnapshot,
 } from './replyFx';
+import { stripEchoedTimestamp } from './echoTimestamp';
 import { BottomSheet } from '@/components/BottomSheet';
 import { useGiftStore, type NewGift } from '@/features/gifts/giftStore';
 import { BOUQUET_PRESETS } from '@/features/gifts/bouquetPresets';
@@ -271,13 +273,45 @@ function saveDraft(key: string, value: string): void {
   }
 }
 
-/** 贴图气泡：显示大贴图，未知贴图回退为 emoji 字符 */
+/**
+ * R10（2026-12-21）两条「一次性提示」的 localStorage 标记：
+ *  - `blueberry.enterHintSeen`：Enter 只换行不发送的提示，发送过一条 / 手动关掉后置 '1'，之后不再出现；
+ *  - `blueberry.attachHintSeen`：+ 面板底部「表情包可继续导入 · 长按可管理 · 工具架在最后一格」，首次打开 + 面板见到后置 '1'。
+ * 隐私模式 / 配额满时静默失败（读不到 → 当没看过，最多再提示一次）。
+ */
+const ENTER_HINT_SEEN_KEY = 'blueberry.enterHintSeen';
+const ATTACH_HINT_SEEN_KEY = 'blueberry.attachHintSeen';
+function readSeenFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+function markSeenFlag(key: string): void {
+  try {
+    localStorage.setItem(key, '1');
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * R10：同一发送者 5 分钟内的连发只打一次时间戳（以「已显示的那枚」为准），换人 / 跨天 / 超 5 分钟重新打点。
+ * 与下方 `groupStart` 的 5 分钟分组窗口同值；也是「连发收紧气泡间距」的判定窗口。
+ */
+const STAMP_DEDUPE_MS = 5 * 60_000;
+
+/** 贴图气泡：显示贴图，未知贴图回退为 emoji 字符。R10：展示尺寸 96px → 84px（评审「贴纸偏大」） */
+const STICKER_BUBBLE_SIZE = 'h-[84px] w-[84px]';
 function StickerBubble({ emoji }: { emoji: string }) {
   const img = resolveSticker(emoji);
   return img ? (
-    <img src={img} alt="表情" draggable={false} className="h-24 w-24 select-none object-contain" />
+    <img src={img} alt="表情" draggable={false} className={`${STICKER_BUBBLE_SIZE} select-none object-contain`} />
   ) : (
-    <span className="text-6xl leading-none">{emoji}</span>
+    <span className={`${STICKER_BUBBLE_SIZE} flex select-none items-center justify-center text-[64px] leading-none`}>
+      {emoji}
+    </span>
   );
 }
 
@@ -906,6 +940,8 @@ export function ChatPage() {
   const isChatView = location.pathname === '/chat' || location.pathname.startsWith('/chat/');
   const conversation = useChatStore((s) => s.conversation);
   const loaded = useChatStore((s) => s.loaded);
+  // R10：历史加载失败态（超时/断网/接口报错）。初始 false；load 开始/成功清 false，catch 时 loaded:true + loadError:true。
+  const loadError = useChatStore((s) => s.loadError);
   const load = useChatStore((s) => s.load);
   const setActiveMessage = useChatStore((s) => s.setActiveMessage);
   const appendMessage = useChatStore((s) => s.appendMessage);
@@ -916,6 +952,32 @@ export function ChatPage() {
 
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  /**
+   * R10：Enter 一次性提示。用户定调「Enter 只换行、不发送、不做开关」，但第一次用的人不知道要点右侧 ↑。
+   * `enterHintVisible` 初始 = 从没看过（localStorage `blueberry.enterHintSeen` 不为 '1'）；
+   * 在输入条上方独立一行显示「Enter 换行 · 点右侧 ↑ 发送」；点发送（文字 / 贴图）或点 × 关闭后落盘，之后不再出现。
+   * 纯提示：不拦截 Enter、不覆盖输入框/按钮（文档流内，非 absolute）。
+   */
+  const [enterHintVisible, setEnterHintVisible] = useState(() => !readSeenFlag(ENTER_HINT_SEEN_KEY));
+  const dismissEnterHint = () => {
+    markSeenFlag(ENTER_HINT_SEEN_KEY);
+    setEnterHintVisible(false);
+  };
+  /**
+   * R10：历史加载错误态的重试中标记（本地 state，不依赖 loaded 变 false）。
+   * 点击重试 → `useChatStore.getState().load()`；load 开始时 store 会先清 loadError，这里靠 loadRetrying
+   * 让错误卡留在原地显示「重试中…」+ 禁用按钮，直到成功（loadError=false 且 conversation 回来）或再次失败。
+   */
+  const [loadRetrying, setLoadRetrying] = useState(false);
+  const retryLoad = () => {
+    if (loadRetrying) return;
+    setLoadRetrying(true);
+    void useChatStore
+      .getState()
+      .load()
+      .catch(() => {})
+      .finally(() => setLoadRetrying(false));
+  };
   /**
    * A2 草稿不丢：localStorage `blueberry.chatDraft.${convId}`（会话还没加载出来时用 `.new`）。
    * key 先留空，等下面 effect 按会话 id 对齐后再写，避免把字写进错的 key。
@@ -1061,6 +1123,24 @@ export function ChatPage() {
   const [pendingDocs, setPendingDocs] = useState<(ChatDocument & { chars?: number })[]>([]);
   const [stickerOpen, setStickerOpen] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
+  /**
+   * R10：+ 面板底部说明「表情包可继续导入 · 长按可管理 · 工具架在最后一格」由常驻改为「首次打开 + 面板时显示一次」。
+   * 初始 = 从没看过（localStorage `blueberry.attachHintSeen` 不为 '1'）；首次打开 + 面板时显示，
+   * 该次关闭面板时写标记并隐藏，之后每次打开都不再出现。
+   */
+  const [attachHintVisible, setAttachHintVisible] = useState(() => !readSeenFlag(ATTACH_HINT_SEEN_KEY));
+  const attachHintShownRef = useRef(false);
+  useEffect(() => {
+    if (attachOpen) {
+      if (attachHintVisible) attachHintShownRef.current = true;
+      return;
+    }
+    if (attachHintShownRef.current) {
+      attachHintShownRef.current = false;
+      markSeenFlag(ATTACH_HINT_SEEN_KEY);
+      setAttachHintVisible(false);
+    }
+  }, [attachOpen, attachHintVisible]);
   /** 送礼物面板（2026-11-18：聊天里直接赠送，礼物本体落礼物盒、消息流落礼物卡） */
   const [giftSheetOpen, setGiftSheetOpen] = useState(false);
   /** 礼物面板 tab（2026-11-18 晚参考抖音聊天礼物面板：顶部分类 tab + 4 列格子） */
@@ -1352,6 +1432,38 @@ export function ChatPage() {
   const path = useMemo(() => (conversation ? activePath(conversation) : []), [conversation]);
 
   /**
+   * R10（2026-12-21）时间戳去重（5 分钟窗口，以「已显示的戳」为准）+ 保留 task-48「组末」位置规则：
+   *  - 候选：只有组末消息才可能打点（下一条不存在 / 换人 / 跨天 / 间隔 > 5 分钟）；
+   *  - 去重：若距上一枚**实际显示**的戳同一天且 ≤ 5 分钟，就不再重复打（同一分钟 / 连续几组只留第一枚，
+   *    例如 23:09 那组打了之后，23:10、23:12 的组末都跟着不再各打一次 23:09/23:10）；
+   *  - 重新打点：跨天，或距离上一枚已显示的戳 > 5 分钟，照常打；
+   *  - 时间戳仍落在该组最后一条消息气泡正下方（`InlineStamp` 位置、对齐规则不变）。
+   * 在 path.map 之前用 useMemo 预计算成 id 集合：不在 render 里改外部变量（StrictMode 双调用也稳定）。
+   * 只影响展示，不动 store / createdAt。
+   */
+  const stampIds = useMemo(() => {
+    const ids = new Set<string>();
+    let lastShownAt: number | null = null;
+    for (let i = 0; i < path.length; i += 1) {
+      const m = path[i];
+      const next = i + 1 < path.length ? path[i + 1] : null;
+      const groupEnd =
+        !next ||
+        next.role !== m.role ||
+        !isSameDay(m.createdAt, next.createdAt) ||
+        (next.createdAt ?? 0) - (m.createdAt ?? 0) > STAMP_DEDUPE_MS;
+      if (!groupEnd) continue;
+      const at = m.createdAt ?? 0;
+      const withinDedupe =
+        lastShownAt != null && isSameDay(lastShownAt, at) && at - lastShownAt <= STAMP_DEDUPE_MS;
+      if (withinDedupe) continue;
+      ids.add(m.id);
+      lastShownAt = at;
+    }
+    return ids;
+  }, [path]);
+
+  /**
    * R9 回复节奏：store 每次更新（content / status / stickers 变化）→ 重算这条回复的分段喂给 pacer。
    *  - 分段：intimate 按空行；daily 非长回复按换行；长回复/代码/列表不拆（单气泡，首条延迟后照常流式增长）；
    *  - 消息被删 / 切走 / 报错 / 挂上语音 → 立刻停掉节奏并清空快照；
@@ -1365,7 +1477,10 @@ export function ChatPage() {
       stopPacer();
       return;
     }
-    const masked = maskStickerDirectives(pmsg.content ?? '');
+    // R10：pacing 气泡也要先剥掉开头回显的时间标注（流式期间含半截标注），否则第一枚气泡会带 `[Mon ... CST]`
+    const masked = stripEchoedTimestamp(maskStickerDirectives(pmsg.content ?? ''), {
+      partial: pmsg.status === 'streaming',
+    });
     const mode = msgChatMode(pmsg);
     const segments =
       mode === 'intimate'
@@ -2481,6 +2596,8 @@ export function ChatPage() {
   const send = async (overrideText?: string) => {
     const text = (overrideText ?? input).trim();
     if ((!text && pendingImages.length === 0 && pendingDocs.length === 0) || busy) return;
+    // R10：真的发出去了 → Enter 一次性提示完成使命，落盘不再出现
+    dismissEnterHint();
     const contentText = text || (pendingDocs.length ? '请阅读并分析我上传的文件。' : '');
     const docs = pendingDocs;
     setInput('');
@@ -2560,6 +2677,8 @@ export function ChatPage() {
   // 发送表情包：内置 emoji 贴图与自定义图片贴图都要触发角色回复（2026-12-20：只发表情包也要回复！）
   const sendSticker = async (key: string) => {
     if (busy) return;
+    // R10：发表情贴图也算「用输入条发过消息」→ 收起 Enter 提示并记已见
+    dismissEnterHint();
     const conv = useChatStore.getState().conversation;
     if (!conv) return;
     const isImageUrl = key.startsWith('/') || key.startsWith('http');
@@ -2684,7 +2803,9 @@ export function ChatPage() {
    */
   const startQuote = (msg: ChatMessage) => {
     const who = msg.role === 'user' ? '我' : ownerName;
-    const snippet = msg.content.replace(/\s+/g, ' ').trim().slice(0, 60);
+    // R10：引用助手消息时摘要也先剥回显时间戳（用户消息原样），引用条/引用卡不再把 `[Mon ... CST]` 带回对话
+    const source = msg.role === 'assistant' ? stripEchoedTimestamp(msg.content) : msg.content;
+    const snippet = source.replace(/\s+/g, ' ').trim().slice(0, 60);
     setQuoteMsg({ label: `${who}：${snippet}` });
     inputRef.current?.focus();
   };
@@ -3008,6 +3129,42 @@ export function ChatPage() {
           <div className="flex items-center justify-center py-20 text-sm text-chat-meta">
             加载中…
           </div>
+        ) : loadError || loadRetrying ? (
+          /**
+           * R10（2026-12-21）历史加载三态里的「失败」态：慢网/断网/接口报错时不再永远停在「加载中…」。
+           *  - `!loaded` → 上面的加载中；
+           *  - `loaded && (loadError || loadRetrying)` → 本错误卡（不会同时出现「加载中…」）；
+           *  - `loaded && !loadError` → 正常消息流。
+           * 重试：`retryLoad` → `useChatStore.getState().load()`；load 一开始会清掉 store 的 loadError，
+           * 所以这里用本地 `loadRetrying` 把错误卡留在原地（文案变「正在重新拉取消息…」、按钮禁用），
+           * 直到成功（loadError=false → 消息恢复）或再次失败（loadError=true、loadRetrying=false）。
+           * 输入条在下方独立渲染，错误态时仍可见/可用（不阻塞切会话、看草稿）。
+           */
+          <div
+            data-testid="chat-load-error"
+            role="alert"
+            className="mx-auto mt-8 flex max-w-sm flex-col items-center gap-1.5 rounded-2xl border border-chat-line/70 bg-chat-card/60 px-6 py-6 text-center"
+          >
+            <XCircle className="mb-1 h-7 w-7 text-chat-meta" aria-hidden />
+            <p className="text-sm font-medium text-chat-text">会话加载失败</p>
+            <p className="text-xs leading-relaxed text-chat-meta">
+              {loadRetrying ? '正在重新拉取消息…' : '网络开了小差，消息都还在。点重试再拉一次。'}
+            </p>
+            <button
+              type="button"
+              data-testid="chat-load-retry"
+              onClick={retryLoad}
+              disabled={loadRetrying || busy}
+              className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-chat-line px-4 py-1.5 text-xs text-chat-text transition-colors hover:bg-chat-line/60 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {loadRetrying ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+              )}
+              {loadRetrying ? '重试中…' : '重试'}
+            </button>
+          </div>
         ) : (
           <>
           {/* M6 任务卡：当前会话最新任务（任何状态都显示，直到有更新的任务）；无任务不渲染占位 */}
@@ -3034,17 +3191,15 @@ export function ChatPage() {
             const prev = i > 0 ? path[i - 1] : null;
             const needDate = !prev || !isSameDay(prev.createdAt, m.createdAt);
             /**
-             * 组末时间戳（2026-12-20，task-48）：仍是「跨天、换人说话、或间隔超过 5 分钟」
-             * 才重新打一次（同组内不重复），但**落在该组最后一条消息上**——
-             * 下一条不存在 / 换人 / 跨天 / 间隔超 5 分钟，这条就是组末。
-             * 时间戳用这条组末消息自己的 `createdAt`，渲染在它气泡正下方并随气泡同侧对齐。
+             * 组末时间戳（2026-12-20，task-48；R10 2026-12-21 加 5 分钟去重）：
+             *  - 位置规则不变：仍**落在组末那条消息**上——下一条不存在 / 换人 / 跨天 / 间隔超 5 分钟；
+             *  - 去重规则（见上方 `stampIds`）：组末只是「候选」，还要距上一枚**已显示的戳**跨天或 > 5 分钟才真的打点，
+             *    同一发送者 5 分钟内连续几组的组末不再各打一次（同分钟 / 相邻分钟只留第一枚）；
+             *  - 时间戳用这条组末消息自己的 `createdAt`，渲染在它气泡正下方并随气泡同侧对齐。
+             * 判定在 `stampIds` 里用 useMemo 预计算，这里只查集合。
              */
             const next = i + 1 < path.length ? path[i + 1] : null;
-            const needStamp =
-              !next ||
-              next.role !== m.role ||
-              !isSameDay(m.createdAt, next.createdAt) ||
-              (next.createdAt ?? 0) - (m.createdAt ?? 0) > 5 * 60_000;
+            const needStamp = stampIds.has(m.id);
             const siblings = m.parentId
               ? childrenOf(conversation!, m.parentId)
               : conversation!.messages.filter((x) => x.parentId === null);
@@ -3071,13 +3226,32 @@ export function ChatPage() {
              *  - 定稿后 store 里的 content 已清洗、pacing 清空 → 直接显示完整正文。
              */
             const pacingActive = !!pacing && pacing.id === m.id;
+            /**
+             * R10（2026-12-21）回显时间戳清洗（只影响展示，不改 store 原文）：模型偶尔把注入在消息开头的
+             * `[Mon 2026-12-21 10:15:12 CST]` 当正文复述出来 → 助手消息一律在进入渲染管线前剥掉开头最多 3 层标注。
+             *  - 流式期间（partial）：任何半截的 `[Mon 2026-` / `[Mon 2026-12-21 10:15:12 CS` 也先藏起来，避免闪一下；
+             *  - 定稿 / pacing 阶段：剥完整标注；pacing 气泡来自 store 最终 content，同样先剥再拆；
+             *  - 多气泡拆分（bubbleSegs）、贴图组纯文本（stickerTextSegs）、代码卡（parseCodeMessage）、引用摘录、
+             *    空态判定全部读下面的 `content` → 一处清洗全覆盖；
+             *  - 用户消息不剥；编辑态（textarea 用 editText）不经过这里，原文保留可编辑。
+             */
             const maskedContent =
-              m.role === 'assistant' && (m.status === 'streaming' || pacingActive)
-                ? maskStickerDirectives(m.content ?? '')
+              m.role === 'assistant'
+                ? stripEchoedTimestamp(
+                    m.status === 'streaming' || pacingActive ? maskStickerDirectives(m.content ?? '') : (m.content ?? ''),
+                    { partial: m.status === 'streaming' },
+                  )
                 : (m.content ?? '');
             const content = pacingActive
               ? pacing.bubbles.join(msgMode === 'intimate' ? '\n\n' : '\n')
               : maskedContent;
+            /**
+             * R10：把这条消息「拿出去」的动作（复制 / 朗读 / 记进灵感库 / 收进心动）对助手消息也用清洗后的正文，
+             * 免得界面干净了、复制/朗读/收藏却把 `[Mon ... CST]` 回显带走；用户消息原样（outwardMsg === m）。
+             * 仅派生展示副本，store 原文与其他读 m.content 的逻辑（编辑、ArtifactChips、重新生成上下文）不动。
+             */
+            const outwardMsg: ChatMessage =
+              m.role === 'assistant' && maskedContent !== (m.content ?? '') ? { ...m, content: maskedContent } : m;
             const isLongReply = m.role === 'assistant' && isLongReplyText(content);
             const bubbleSegs =
               m.role === 'assistant' && !isEditing && !m.voiceMs && !m.sticker
@@ -3112,6 +3286,19 @@ export function ChatPage() {
               m.role === 'assistant' && !m.sticker && !m.voiceMs && !isEditing ? (m.stickers ?? []) : [];
             const pendingStickerKeys = pacingActive ? (pacing.stickers ? stickerKeys : []) : stickerKeys;
             const showStickers = pendingStickerKeys.length > 0;
+            /**
+             * R10（2026-12-21）连发气泡收紧（评审：连续气泡间距偏散）：
+             *  - 同一发送者、同一天、间隔 ≤ 5 分钟的紧邻两条（「连发」）→ 下边距 `mb-2`→`mb-1`，下方工具条 `mt-1`→`mt-0.5`，
+             *    气泡之间视觉间距 12px → 6px（4 + 2）；只收紧「这条到同组下一条」的间距，组末到下一组仍是 12px；
+             *  - 换人 / 跨天 / 超 5 分钟（`groupStart`）/ 编辑中 / 宽代码卡 / 贴纸行 → 保持原 12px 不收紧；
+             *  - 时间戳 `InlineStamp` 仍挂在组末消息下方，组末 `tightGap=false` 所以戳与气泡间距不变。
+             */
+            const nextSameGroup =
+              !!next &&
+              next.role === m.role &&
+              isSameDay(m.createdAt, next.createdAt) &&
+              (next.createdAt ?? 0) - (m.createdAt ?? 0) <= STAMP_DEDUPE_MS;
+            const tightGap = nextSameGroup && !isEditing && !codeMessage && !m.sticker && !showStickers;
             /** 带动画的贴图气泡组里同时要显示的文字气泡（代码卡另走 CodeBubble，不按行拆） */
             const stickerTextSegs = showStickers
               ? bubbleSegs.length
@@ -3132,7 +3319,7 @@ export function ChatPage() {
               m.role === 'assistant' &&
               m.status !== 'streaming' &&
               m.status !== 'error' &&
-              !m.content?.trim() &&
+              !maskedContent.trim() &&
               !(m.stickers?.length) &&
               !!m.reasoning?.trim();
             /**
@@ -3185,13 +3372,13 @@ export function ChatPage() {
                 data-quoted-origin={quotingIds.length > 0 ? '1' : undefined}
                 data-quote-hit={quoteHit ? '1' : undefined}
               >
-                {/* 跨天：居中日期分隔（「6月30日 · 00:10」，两侧细线） */}
+                {/* 跨天：居中日期分隔（R10：只留「今天 / 昨天 / M月D日」，不带时间；时间交给下方气泡的组末时间戳） */}
                 {needDate && (
-                  <DateDivider label={`${fmtDateLabel(m.createdAt)} · ${fmtTime(m.createdAt)}`} />
+                  <DateDivider label={fmtDateLabel(m.createdAt)} />
                 )}
                 {/* 消息行：设计稿排版——没有头像，代之以气泡上方的「〉{称呼}想说」，时间贴气泡外侧 */}
                 <div
-                  className="mb-2"
+                  className={cn('mb-2', tightGap && 'mb-1')}
                   {...(!isEditing
                     ? {
                         onPointerDown: (e: React.PointerEvent<HTMLDivElement>) =>
@@ -3425,7 +3612,8 @@ export function ChatPage() {
                         <VoiceBubble
                           id={m.id}
                           ms={m.voiceMs}
-                          text={m.content}
+                          // R10：助手语音条展开后的转写正文也走同一份清洗（用户语音原样）
+                          text={maskedContent}
                           url={m.voiceUrl}
                           autoPlay={m.role === 'assistant' && m.id === autoPlayVoiceId}
                           role={m.role}
@@ -3510,7 +3698,9 @@ export function ChatPage() {
                 {/* 气泡下方：分支切换 + ⋯ */}
                 <div
                   className={cn(
-                    'mt-1 flex items-center gap-1.5',
+                    /* R10：连发（tightGap）工具条贴紧一点 2px，组间/组末保持 mt-1 4px */
+                    tightGap ? 'mt-0.5' : 'mt-1',
+                    'flex items-center gap-1.5',
                     m.role === 'user' ? 'justify-end pr-1' : 'pl-1',
                   )}
                 >
@@ -3551,7 +3741,7 @@ export function ChatPage() {
                       testid="chat-menu-copy"
                       onClick={() => {
                         closeMenu();
-                        void copyText(m);
+                        void copyText(outwardMsg);
                       }}
                     />
                     <MenuAction
@@ -3559,29 +3749,29 @@ export function ChatPage() {
                       label="朗读消息"
                       onClick={() => {
                         closeMenu();
-                        speakMessage(m);
+                        speakMessage(outwardMsg);
                       }}
                     />
                     {/* 用户自己挑一条存进灵感库（AI 也能自己记，见后端 wishlist_add）。
                         通话卡 / 贴图 / 空消息不给入口 —— libraryTextOf 返回空串就整项不渲染 */}
-                    {libraryTextOf(m) ? (
+                    {libraryTextOf(outwardMsg) ? (
                       <MenuAction
                         icon={<BookmarkPlus className="h-3.5 w-3.5" />}
                         label="记进灵感库"
                         onClick={() => {
                           closeMenu();
-                          void saveToLibrary(m.content);
+                          void saveToLibrary(outwardMsg.content);
                         }}
                       />
                     ) : null}
                     {/* 「收进心动」（三十四改）：同一套过滤（通话卡/贴图/空消息不给入口） */}
-                    {libraryTextOf(m) ? (
+                    {libraryTextOf(outwardMsg) ? (
                       <MenuAction
                         icon={<Heart className="h-3.5 w-3.5" />}
                         label="收进心动"
                         onClick={() => {
                           closeMenu();
-                          saveToMoments(m.content);
+                          saveToMoments(outwardMsg.content);
                         }}
                       />
                     ) : null}
@@ -3894,6 +4084,29 @@ export function ChatPage() {
             </div>
           );
         })()}
+        {/* R10 Enter 一次性提示：Enter 只换行、不发送（行为不变、不做开关），但第一次用的人要知道点右侧 ↑。
+            文档流内独立一行（不 absolute、不拦截点击/不遮输入框和发送钮）；从没看过时初始显示，
+            发送一条（send / sendSticker）或点 × 后写 localStorage `blueberry.enterHintSeen`='1'，之后不再出现。
+            故意不随 + 面板开关隐藏：qa-newui D.0 量「打开面板时输入条上移≈面板高」，提示若跟着面板收放会让几何断言飘。 */}
+        {enterHintVisible && (
+          <div
+            data-testid="chat-enter-hint"
+            role="note"
+            className="mx-auto mb-1.5 flex w-full max-w-3xl items-center justify-center gap-1.5 px-1 text-[11px] leading-none text-chat-meta"
+          >
+            <CornerDownLeft className="h-3 w-3 shrink-0" aria-hidden />
+            <span>Enter 换行 · 点右侧 ↑ 发送</span>
+            <button
+              type="button"
+              onClick={dismissEnterHint}
+              aria-label="关闭换行提示"
+              data-testid="chat-enter-hint-close"
+              className="-my-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full hover:bg-chat-line/70"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
         {replyToId && (
           <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-full bg-chat-pill px-3 py-1.5 text-xs text-chat-pill-fg shadow-sm">
             <span className="flex-1 truncate">正在回复这条消息…</span>
@@ -4130,7 +4343,9 @@ export function ChatPage() {
               <button
                 type="button"
                 onClick={() => void send()}
-                aria-label="发送"
+                // R10：按钮只画一个 ↑，补上可达名称/悬停说明，呼应 Enter 提示里的「点右侧 ↑ 发送」
+                aria-label="发送（↑）"
+                title="发送（↑）"
                 data-testid="chat-send"
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-chat-line bg-chat-me text-chat-me-fg shadow-md transition active:scale-95"
               >
@@ -4311,9 +4526,14 @@ export function ChatPage() {
                   />
                   {/* 对白风格入口在顶栏汉堡右边（chat-style-pill），这里不再重复 */}
                 </div>
-                <p className="mt-3 text-center text-[11px] text-chat-meta">
-                  表情包可继续导入 · 长按可管理 · 工具架在最后一格
-                </p>
+                {/* R10：底部说明由常驻改为「首次打开 + 面板时显示一次」——首次打开看到，该次关闭面板时写
+                    localStorage `blueberry.attachHintSeen`='1' 并隐藏，之后不再出现；面板功能/网格/11 个 attach-* 不变。
+                    testid 用 chat-attach-hint（刻意不用 attach- 前缀，免得按 `[data-testid^="attach-"]` 数按钮时多算一个）。 */}
+                {attachHintVisible && (
+                  <p data-testid="chat-attach-hint" className="mt-3 text-center text-[11px] text-chat-meta">
+                    表情包可继续导入 · 长按可管理 · 工具架在最后一格
+                  </p>
+                )}
               </div>
             ) : stickerOpen ? (
               <Suspense fallback={null}>

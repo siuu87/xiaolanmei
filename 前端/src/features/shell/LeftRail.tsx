@@ -54,11 +54,15 @@ function prefetch(to: string) {
   void PREFETCH[to]();
 }
 
-/** 条目外框：图标在上、小字在下（沿用原底部导航的排版与配色，只换了位置与方向） */
+/**
+ * 条目外框：图标在上、小字在下（沿用原底部导航的排版与配色，只换了位置与方向）。
+ * 2026-12-21 体验修复轮：抽屉 56→64px、标签 8.5→11px、条目 46→50px 高；
+ * 加一层很淡的 hover 底色与 focus-visible 描边（纯图标+小字的 56px 竖栏既难点也难认）。
+ */
 const ITEM_CLS =
-  'group relative flex h-[46px] w-full shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 transition-colors duration-200 active:scale-95';
+  'group relative flex h-[50px] w-full shrink-0 flex-col items-center justify-center gap-[3px] rounded-[14px] px-0.5 transition-colors duration-200 hover:bg-foreground/[0.045] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 active:scale-95';
 const toneCls = (active: boolean) =>
-  active ? 'text-foreground' : 'text-muted-foreground/55 hover:text-foreground/80';
+  active ? 'text-foreground' : 'text-muted-foreground/65 hover:text-foreground';
 
 /**
  * 活跃条目的「页面反尖角」：原底部导航的 `nav-page-peak`（页面底色从导航上沿垂下来一个
@@ -140,14 +144,19 @@ function ToolItem({
       {...data}
       className={cn(
         ITEM_CLS,
-        active ? (accent ? 'text-chat-accent' : 'text-foreground') : 'text-muted-foreground/55 hover:text-foreground/80',
+        active ? (accent ? 'text-chat-accent' : 'text-foreground') : 'text-muted-foreground/65 hover:text-foreground',
       )}
     >
       <span className="relative flex items-center justify-center">
         {icon}
         {extra}
       </span>
-      <span className={cn('text-[8.5px] tracking-[0.1em]', active && 'font-semibold')}>{label}</span>
+      <span
+        data-rail-label=""
+        className={cn('text-[11px] font-medium leading-none tracking-[0.04em]', active && 'font-semibold')}
+      >
+        {label}
+      </span>
     </button>
   );
 }
@@ -156,8 +165,10 @@ function ToolItem({
  * 左侧抽屉导航（2026-12-19，参考图改版；同日二次改版为「汉堡按钮 + 弹出侧边栏」；
  * **2026-12-20 侧栏分区改版**：相似功能合并 + 分区留白，不再把所有入口堆成一列）
  *
- * 常驻竖栏会和内部页面抢宽度（页面不是按 56px 侧栏设计的），所以默认收起、页面占满全宽：
- *  - 左上角一个 ☰ 汉堡按钮（`rail-toggle`，fixed，38×38 圆角按钮），点一下滑出 56px 抽屉（覆盖在页面上）；
+ * 常驻竖栏会和内部页面抢宽度（页面不是按 64px 侧栏设计的），所以默认收起、页面占满全宽：
+ *  - 左上角一个 ☰ 汉堡按钮（`rail-toggle`，fixed，38×38 圆角按钮），点一下滑出 64px 抽屉（覆盖在页面上）；
+ *    2026-12-21 体验修复轮：抽屉 56→64px（`--rail-w-px`，与 index.css 的 `.rail-inset` 避让同一份宽度）、
+ *    标签 8.5→11px、条目 46→50px；☰ 在 64px 抽屉里水平居中（left 10→13，top/尺寸/行为不变）。
  *  - 点抽屉外的任何地方（透明遮罩）/ 再点一下 ☰ / 按 Esc / 点任一导航或工具 / 切路由 → 自动收起；
  *  - 抽屉内分三区（视觉上留空 + 细线分隔，不再全堆在一起）：
  *      1. 顶部「导航区」：聊天 `/chat`、小屋 `/home`、拾光 `/together`、ST `/tavern`（带 aria-current 与尖角）；
@@ -272,7 +283,7 @@ export function LeftRail() {
         title="导航菜单"
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          'fixed left-[10px] top-[calc(var(--safe-t,0px)+8px)] flex h-[38px] w-[38px] items-center justify-center rounded-[12px] border border-[var(--cal-line)]/80 text-muted-foreground shadow-md transition-[color,transform] duration-200 hover:text-foreground active:scale-95',
+          'fixed left-[13px] top-[calc(var(--safe-t,0px)+8px)] flex h-[38px] w-[38px] items-center justify-center rounded-[12px] border border-[var(--cal-line)]/80 text-muted-foreground shadow-md transition-[color,transform] duration-200 hover:text-foreground active:scale-95',
           open ? 'z-[1106]' : 'z-[1102]',
         )}
         style={{
@@ -301,7 +312,7 @@ export function LeftRail() {
         aria-label="主导航"
         aria-hidden={!open}
         className={cn(
-          'fixed inset-y-0 left-0 z-[1105] flex w-[56px] flex-col items-center border-r border-[var(--cal-line)]/80 transition-transform duration-200 ease-out',
+          'fixed inset-y-0 left-0 z-[1105] flex w-[var(--rail-w-px,64px)] flex-col items-center border-r border-[var(--cal-line)]/80 transition-transform duration-200 ease-out',
           open ? 'translate-x-0' : '-translate-x-full',
         )}
         style={{
@@ -320,11 +331,11 @@ export function LeftRail() {
 
         {/* 可滚动区：导航区 + 工具区（底部固定区单独放在滚动区外，见下） */}
         <div
-          className="scrollbar-hide flex min-h-0 w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto px-1"
+          className="scrollbar-hide flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto px-1"
           onScroll={measure}
         >
           {/* ── 顶部「导航区」：页面级入口（2026-12-20：去掉「我的」，4 个主页面） ── */}
-          <div data-rail-section="nav" className="flex w-full shrink-0 flex-col items-center gap-0.5">
+          <div data-rail-section="nav" className="flex w-full shrink-0 flex-col items-center gap-1">
             {NAV.map((t) => {
               const active = isNavActive(t.to);
               return (
@@ -340,10 +351,18 @@ export function LeftRail() {
                   className={cn(ITEM_CLS, toneCls(active))}
                 >
                   <t.icon
-                    className={cn('transition-all duration-300', active ? 'h-[21px] w-[21px]' : 'h-[18px] w-[18px]')}
+                    className={cn('transition-all duration-300', active ? 'h-[22px] w-[22px]' : 'h-[20px] w-[20px]')}
                     strokeWidth={active ? 1.9 : 1.5}
                   />
-                  <span className={cn('text-[8.5px] tracking-[0.1em]', active && 'font-semibold')}>{t.label}</span>
+                  <span
+                    data-rail-label=""
+                    className={cn(
+                      'text-[11px] font-medium leading-none tracking-[0.04em]',
+                      active && 'font-semibold',
+                    )}
+                  >
+                    {t.label}
+                  </span>
                 </Link>
               );
             })}
@@ -353,10 +372,10 @@ export function LeftRail() {
           <span aria-hidden className="my-3 h-px w-7 shrink-0 rounded-full bg-[var(--cal-line)]/70" />
 
           {/* ── 中间「工具区」：搜索 / 工作台 / 日常·私密 / 专注（通话、清单→聊天「+」；线程、产出物→工作台） ── */}
-          <div data-rail-section="tools" className="flex w-full shrink-0 flex-col items-center gap-0.5">
+          <div data-rail-section="tools" className="flex w-full shrink-0 flex-col items-center gap-1">
             <ToolItem
               testid="chat-search"
-              icon={<Search className="h-[18px] w-[18px]" strokeWidth={1.7} />}
+              icon={<Search className="h-[19px] w-[19px]" strokeWidth={1.7} />}
               label="搜索"
               title="搜索记录"
               ariaLabel="搜索记录"
@@ -364,7 +383,7 @@ export function LeftRail() {
             />
             <ToolItem
               testid="chat-workbench"
-              icon={<Briefcase className="h-[18px] w-[18px]" strokeWidth={1.7} />}
+              icon={<Briefcase className="h-[19px] w-[19px]" strokeWidth={1.7} />}
               label="工作台"
               title="工作台"
               ariaLabel="工作台"
@@ -379,9 +398,9 @@ export function LeftRail() {
               testid="chat-mode-toggle"
               icon={
                 intimate ? (
-                  <Heart className="h-[18px] w-[18px] fill-current" strokeWidth={1.7} />
+                  <Heart className="h-[19px] w-[19px] fill-current" strokeWidth={1.7} />
                 ) : (
-                  <MessagesSquare className="h-[18px] w-[18px]" strokeWidth={1.7} />
+                  <MessagesSquare className="h-[19px] w-[19px]" strokeWidth={1.7} />
                 )
               }
               label={intimate ? '私密' : '日常'}
@@ -395,7 +414,7 @@ export function LeftRail() {
             />
             <ToolItem
               testid="chat-focus-toggle"
-              icon={<Target className="h-[18px] w-[18px]" strokeWidth={1.7} />}
+              icon={<Target className="h-[19px] w-[19px]" strokeWidth={1.7} />}
               label="专注"
               title={focus ? '专注中，点击回到日常' : '进入专注模式'}
               ariaLabel={focus ? '专注中，点击回到日常' : '进入专注模式'}
@@ -412,16 +431,20 @@ export function LeftRail() {
             模型选择 + 设置（设置替代原「我的」固定在侧栏最底下；/me 路由保留） ── */}
         <div
           data-rail-section="bottom"
-          className="mt-auto flex w-full shrink-0 flex-col items-center gap-0.5 border-t border-[var(--cal-line)]/70 px-1 pt-2"
+          className="mt-auto flex w-full shrink-0 flex-col items-center gap-1 border-t border-[var(--cal-line)]/70 px-1 pt-2"
         >
           {/* 模型：原顶栏 ModelPicker 小圆钮 → 抽屉条目（弹窗仍是同一个「模型切换」sheet；开弹窗前先收起抽屉） */}
-          <ModelPicker
-            variant="rail"
-            stationId={stationId}
-            model={model}
-            onChange={(sid, m) => setSelected(sid, m)}
-            onBeforeOpen={close}
-          />
+          {/* ModelPicker 在 features/chat 下（本轮写范围之外），rail 变体里还是旧的 46px / 8.5px 尺寸；
+              这里用父级任意变体把同一个按钮的外观对齐到新抽屉（不改它的 props / 交互 / testid）。 */}
+          <div className="w-full [&>button:hover]:bg-foreground/[0.045] [&>button:hover]:text-foreground [&>button>span]:text-[11px] [&>button>span]:font-medium [&>button>span]:leading-none [&>button>span]:tracking-[0.04em] [&>button]:h-[50px] [&>button]:gap-[3px] [&>button]:rounded-[14px] [&>button]:text-muted-foreground/65">
+            <ModelPicker
+              variant="rail"
+              stationId={stationId}
+              model={model}
+              onChange={(sid, m) => setSelected(sid, m)}
+              onBeforeOpen={close}
+            />
+          </div>
           {/* 设置：替代原「我的」固定在抽屉最底部；/settings 时高亮并带 aria-current（尖角指向这里） */}
           <Link
             to="/settings"
@@ -435,10 +458,18 @@ export function LeftRail() {
             className={cn(ITEM_CLS, toneCls(settingsActive))}
           >
             <Settings
-              className={cn('transition-all duration-300', settingsActive ? 'h-[21px] w-[21px]' : 'h-[18px] w-[18px]')}
+              className={cn('transition-all duration-300', settingsActive ? 'h-[22px] w-[22px]' : 'h-[20px] w-[20px]')}
               strokeWidth={settingsActive ? 1.9 : 1.5}
             />
-            <span className={cn('text-[8.5px] tracking-[0.1em]', settingsActive && 'font-semibold')}>设置</span>
+            <span
+              data-rail-label=""
+              className={cn(
+                'text-[11px] font-medium leading-none tracking-[0.04em]',
+                settingsActive && 'font-semibold',
+              )}
+            >
+              设置
+            </span>
           </Link>
         </div>
       </nav>

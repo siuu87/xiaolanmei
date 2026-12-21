@@ -147,7 +147,7 @@ export function TogetherPage() {
             <ArrowLeft className="h-4 w-4" />
           </button>
           <div className="absolute left-1/2 -translate-x-1/2 text-center">
-            <p className="eyebrow text-[9px] tracking-[0.38em]">MOMENTS</p>
+            <p className="eyebrow text-[9px] tracking-[0.38em]">TOGETHER</p>
             <h1 className="mt-1 text-[17px] font-medium tracking-[0.14em] text-foreground">拾光</h1>
           </div>
         </header>
