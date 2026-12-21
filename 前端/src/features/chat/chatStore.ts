@@ -42,6 +42,11 @@ export interface ChatMessage {
   status?: MessageStatus;
   images?: ChatImage[];
   sticker?: string; // 表情包贴图（emoji key；content 同步存 emoji 供模型理解）
+  /**
+   * R9 助手回复里的表情包贴图（0–2 个 key：内置=emoji，自定义=贴图 url）。
+   * 与 `sticker`（用户发的贴图消息）区分：这里挂在一条文字回复的末尾作为追加贴图气泡。
+   */
+  stickers?: string[];
   reasoning?: string; // 思考链：模型的推理内容（阶段 12），仅展示不回传模型
   createdAt?: number; // 发送时间戳（气泡上方时间戳）
   /**
@@ -99,6 +104,7 @@ export function uid(): string {
 interface MessageMeta {
   images?: { url: string; name?: string; mime?: string }[];
   sticker?: string;
+  stickers?: string[];
   reasoning?: string;
   quote?: ChatQuote;
   inner?: string;
@@ -152,9 +158,13 @@ function parseMeta(meta?: string | null): Omit<ChatMessage, 'id' | 'role' | 'con
               : {}),
           }
         : undefined;
+    const stickers = Array.isArray(obj.stickers)
+      ? obj.stickers.filter((s): s is string => typeof s === 'string' && !!s.trim()).map((s) => s.trim()).slice(0, 2)
+      : undefined;
     return {
       images,
       sticker: typeof obj.sticker === 'string' ? obj.sticker : undefined,
+      stickers: stickers && stickers.length ? stickers : undefined,
       reasoning: typeof obj.reasoning === 'string' ? obj.reasoning : undefined,
       // 2026-12-20：每条消息自己的对话模式；旧 meta 无字段 → undefined（渲染固定回退 daily）
       chatMode: obj.chatMode === 'intimate' ? 'intimate' : obj.chatMode === 'daily' ? 'daily' : undefined,
@@ -180,14 +190,20 @@ export function serializeMeta(msg: Partial<ChatMessage>): string | null {
       : undefined;
   const reasoning = msg.reasoning && msg.reasoning.trim() ? msg.reasoning : undefined;
   const inner = msg.inner && msg.inner.trim() ? msg.inner : undefined;
+  // R9：助手回复追加的贴图气泡（去空、最多 2 个；无值不写，旧数据完全不受影响）
+  const stickers = Array.isArray(msg.stickers)
+    ? msg.stickers.filter((s): s is string => typeof s === 'string' && !!s.trim()).map((s) => s.trim()).slice(0, 2)
+    : undefined;
+  const stickersOut = stickers && stickers.length ? stickers : undefined;
   // 2026-12-20：对话模式随消息 meta 落库（只认合法值，旧消息/未知值不写）
   const chatMode = msg.chatMode === 'intimate' ? 'intimate' : msg.chatMode === 'daily' ? 'daily' : undefined;
   const hasAny =
-    !!images || !!msg.sticker || !!reasoning || !!msg.quote || !!inner || !!msg.voiceMs || !!msg.voiceUrl || !!chatMode || !!msg.call || !!msg.gift || !!msg.task || !!msg.ticket;
+    !!images || !!msg.sticker || !!stickersOut || !!reasoning || !!msg.quote || !!inner || !!msg.voiceMs || !!msg.voiceUrl || !!chatMode || !!msg.call || !!msg.gift || !!msg.task || !!msg.ticket;
   if (!hasAny) return null;
   return JSON.stringify({
     ...(images ? { images } : {}),
     ...(msg.sticker ? { sticker: msg.sticker } : {}),
+    ...(stickersOut ? { stickers: stickersOut } : {}),
     ...(reasoning ? { reasoning } : {}),
     ...(chatMode ? { chatMode } : {}),
     ...(msg.quote ? { quote: msg.quote } : {}),

@@ -31,6 +31,48 @@ export function normPosition(v: unknown): StylePosition | null {
     : null;
 }
 
+/**
+ * R9（2026-12-21）：世界书 @深度（参考小手机 / SillyTavern）。
+ * - `injectAt='prompt'`：老行为，拼进 system prompt（按 position 前/中/后）；
+ * - `injectAt='depth'`：不拼 system，命中后按 depth 插入会话消息（聊天记录中 @深度）。
+ */
+export const STYLE_INJECT_ATS = ['prompt', 'depth'] as const;
+export type StyleInjectAt = (typeof STYLE_INJECT_ATS)[number];
+
+export const DEPTH_ROLES = ['system', 'user', 'assistant'] as const;
+export type DepthRole = (typeof DEPTH_ROLES)[number];
+
+export const DEPTH_MIN = 0;
+export const DEPTH_MAX = 20;
+export const DEPTH_MAX_ENTRIES = 8;
+export const DEPTH_MAX_CHARS = 6000;
+
+export function normInjectAt(v: unknown): StyleInjectAt | null {
+  return typeof v === 'string' && (STYLE_INJECT_ATS as readonly string[]).includes(v)
+    ? (v as StyleInjectAt)
+    : null;
+}
+
+export function normDepthRole(v: unknown): DepthRole | null {
+  return typeof v === 'string' && (DEPTH_ROLES as readonly string[]).includes(v) ? (v as DepthRole) : null;
+}
+
+/** 深度取整并 clamp 到 0–20；非数字回落默认 4 */
+export function normDepth(v: unknown): number {
+  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return 4;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 4;
+  return Math.min(DEPTH_MAX, Math.max(DEPTH_MIN, Math.round(n)));
+}
+
+/** 优先级取整；非数字回落默认 100 */
+export function normPriority(v: unknown): number {
+  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return 100;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 100;
+  return Math.min(1_000_000, Math.max(-1_000_000, Math.round(n)));
+}
+
 interface StyleRuleBody {
   name?: string;
   content?: string;
@@ -42,6 +84,20 @@ interface StyleRuleBody {
   constant?: boolean;
   caseSensitive?: boolean;
   scanDepth?: number;
+  injectAt?: string;
+  depth?: number;
+  depthRole?: string;
+  priority?: number;
+}
+
+/** 关键词 / 常驻 / 扫描深度命中判断（system 注入与 depth 注入共用同一套规则） */
+function ruleHits(r: { constant: boolean; keys: string; caseSensitive: boolean; scanDepth: number }, recentMessages: string[]): boolean {
+  const keys = splitKeys(r.keys);
+  if (r.constant || keys.length === 0) return true;
+  const depth = Math.min(Math.max(Number(r.scanDepth) || 6, 1), 30);
+  const recent = (recentMessages ?? []).slice(-depth).join('\n');
+  const haystack = r.caseSensitive ? recent : recent.toLowerCase();
+  return keys.some((k) => (r.caseSensitive ? haystack.includes(k) : haystack.includes(k.toLowerCase())));
 }
 
 /** 未删除的条目，按 sortOrder 升序（同序按创建时间兜底，与其它面板一致） */
@@ -71,17 +127,58 @@ export function enabledStyleRules(recentMessages: string[] = []): Record<StylePo
     // 剧目票单独导入的世界书只属于那张票的聊天：由 ticketSystemBlock 按 worldbookIds 注入，
     // 不能再走全局世界书开关，否则会泄漏到主聊天/其他剧目。
     if ((r.module || '').startsWith('剧目 · ')) continue;
-    const keys = splitKeys(r.keys);
-    if (!r.constant && keys.length > 0) {
-      const depth = Math.min(Math.max(Number(r.scanDepth) || 6, 1), 30);
-      const recent = (recentMessages ?? []).slice(-depth).join('\n');
-      const haystack = r.caseSensitive ? recent : recent.toLowerCase();
-      const hit = keys.some((k) => (r.caseSensitive ? haystack.includes(k) : haystack.includes(k.toLowerCase())));
-      if (!hit) continue;
-    }
+    // R9：@深度条目走聊天记录注入（见 enabledDepthStyleRules），不再拼进 system prompt。
+    if ((r.injectAt ?? 'prompt') === 'depth') continue;
+    if (!ruleHits(r, recentMessages ?? [])) continue;
     out[normPosition(r.position) ?? 'after'].push(r.content);
   }
   return out;
+}
+
+/** depth 注入的一条世界书（已按 priority / sortOrder 排序并完成条数与字数预算挑选） */
+export interface DepthStyleEntry {
+  id: string;
+  content: string;
+  depth: number;
+  depthRole: DepthRole;
+  priority: number;
+  sortOrder: number;
+}
+
+/**
+ * R9：命中且 `injectAt='depth'` 的**全局**世界书条目。
+ *
+ * 语义对齐小手机 / SillyTavern「聊天记录中 @深度」：
+ * - 过滤：启用中、非「剧目 · 」专属（剧目专属世界书暂不支持 @深度，仍由 ticketSystemBlock 按原样进 system）；
+ * - 命中：常驻 / keys 为空 / 关键词在最近 scanDepth 条里命中（与 system 世界书同一套规则）；
+ * - 挑选：按 priority 降序、sortOrder 升序（同序按创建时间），最多 8 条，内容总长 ≤ 6000 字；
+ *   超预算的跳过，继续看后面的；
+ * - 返回顺序即最终注入的先后顺序（priority 越大越先）。
+ */
+export function enabledDepthStyleRules(recentMessages: string[] = []): DepthStyleEntry[] {
+  const rows = liveRows()
+    .filter((r) => r.enabled)
+    .filter((r) => !(r.module || '').startsWith('剧目 · '))
+    .filter((r) => (r.injectAt ?? 'prompt') === 'depth')
+    .filter((r) => ruleHits(r, recentMessages ?? []))
+    .sort((a, b) => b.priority - a.priority || a.sortOrder - b.sortOrder || a.createdAt - b.createdAt);
+  const picked: DepthStyleEntry[] = [];
+  let total = 0;
+  for (const r of rows) {
+    if (picked.length >= DEPTH_MAX_ENTRIES) break;
+    const add = picked.length ? r.content.length + 2 : r.content.length;
+    if (total + add > DEPTH_MAX_CHARS) continue; // 超预算跳过，继续看后面的
+    picked.push({
+      id: r.id,
+      content: r.content,
+      depth: normDepth(r.depth),
+      depthRole: normDepthRole(r.depthRole) ?? 'system',
+      priority: r.priority,
+      sortOrder: r.sortOrder,
+    });
+    total += add;
+  }
+  return picked;
 }
 
 /** 关键词：逗号 / 顿号 / 换行分隔，去重去空 */
@@ -146,6 +243,10 @@ export async function styleRuleRoutes(app: FastifyInstance): Promise<void> {
       constant: r.constant,
       caseSensitive: r.caseSensitive,
       scanDepth: r.scanDepth,
+      injectAt: r.injectAt,
+      depth: r.depth,
+      depthRole: r.depthRole,
+      priority: r.priority,
       createdAt: r.createdAt,
     })),
   );
@@ -171,6 +272,11 @@ export async function styleRuleRoutes(app: FastifyInstance): Promise<void> {
         constant: body.constant ?? false,
         caseSensitive: body.caseSensitive ?? false,
         scanDepth: Math.min(Math.max(Number(body.scanDepth) || 6, 1), 30),
+        // R9：非法值回落默认（prompt / 4 / system / 100），保证旧调用方不受影响
+        injectAt: normInjectAt(body.injectAt) ?? 'prompt',
+        depth: normDepth(body.depth),
+        depthRole: normDepthRole(body.depthRole) ?? 'system',
+        priority: normPriority(body.priority),
         createdAt: ts,
         updatedAt: ts,
       })
@@ -200,6 +306,37 @@ export async function styleRuleRoutes(app: FastifyInstance): Promise<void> {
     if (body.constant !== undefined) set.constant = body.constant;
     if (body.caseSensitive !== undefined) set.caseSensitive = body.caseSensitive;
     if (body.scanDepth !== undefined) set.scanDepth = Math.min(Math.max(Number(body.scanDepth) || 6, 1), 30);
+    // R9：@深度字段（非法 injectAt / depthRole 直接 400，与 position 校验一致；数值取整并 clamp）
+    if (body.injectAt !== undefined) {
+      const a = normInjectAt(body.injectAt);
+      if (!a) {
+        reply.code(400).send({ message: 'injectAt 只能是 prompt / depth' });
+        return;
+      }
+      set.injectAt = a;
+    }
+    if (body.depthRole !== undefined) {
+      const r = normDepthRole(body.depthRole);
+      if (!r) {
+        reply.code(400).send({ message: 'depthRole 只能是 system / user / assistant' });
+        return;
+      }
+      set.depthRole = r;
+    }
+    if (body.depth !== undefined) {
+      if (typeof body.depth !== 'number' || !Number.isFinite(body.depth)) {
+        reply.code(400).send({ message: 'depth 需为 0–20 的数字' });
+        return;
+      }
+      set.depth = normDepth(body.depth);
+    }
+    if (body.priority !== undefined) {
+      if (typeof body.priority !== 'number' || !Number.isFinite(body.priority)) {
+        reply.code(400).send({ message: 'priority 需为数字' });
+        return;
+      }
+      set.priority = normPriority(body.priority);
+    }
 
     const result = db.update(styleRules).set(set).where(eq(styleRules.id, id)).run();
     if (result.changes === 0) {

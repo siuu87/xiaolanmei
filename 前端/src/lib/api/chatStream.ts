@@ -41,6 +41,8 @@ export interface StreamChatOptions {
   focus?: boolean;
   /** 本轮附带的文档（原文 + 页码/工作表），由后端注入系统上下文 */
   documents?: ChatDocument[];
+  /** R9 表情包：本轮可用的表情名字（内置 12 个 emoji + 自定义表情包的 name），后端据此注入提示词、模型用 `[表情:名字]` 点单 */
+  stickerNames?: string[];
   /** 剧目票聊天页：后端据此注入该票的设定与选中的世界书（记忆仍归主 AI） */
   ticketId?: string;
   /**
@@ -72,7 +74,7 @@ export interface StreamChatOptions {
  */
 export async function streamChat(
   messages: ChatPayloadMessage[],
-  { signal, conversationId, userMessageId, model, stationId, web, chatStyle, chatMode, longChat, collectionId, research, focus, documents, ticketId, intent, onDelta, onReasoning, onToolCall, onNeedsConfirm, onMemoAdded, onIncomingCall, onGiftSent, onTaskSent, onTicketSent, onDone, onError }: StreamChatOptions = {},
+  { signal, conversationId, userMessageId, model, stationId, web, chatStyle, chatMode, longChat, collectionId, research, focus, documents, stickerNames, ticketId, intent, onDelta, onReasoning, onToolCall, onNeedsConfirm, onMemoAdded, onIncomingCall, onGiftSent, onTaskSent, onTicketSent, onDone, onError }: StreamChatOptions = {},
 ): Promise<void> {
   let res: Response;
   try {
@@ -93,6 +95,7 @@ export async function streamChat(
         ...(research ? { research: true } : {}),
         ...(focus ? { focus: true } : {}),
         ...(documents && documents.length ? { documents } : {}),
+        ...(stickerNames && stickerNames.length ? { stickerNames } : {}),
         ...(ticketId ? { ticketId } : {}),
         ...(intent ? { intent } : {}),
       }),

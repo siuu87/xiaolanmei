@@ -95,6 +95,18 @@ export const styleRules = sqliteTable('style_rules', {
   caseSensitive: integer('case_sensitive', { mode: 'boolean' }).notNull().default(false),
   /** 关键词扫描最近 N 条消息，默认 6 */
   scanDepth: integer('scan_depth').notNull().default(6),
+  /**
+   * 注入位置（R9，2026-12-21，小手机/ST 式 @深度）：
+   * - `prompt`：拼进 system prompt（沿用 position 的 before/middle/after）
+   * - `depth`：不拼 system，按 depth 插入会话消息（聊天记录中 @深度）
+   */
+  injectAt: text('inject_at').notNull().default('prompt'), // prompt | depth
+  /** 深度：0 = 最后一条之后；1 = 最后一条之前；N = 倒数第 N 条之前（0–20） */
+  depth: integer('depth').notNull().default(4),
+  /** 深度注入消息的角色：system | user | assistant */
+  depthRole: text('depth_role').notNull().default('system'),
+  /** 优先级（越大越先；用于 depth 条目的排序与预算挑选） */
+  priority: integer('priority').notNull().default(100),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
   deletedAt: integer('deleted_at'),

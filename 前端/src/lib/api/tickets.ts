@@ -100,6 +100,8 @@ export interface ParseResult {
 export interface TicketMessageVersion {
   content: string;
   ticket?: TicketCard;
+  /** 这一版里助手发的表情包（R9）：内置 emoji 本身，或自定义表情包 name */
+  stickers?: string[];
 }
 
 export interface TicketMessage {
@@ -112,6 +114,8 @@ export interface TicketMessage {
     /** 重写产生的全部版本（含当前版），rewriteIndex 指向当前版 */
     rewrites?: TicketMessageVersion[];
     rewriteIndex?: number;
+    /** 这条消息里助手发的表情包（R9）：内置 emoji 本身，或自定义表情包 name */
+    stickers?: string[];
   } | null;
   createdAt: number;
 }

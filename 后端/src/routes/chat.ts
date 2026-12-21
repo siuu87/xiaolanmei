@@ -7,7 +7,7 @@ import { and, desc, eq, isNull, lt } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { tokenUsage, courses, ragDocuments, periodRecords, messages as messagesTable, gifts, tasks, conversations, ragCollections } from '../db/schema.js';
 import { newId, now } from '../utils/id.js';
-import { buildSystemPrompt } from './prompts.js';
+import { buildSystemPrompt, injectDepthWorldbook } from './prompts.js';
 import { chatModeBlock, normalizeChatMode, normalizeChatStyle, type ChatMode } from '../persona/chatStyle.js';
 import { FOCUS_NOTE, WORK_TASK_NOTE } from '../persona/focusMode.js';
 import { buildMemoryContext } from './memories.js';
@@ -156,6 +156,11 @@ interface ChatStreamBody {
    * 并在 systemPrompt 末尾追加「紧接上一条助手回复往下写」硬指令；其它值/不传 = 普通请求，行为不变。
    */
   intent?: 'continue';
+  /**
+   * R9（2026-12-21）：当前可用的表情包名字（内置 emoji + 自定义贴图 name）。
+   * 前端只在主聊/票聊都传；未传或为空时 system 里不出现【表情包】块（零噪音）。
+   */
+  stickerNames?: string[];
 }
 
 /** M1（2026-12-17）：POST /chat/draft（「帮我写一句」代笔）请求体 */
@@ -199,6 +204,26 @@ function cleanDraftText(raw: string): string {
     .trim();
   if (s.length > 500) s = s.slice(0, 500).trim();
   return s;
+}
+
+/**
+ * R9（2026-12-21）：表情包提示词块。只有前端真的传了可用表情名才出现；
+ * 名字顺序保持前端传入顺序（内置 emoji 在前、自定义贴图在后），去掉空/重复/换行。
+ */
+export function buildStickerPromptBlock(names: string[]): string {
+  const list: string[] = [];
+  for (const raw of Array.isArray(names) ? names : []) {
+    const n = String(raw ?? '')
+      .replace(/[\r\n]+/g, ' ')
+      .replace(/[\[\]]/g, '')
+      .trim();
+    if (n && !list.includes(n)) list.push(n);
+    if (list.length >= 60) break;
+  }
+  if (!list.length) return '';
+  return `【表情包】除了文字，你也可以在合适的时候发一张表情包（像微信里单独弹出的贴图）。
+可用名字：${list.join('、')}。
+规则：1) 只在气氛合适时发（撒娇/开心/无语/害羞/晚安/想逗对方…），不是每轮都发；2) 一次回复最多一张；3) 用 \`[表情:名字]\` 写出来，名字必须原样照抄上面的可用名字；4) 不要用表情标记代替文字，文字照常写；5) 不要解释这个标记。`;
 }
 
 /** 短对话模式（2026-10-28）：空心爱心 = 像发消息一样聊，不调工具；默认短句，复杂问题允许正常长文 */
@@ -548,6 +573,11 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     const ticketId = body.ticketId?.trim() || null;
     // M1（2026-12-17）：「继续写」——只对这个 intent 生效；其它值一律按普通请求处理。
     const intent = body.intent === 'continue' ? 'continue' : null;
+    // R9（2026-12-21）：可用表情包名字（内置 emoji + 自定义贴图）。没传就整块不出现。
+    const stickerNames = Array.isArray(body.stickerNames)
+      ? [...new Set(body.stickerNames.map((s) => (typeof s === 'string' ? s.trim() : '')).filter(Boolean))].slice(0, 60)
+      : [];
+    const stickerBlock = buildStickerPromptBlock(stickerNames);
 
     // M6（2026-12-19）：把 collectionId 当作「当前项目」。
     // - 传了 collectionId：projectId = collectionId；读该 collection 的 instructions（未删才生效）；
@@ -803,6 +833,8 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       convId != null && env.messageTimestamps
         ? '【消息时间戳】每条 user / assistant 消息开头的方括号里是那条消息的真实发送时间（CST）和距上一条的间隔，例如 [Tue 2026-08-11 17:32:10 CST · +9h 44m]。据此判断你们隔了多久、对方是不是在深夜或清晨说话；不要把时间戳原样复述给 TA。'
         : '',
+      // R9（2026-12-21）：表情包提示（只有前端传了可用名字才出现；放行为策略之前）
+      stickerBlock,
       // 行为策略放最后：整轮里优先级最高、最近读到的一段行为规范
       emotionPre?.strategyBlock ?? '',
       // M1（2026-12-17）：「继续写」硬指令只在本轮追加，放在 systemPrompt 最末尾；普通请求为空串。
@@ -826,6 +858,13 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       convId != null
         ? decorateMessages(finalMessages, { enabled: env.messageTimestamps })
         : finalMessages;
+    /**
+     * R9（2026-12-21）：世界书 @深度 注入。
+     * 在时间戳 patch 之后、真正发给模型之前，把 injectAt='depth' 且命中的条目按 depth
+     * 插进上下文消息里（不改库、不改 system、不给注入消息加时间戳）。
+     * depth 相对「上下文消息条数」：主聊=全部；票聊=最近 80 条（system 前缀不算）。
+     */
+    const modelMessages = injectDepthWorldbook(timedMessages, model, recentMessages, contextMessages.length);
 
     if (messages.length === 0) {
       reply.code(400).send({ code: 'invalid_request', message: 'messages 不能为空' });
@@ -1058,7 +1097,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       const result = await runAgentLoop({
         adapter,
         model,
-        messages: timedMessages,
+        messages: modelMessages,
         tools: defs,
         resolveTool,
         temperature,

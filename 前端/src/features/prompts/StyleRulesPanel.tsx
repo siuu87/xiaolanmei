@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Pencil, Trash2, ChevronUp, ChevronDown } from 'lucide-react';
+import { Plus, Pencil, Trash2, ChevronUp, ChevronDown, ChartColumn, TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
@@ -10,9 +10,25 @@ import {
   deleteStyleRule,
   STYLE_POSITIONS,
   POSITION_LABEL,
+  STYLE_DEPTH_ROLES,
+  INJECT_AT_LABEL,
+  DEPTH_ROLE_LABEL,
+  DEFAULT_DEPTH,
+  DEFAULT_PRIORITY,
+  DEPTH_MIN,
+  DEPTH_MAX,
   type StyleRuleDTO,
   type StylePosition,
+  type StyleInjectAt,
+  type StyleDepthRole,
 } from '@/lib/api/styleRules';
+import {
+  summarizeWorldbookUsage,
+  worldbookUsageWarnings,
+  formatWorldbookCharsWithUnit,
+  WORLDBOOK_DEPTH_MAX_ENTRIES,
+  WORLDBOOK_DEPTH_MAX_CHARS,
+} from '@/lib/worldbookUsage';
 import { WorldbookImport } from './WorldbookImport';
 
 /**
@@ -36,6 +52,26 @@ function asPosition(v: string): StylePosition {
   return (STYLE_POSITIONS as string[]).includes(v) ? (v as StylePosition) : 'after';
 }
 
+/** 旧后端 / 旧数据没有新字段时的兜底（默认 prompt / 4 / system / 100） */
+function asInjectAt(v: unknown): StyleInjectAt {
+  return v === 'depth' ? 'depth' : 'prompt';
+}
+
+function asDepthRole(v: unknown): StyleDepthRole {
+  return v === 'user' || v === 'assistant' ? v : 'system';
+}
+
+function clampDepth(v: unknown): number {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return DEFAULT_DEPTH;
+  return Math.min(DEPTH_MAX, Math.max(DEPTH_MIN, n));
+}
+
+function asPriority(v: unknown): number {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? n : DEFAULT_PRIORITY;
+}
+
 interface FormState {
   name: string;
   content: string;
@@ -46,6 +82,10 @@ interface FormState {
   constant: boolean;
   caseSensitive: boolean;
   scanDepth: number;
+  injectAt: StyleInjectAt;
+  depth: number;
+  depthRole: StyleDepthRole;
+  priority: number;
 }
 
 const EMPTY_FORM: FormState = {
@@ -58,6 +98,10 @@ const EMPTY_FORM: FormState = {
   constant: false,
   caseSensitive: false,
   scanDepth: 6,
+  injectAt: 'prompt',
+  depth: DEFAULT_DEPTH,
+  depthRole: 'system',
+  priority: DEFAULT_PRIORITY,
 };
 
 const inputCls =
@@ -109,6 +153,11 @@ export function StyleRulesPanel() {
 
   const groups = useMemo(() => groupByModule(rules), [rules]);
 
+  // R9-D 用量条 / 警告：只依赖 rules 引用；在表单里打字（form 状态变化）不会触发重算。
+  // 口径与后端一致（只算已启用；常驻 = constant 或关键词为空；@深度 每轮 8 条 / 6000 字）。
+  const usage = useMemo(() => summarizeWorldbookUsage(rules), [rules]);
+  const usageWarnings = useMemo(() => worldbookUsageWarnings(usage), [usage]);
+
   /** 已有模块名（去重、去掉空），给新增/编辑时做输入建议 */
   const moduleOptions = useMemo(() => {
     const set = new Set<string>();
@@ -131,6 +180,10 @@ export function StyleRulesPanel() {
       constant: r.constant,
       caseSensitive: r.caseSensitive,
       scanDepth: r.scanDepth,
+      injectAt: asInjectAt(r.injectAt),
+      depth: clampDepth(r.depth),
+      depthRole: asDepthRole(r.depthRole),
+      priority: asPriority(r.priority),
     });
     setEditingId(r.id);
   };
@@ -154,6 +207,10 @@ export function StyleRulesPanel() {
       constant: form.constant,
       caseSensitive: form.caseSensitive,
       scanDepth: form.scanDepth,
+      injectAt: form.injectAt,
+      depth: clampDepth(form.depth),
+      depthRole: form.depthRole,
+      priority: asPriority(form.priority),
     };
     try {
       if (editingId === 'new') {
@@ -233,7 +290,9 @@ export function StyleRulesPanel() {
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <CardTitle>世界书条目</CardTitle>
-              <CardDescription>加一条世界设定或说话方式，选它插在角色设定的前 / 中 / 后</CardDescription>
+              <CardDescription>
+                加一条世界设定或说话方式：插进系统提示词（前 / 中 / 后），或按深度插进聊天记录
+              </CardDescription>
             </div>
             <Button size="sm" onClick={startCreate} data-testid="style-add">
               <Plus className="h-4 w-4" /> 新增
@@ -241,6 +300,69 @@ export function StyleRulesPanel() {
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
+          {/* R9-D 用量条 + 提醒：只统计已启用条目；数字口径与后端注入预算一致 */}
+          {rules.length > 0 && (
+            <div className="min-w-0 space-y-2">
+              <div
+                data-testid="worldbook-usage"
+                title={`按 1 字 ≈ 1 token 粗估：系统提示词全部生效、关键词全部命中、深度条目全部选中时，每轮上限约 ${usage.tokenEstimate.toLocaleString('en-US')} token（仅估算，不是精确 tokenizer）`}
+                className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
+              >
+                <span className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground">
+                  <ChartColumn className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                  本页用量
+                </span>
+                <span className="min-w-0 break-words">
+                  已启用 <span className="font-semibold tabular-nums text-foreground">{usage.enabled}</span> 条
+                  {usage.enabled < usage.total ? (
+                    <span className="tabular-nums">（共 {usage.total} 条）</span>
+                  ) : null}
+                </span>
+                {usage.enabled === 0 ? (
+                  <span className="min-w-0 break-words">· 当前没有启用的条目，每轮不会带入任何世界书内容</span>
+                ) : (
+                  <>
+                    <span className="min-w-0 break-words">
+                      · 系统提示词约{' '}
+                      <span className="font-medium tabular-nums text-foreground">
+                        {formatWorldbookCharsWithUnit(usage.systemChars)}
+                      </span>
+                      （常驻 <span className="tabular-nums">{formatWorldbookCharsWithUnit(usage.alwaysChars)}</span> / 关键词{' '}
+                      <span className="tabular-nums">{formatWorldbookCharsWithUnit(usage.keywordChars)}</span>，共{' '}
+                      {usage.systemCount} 条）
+                    </span>
+                    <span className="min-w-0 break-words">
+                      · 深度 <span className="font-medium tabular-nums text-foreground">{usage.depthCount}</span> 条{' '}
+                      <span className="tabular-nums">{formatWorldbookCharsWithUnit(usage.depthChars)}</span>
+                      {usage.depthCount > 0
+                        ? `（每轮最多 ${WORLDBOOK_DEPTH_MAX_ENTRIES} 条 / ${WORLDBOOK_DEPTH_MAX_CHARS.toLocaleString('en-US')} 字）`
+                        : ''}
+                    </span>
+                    <span className="min-w-0 break-words">
+                      · 满命中上限约{' '}
+                      <span className="tabular-nums">{formatWorldbookCharsWithUnit(usage.tokenEstimate)}</span>（≈ token 粗估）
+                    </span>
+                  </>
+                )}
+              </div>
+              {usageWarnings.length > 0 && (
+                <div
+                  data-testid="worldbook-usage-warn"
+                  role="status"
+                  className="flex min-w-0 items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11.5px] leading-relaxed text-amber-800 dark:text-amber-200"
+                >
+                  <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <ul className="min-w-0 flex-1 list-disc space-y-1 pl-4 marker:text-amber-600/70 dark:marker:text-amber-300/70">
+                    {usageWarnings.map((w) => (
+                      <li key={w.kind} className="break-words">
+                        {w.text}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
           {rules.length === 0 ? (
             <p className="py-4 text-center text-sm text-muted-foreground">
               还没有条目，点「新增」加第一条吧。
@@ -271,21 +393,48 @@ export function StyleRulesPanel() {
                   </div>
                 </div>
                 <div className="space-y-2">
-                  {g.items.map((r, i) => (
+                  {g.items.map((r, i) => {
+                    const injectAt = asInjectAt(r.injectAt);
+                    const depth = clampDepth(r.depth);
+                    const depthRole = asDepthRole(r.depthRole);
+                    const priority = asPriority(r.priority);
+                    const pos = asPosition(r.position);
+                    return (
                     <div
                       key={r.id}
                       data-testid={`style-row-${i}`}
-                      data-position={asPosition(r.position)}
+                      data-position={pos}
+                      data-inject-at={injectAt}
+                      data-depth={depth}
+                      data-depth-role={depthRole}
+                      data-priority={priority}
                       className={cn('flex items-center gap-2 rounded-lg border p-3', !r.enabled && 'opacity-60')}
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <span className="truncate text-sm font-medium">{r.name}</span>
+                          {injectAt === 'depth' ? (
+                            <span
+                              data-testid={`style-row-${i}-depth`}
+                              data-depth={depth}
+                              data-depth-role={depthRole}
+                              className="shrink-0 rounded bg-indigo-500/10 px-1.5 py-0.5 text-[10px] text-indigo-600"
+                            >
+                              深度 {depth} · {DEPTH_ROLE_LABEL[depthRole]}角色
+                            </span>
+                          ) : (
+                            <span
+                              data-testid={`style-row-${i}-position`}
+                              className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                            >
+                              {SHORT[pos]} · {POSITION_LABEL[pos].split(' · ')[1]}
+                            </span>
+                          )}
                           <span
-                            data-testid={`style-row-${i}-position`}
+                            data-testid={`style-row-${i}-priority`}
                             className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
                           >
-                            {SHORT[asPosition(r.position)]} · {POSITION_LABEL[asPosition(r.position)].split(' · ')[1]}
+                            优先级 {priority}
                           </span>
                           {r.constant ? (
                             <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-600">
@@ -358,7 +507,8 @@ export function StyleRulesPanel() {
                         <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             ))
@@ -451,26 +601,114 @@ export function StyleRulesPanel() {
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium">插入位置</label>
-              <div className="flex flex-col gap-1.5" data-testid="style-positions">
-                {STYLE_POSITIONS.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => set('position', p)}
-                    aria-pressed={form.position === p}
-                    data-testid={`style-position-${p}`}
-                    className={cn(
-                      'rounded-lg px-3 py-1.5 text-left text-sm transition',
-                      form.position === p
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-muted/60 text-foreground/80 hover:bg-muted',
-                    )}
-                  >
-                    {POSITION_LABEL[p]}
-                  </button>
-                ))}
+              <label className="mb-1 block text-sm font-medium">注入位置</label>
+              <select
+                value={form.injectAt}
+                onChange={(e) => set('injectAt', asInjectAt(e.target.value))}
+                data-testid="srule-inject-at"
+                className={inputCls}
+              >
+                <option value="prompt">{INJECT_AT_LABEL.prompt}</option>
+                <option value="depth">{INJECT_AT_LABEL.depth}</option>
+              </select>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {form.injectAt === 'prompt'
+                  ? '拼进系统提示词（system），再按下面「插入位置」的前 / 中 / 后插进角色设定。'
+                  : '命中关键词时按深度插进聊天记录（对话消息），不再拼进系统提示词；下面「插入位置」的前 / 中 / 后不生效。'}
+              </p>
+            </div>
+
+            {form.injectAt === 'prompt' && (
+              <div>
+                <label className="mb-1 block text-sm font-medium">插入位置</label>
+                <div className="flex flex-col gap-1.5" data-testid="style-positions">
+                  {STYLE_POSITIONS.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => set('position', p)}
+                      aria-pressed={form.position === p}
+                      data-testid={`style-position-${p}`}
+                      className={cn(
+                        'rounded-lg px-3 py-1.5 text-left text-sm transition',
+                        form.position === p
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-muted/60 text-foreground/80 hover:bg-muted',
+                      )}
+                    >
+                      {POSITION_LABEL[p]}
+                    </button>
+                  ))}
+                </div>
               </div>
+            )}
+
+            <div
+              data-testid="srule-depth-fields"
+              data-active={form.injectAt === 'depth'}
+              className={cn(
+                'space-y-3 rounded-xl border p-3 transition',
+                form.injectAt === 'depth' ? 'bg-muted/30' : 'bg-muted/10 opacity-70',
+              )}
+            >
+              <div className="flex flex-wrap items-start gap-3">
+                <div>
+                  <label className="mb-1 block text-sm font-medium">深度</label>
+                  <input
+                    type="number"
+                    min={DEPTH_MIN}
+                    max={DEPTH_MAX}
+                    step={1}
+                    value={form.depth}
+                    disabled={form.injectAt !== 'depth'}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onChange={(e) => set('depth', e.target.value === '' ? DEPTH_MIN : clampDepth(Number(e.target.value)))}
+                    data-testid="srule-depth"
+                    className="w-24 rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
+                  />
+                  <p className="mt-1 max-w-[15rem] text-xs leading-relaxed text-muted-foreground">
+                    0–20：0 = 最后一条之后，1 = 最后一条之前，4 = 倒数第 4 条之前；越大越靠前。
+                  </p>
+                </div>
+                <div>
+                  <label className="mb-1 block text-sm font-medium">角色</label>
+                  <select
+                    value={form.depthRole}
+                    disabled={form.injectAt !== 'depth'}
+                    onChange={(e) => set('depthRole', asDepthRole(e.target.value))}
+                    data-testid="srule-depth-role"
+                    className="w-28 rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {STYLE_DEPTH_ROLES.map((role) => (
+                      <option key={role} value={role}>
+                        {DEPTH_ROLE_LABEL[role]}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    注入消息以谁的身份出现（系统 / 用户 / 助手）。
+                  </p>
+                </div>
+              </div>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                只有「注入位置」选「聊天记录中（按深度）」时这组才生效；系统提示词模式不看深度和角色。
+              </p>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-sm font-medium">优先级</label>
+              <input
+                type="number"
+                step={1}
+                value={form.priority}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => set('priority', e.target.value === '' ? 0 : asPriority(Number(e.target.value)))}
+                data-testid="srule-priority"
+                className="w-24 rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+              />
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                数字越大越先（默认 100）；深度注入按优先级从高到低挑（最多 8 条、总长 ≤ 6000 字）；系统提示词注入仍按位置与排序。
+              </p>
             </div>
 
             <div>

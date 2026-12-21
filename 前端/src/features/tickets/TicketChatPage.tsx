@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowDown,
   ArrowLeft,
@@ -22,7 +22,7 @@ import { useBack } from '@/lib/navigateBack';
 import { useAppStore } from '@/stores/appStore';
 import { useProfileStore } from '@/stores/profileStore';
 import { streamChat } from '@/lib/api/chatStream';
-import { extractMemories, listMemories } from '@/lib/api/memories';
+import { extractMemories } from '@/lib/api/memories';
 import {
   applyFinalize,
   clearTicketMessages,
@@ -42,11 +42,162 @@ import {
   type TicketMessageVersion,
 } from '@/lib/api/tickets';
 import { cn } from '@/lib/utils';
+import { STICKERS, resolveSticker } from '@/features/chat/stickers';
+import { useStickerStore } from '@/stores/stickerStore';
+import {
+  collectStickerNames,
+  createReplyPacer,
+  isPacingEnabled,
+  maskStickerDirectives,
+  nextBubbleGap,
+  nextFirstDelay,
+  resolveStickerKey,
+  stripStickerDirectives,
+} from '@/features/chat/replyFx';
 import { ChatTicketCard } from './ChatTicketCard';
-import { MemoryReceipt } from '@/features/memory/MemoryReceipt';
 
 /** 重写版本上限（M4 A1）：只保留最近 8 版，超出的丢最旧并调整 rewriteIndex */
 const MAX_REWRITE_VERSIONS = 8;
+
+/**
+ * R9-A 票聊表情包（2026-12-21）：
+ * 后端票聊消息 `content` 必填非空，所以「纯贴图回复」清洗后文本为空时落这个占位；
+ * 渲染时 assistant 带 meta.stickers 且正文等于占位 → 只显示贴图气泡，不显示占位文字。
+ */
+const TICKET_STICKER_ONLY_CONTENT = '[表情]';
+
+/** R9-B 节奏展示态里「尚未落库的末尾 pending 行」的 key（消息行用各自消息 id） */
+const STREAMING_PACED_KEY = '__streaming__';
+
+/** R9-A：把 `[表情:名字]` 解析成贴图 key（内置 emoji 优先，其次自定义表情包按名字忽略大小写）。 */
+function resolveTicketSticker(name: string): string | null {
+  return resolveStickerKey(name, STICKERS, useStickerStore.getState().stickers);
+}
+
+/** R9-A：meta.stickers 规整（去空、最多 2），兼容旧数据 / 脏数据 */
+function cleanStickerKeys(list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+    .slice(0, 2);
+}
+
+/**
+ * R9-A 票聊贴图气泡：key 可以是内置 emoji（渲染本地贴图，缺图回退 emoji 字符），
+ * 也可以是自定义表情包的 url（直接显示）。data-sticker-key 给 QA 断言用。
+ */
+function TicketStickerBubble({ stickerKey }: { stickerKey: string }) {
+  const img = resolveSticker(stickerKey);
+  return (
+    <div
+      data-testid="chat-sticker-bubble"
+      data-sticker-key={stickerKey}
+      data-role="assistant"
+      aria-label="表情包"
+      className="chat-sticker-bubble mt-1.5"
+    >
+      {img ? (
+        <img src={img} alt="表情" draggable={false} className="h-24 w-24 select-none object-contain" />
+      ) : (
+        <span className="text-6xl leading-none">{stickerKey}</span>
+      )}
+    </div>
+  );
+}
+
+/** R9-B 票聊节奏句柄：对 replyFx.createReplyPacer 的薄包装（票聊不拆条，固定单段）。 */
+interface TicketPacerHandle {
+  /** 流式增量：掩码后的当前整段文本（可能为空） */
+  push(raw: string): void;
+  /** 流结束：定稿文本/贴图，并推进「首条延迟 / 贴图 +1 gap」节奏；返回清洗结果 */
+  finish(raw: string): { text: string; stickers: string[] };
+  /** 等节奏把文本与贴图都揭示完（含贴图 gap）；dispose 后永不 resolve */
+  whenRevealed(): Promise<void>;
+  dispose(): void;
+}
+
+/**
+ * R9-B 票聊节奏包装（复用 replyFx.createReplyPacer）：
+ *  - 票聊保持「一条回复一行 ST 正文」不拆条：segments 始终只有一段（首条延迟后出现、随流增长）；
+ *  - 贴图：流结束后再 +1 个 gap 出现（纯贴图 = 首条延迟后出现）；
+ *  - onChange 把当前应显示的文本 / 贴图写进 paced 状态；snap.done 时 resolve whenRevealed。
+ */
+function createTicketPacer(opts: {
+  resolve: (name: string) => string | null | undefined;
+  onChange: (view: { text: string; stickers: string[] }) => void;
+}): TicketPacerHandle {
+  const startedAt = Date.now();
+  // 与 pacer 共用同一个随机数：firstDelay / gap 都可在外层复算，时间基准一致
+  const rnd = Math.random();
+  const random = () => rnd;
+  const firstAt = startedAt + nextFirstDelay(random);
+  const gap = nextBubbleGap(random);
+  let finalStickers: string[] = [];
+  let resolveRevealed: (() => void) | null = null;
+  const revealed = new Promise<void>((res) => {
+    resolveRevealed = res;
+  });
+  let stickerTimer: number | null = null;
+  let disposed = false;
+  const pacer = createReplyPacer({
+    random,
+    startedAt,
+    onChange: (snap) => {
+      if (disposed) return;
+      opts.onChange({ text: snap.bubbles[0] ?? '', stickers: snap.stickers ? finalStickers : [] });
+      if (snap.done) {
+        resolveRevealed?.();
+        resolveRevealed = null;
+      }
+    },
+  });
+  const update = (segments: string[], done: boolean, hasStickers: boolean) => {
+    if (disposed) return;
+    pacer.update({ segments, done, hasStickers });
+  };
+  return {
+    push(raw) {
+      const masked = maskStickerDirectives(raw);
+      update(masked ? [masked] : [], false, false);
+    },
+    finish(raw) {
+      const { text, stickers } = stripStickerDirectives(raw, opts.resolve);
+      finalStickers = stickers.slice(0, 2);
+      const finalSegs = text ? [text] : [];
+      const hasStickers = finalStickers.length > 0;
+      // 先把输入定稿成最终全文（不再增长）；此时若已过首条延迟，文字立即显示
+      update(finalSegs, false, false);
+      if (!hasStickers) {
+        update(finalSegs, true, false);
+      } else {
+        const endedAt = Date.now();
+        // 纯贴图：首条延迟后出现；有文字：文本可见（max(firstAt, endedAt)）后再 +1 gap
+        const stickerAt =
+          finalSegs.length === 0 ? Math.max(firstAt, endedAt) : Math.max(firstAt, endedAt) + gap;
+        const delay = Math.max(0, stickerAt - Date.now());
+        if (delay <= 0) {
+          update(finalSegs, true, true);
+        } else {
+          if (stickerTimer != null) window.clearTimeout(stickerTimer);
+          stickerTimer = window.setTimeout(() => {
+            stickerTimer = null;
+            update(finalSegs, true, true);
+          }, delay);
+        }
+      }
+      return { text, stickers: finalStickers };
+    },
+    whenRevealed: () => revealed,
+    dispose() {
+      disposed = true;
+      if (stickerTimer != null) {
+        window.clearTimeout(stickerTimer);
+        stickerTimer = null;
+      }
+      pacer.dispose();
+    },
+  };
+}
 
 /**
  * 用户 `$` 小剧场指令：把开头的 `$` 染成金色（草图 f08 同款），其余字符原样。
@@ -106,16 +257,6 @@ function renderStContent(content: string): ReactNode[] {
   return nodes;
 }
 
-/** 续接卡（A4）摘要：压空白 / 去 `$` 开头 / 去简单 markdown 标记，截到 max 字加 `…` */
-function oneLineSummary(raw: string, max: number): string {
-  let s = (raw ?? '').replace(/\s+/g, ' ').trim();
-  s = s.replace(/^\$+\s*/, '');
-  s = s.replace(/[*_#>`~]/g, '');
-  s = s.replace(/\s+/g, ' ').trim();
-  if (!s) return '';
-  return s.length > max ? `${s.slice(0, max)}…` : s;
-}
-
 /** M9：时间戳 → `MM-DD HH:mm`（本地时区；缺省/非法返回 `--`） */
 function fmtMonthDayTime(ms: number | null | undefined): string {
   if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return '--';
@@ -129,67 +270,6 @@ function clipDiff(raw: string, max = 80): string {
   const s = (raw ?? '').replace(/\s+/g, ' ').trim();
   if (!s) return '';
   return s.length > max ? `${s.slice(0, max)}…` : s;
-}
-
-/**
- * A4「上次停在这里」续接卡（票聊）：草稿 + 最近 3 条各一句 + 「接着演」/关闭。
- * 只负责展示与回调；显示条件、关闭记忆在页面里算。点「接着演」不发送、不调模型、不写库。
- */
-function ContinueCard({
-  draft,
-  recent,
-  goLabel,
-  onGo,
-  onClose,
-}: {
-  draft: string;
-  recent: { who: string; text: string }[];
-  goLabel: string;
-  onGo: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <div
-      data-testid="continue-card"
-      className="mx-auto mb-4 w-full rounded-2xl border border-chat-line bg-surface px-3.5 py-3 text-left shadow-sm"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-[12px] font-semibold tracking-wide text-foreground">上次停在这里</p>
-        <button
-          type="button"
-          data-testid="continue-close"
-          aria-label="关闭"
-          title="关闭"
-          onClick={onClose}
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-surface-2 hover:text-foreground active:scale-95"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-      </div>
-      <div className="mt-2 space-y-1">
-        {draft && (
-          <p data-testid="continue-draft" className="break-words text-[11.5px] leading-relaxed text-foreground/85">
-            <span className="text-muted-foreground">没发完的半句：</span>
-            {draft}
-          </p>
-        )}
-        {recent.map((line, i) => (
-          <p key={i} className="break-words text-[11.5px] leading-relaxed text-muted-foreground">
-            <span className="text-foreground/70">{line.who}</span>：{line.text}
-          </p>
-        ))}
-      </div>
-      <button
-        type="button"
-        data-testid="continue-go"
-        onClick={onGo}
-        className="mt-2.5 inline-flex h-8 items-center gap-1 rounded-full bg-foreground px-3.5 text-[11.5px] font-medium text-background transition active:scale-95"
-      >
-        {goLabel}
-        <ArrowDown className="h-3 w-3" />
-      </button>
-    </div>
-  );
 }
 
 type MenuAnchor = { top: number; bottom: number; left: number; width: number } | null;
@@ -277,6 +357,7 @@ function TicketMessageRow({
   role,
   content,
   pending = false,
+  stickers,
   ticket,
   msgId,
   below,
@@ -288,6 +369,8 @@ function TicketMessageRow({
   role: 'user' | 'assistant';
   content: string;
   pending?: boolean;
+  /** R9-A：这条回复的贴图 key（内置 emoji / 自定义贴图 url，来自 meta.stickers / 版本 / 流式揭示）：渲染在正文下方 */
+  stickers?: string[];
   /** 这条回复递来的船票（meta.ticket，夜航船 v4）：渲染在正文下方 */
   ticket?: TicketCard;
   /** 传了 msgId 才挂长按 / 右键菜单（流式 pending 行不挂） */
@@ -301,6 +384,7 @@ function TicketMessageRow({
 }) {
   const { partnerAvatar, avatar } = useProfileStore();
   const isUser = role === 'user';
+  const stickerKeys = isUser ? [] : cleanStickerKeys(stickers);
   const textRef = useRef<HTMLDivElement>(null);
   const [lineWidth, setLineWidth] = useState(0);
 
@@ -398,6 +482,9 @@ function TicketMessageRow({
             <ChatTicketCard ticket={ticket} />
           </div>
         )}
+        {stickerKeys.map((key) => (
+          <TicketStickerBubble key={key} stickerKey={key} />
+        ))}
         {below}
       </div>
     </div>
@@ -413,13 +500,17 @@ function TicketMessageRow({
  * 长期记忆（memories / memo 工具）与主 AI 共用一套，所以这里聊出来的事会进主 AI 的记忆里。
  *
  * M4（2026-12-17）：补齐 A 组单手操作——长按菜单（继续写 / 重写留旧版 / 复制 / 删除单次 /
- * 删除之后）、失败重试 + clientId 幂等、A4「上次停在这里」续接卡。
+ * 删除之后）、失败重试 + clientId 幂等。
  * （2026-12-18 用户新指令「聊天不要帮写」：票聊不再提供「帮我写一句」代笔入口。）
+ * （2026-12-21 用户新要求：聊天记录里不再显示「上次停在这里」续接卡与任何「记住」回执；
+ * 自动提炼仍静默进行，进票聊默认滚到最后一条。）
+ * （2026-12-21 R9：票聊也接入助手表情包 `[表情:名字]`：请求带 stickerNames、流式掩码、
+ * 完成后清洗落 meta.stickers / 版本 stickers 并渲染贴图气泡；纯贴图回复因后端 content 必填落占位。
+ * 回复节奏：首条延迟 0.8–2.2s、流式单段增长、流结束后贴图再 +1 gap；`blueberry.pacing='off'` 旧行为。）
  */
 export function TicketChatPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const location = useLocation();
   // 2026-12-19 打磨二轮：票聊/无效票的「返回」深链兜底回夜航船（原先默认回 /chat）
   const back = useBack('/tickets');
   const theme = useAppStore((state) => state.theme);
@@ -428,8 +519,17 @@ export function TicketChatPage() {
   const [text, setText] = useState('');
   /** 新回复的流式文本（send / 继续写 / 重试重流）：显示在末尾 pending 行 */
   const [streaming, setStreaming] = useState('');
-  /** 重写的流式文本：原地替换被重写的那条消息行 */
-  const [rewriteStreaming, setRewriteStreaming] = useState<{ id: string; text: string } | null>(null);
+  /** 重写的流式文本：原地替换被重写的那条消息行（R9-A：收尾时带贴图，节奏关闭时立即显示） */
+  const [rewriteStreaming, setRewriteStreaming] = useState<{
+    id: string;
+    text: string;
+    stickers?: string[];
+  } | null>(null);
+  /**
+   * R9-B 节奏展示态：key = STREAMING_PACED_KEY（尚未落库的末尾 pending 行）或消息 id（重写中的行）。
+   * 非 null 时该行按这里的 text / stickers 显示；节奏全部揭示完 / 出错 / 中止后清空并回退到消息自身内容。
+   */
+  const [paced, setPaced] = useState<{ key: string; text: string; stickers: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   /** 当前 err 是否可「重试」（stream / 继续写 / 重写失败）；POST 用户消息失败走放回输入框，不显示重试 */
@@ -456,19 +556,6 @@ export function TicketChatPage() {
   const [summary, setSummary] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [draftReady, setDraftReady] = useState(false);
-  /** A4 续接卡：进入本页时已存在的消息 id 集合（本次会话新发/新生成的 id 不在里面 → 卡片自然消失） */
-  const [entryIds, setEntryIds] = useState<Set<string> | null>(null);
-  /** 已关闭续接卡的最后一条消息 id（localStorage 记忆；「接着演」只本地关） */
-  const [dismissedLastId, setDismissedLastId] = useState<string | null>(null);
-  /** M7：本次票聊里自动提炼写入的记忆回执（消息 id → 条目）；纯本地、不持久化 */
-  const [memoryReceipts, setMemoryReceipts] = useState<
-    Record<string, { id: string; content: string }[]>
-  >({});
-  /** M7：从开船页跳来时带上 openMemoryId → 回执显示为 scope="open"（仅本次操作后显示） */
-  const openReceiptId =
-    (location.state as { openMemoryId?: string } | null)?.openMemoryId ?? null;
-  /** M7：开船回执的记忆 id（确认记忆仍存在后展示；列表请求失败时先展示，避免误伤） */
-  const [openReceipt, setOpenReceipt] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -486,9 +573,6 @@ export function TicketChatPage() {
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
   /** 轻提示计时器 */
   const flashTimerRef = useRef<number | null>(null);
-  /** 续接卡基线：进入页面时的那批消息 id 只拍一次（按票 id） */
-  const entryTicketRef = useRef<string | null>(null);
-  const dismissedKey = `blueberry.continueCardDismissed.ticket-${id}`;
 
   const load = useCallback(async () => {
     setLoaded(false);
@@ -508,25 +592,10 @@ export function TicketChatPage() {
     return () => abortRef.current?.abort();
   }, [load]);
 
-  // M7：开船回执只在本次操作后显示（从开船页带 openMemoryId 跳来）；刷新后已忘掉则不再显示。
-  // 票卡回执由 ChatTicketCard 各自负责；这里不再展示当前票的 ticket-card 回执，避免与消息内票卡重复。
+  // R9-A：票聊也要能解析自定义表情包（`[表情:名字]` → 贴图 url）并随请求上报名字，进页面确保 store 已加载
   useEffect(() => {
-    if (!openReceiptId) {
-      setOpenReceipt(null);
-      return;
-    }
-    let alive = true;
-    void listMemories({ sources: ['ticket', 'theater'] })
-      .then((list) => {
-        if (alive) setOpenReceipt(list.some((m) => m.id === openReceiptId) ? openReceiptId : null);
-      })
-      .catch(() => {
-        if (alive) setOpenReceipt(openReceiptId);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [openReceiptId]);
+    if (!useStickerStore.getState().loaded) void useStickerStore.getState().load();
+  }, []);
 
   // 退出即暂停：没发出去的输入也留在本机，回来继续写（按票隔离）。
   // 切票时先收住写 effect，等新票草稿读完再放开，避免把上一张票的字写进新 key。
@@ -552,29 +621,6 @@ export function TicketChatPage() {
       /* ignore */
     }
   }, [id, text, draftReady]);
-
-  // 切票：续接卡基线 / 关闭记录按新票重来（基线等票和消息都加载完再拍）
-  useEffect(() => {
-    entryTicketRef.current = null;
-    setEntryIds(null);
-    try {
-      setDismissedLastId(localStorage.getItem(dismissedKey));
-    } catch {
-      setDismissedLastId(null);
-    }
-  }, [dismissedKey]);
-
-  useEffect(() => {
-    if (!loaded || !ticket || ticket.id !== id) return;
-    if (entryTicketRef.current === id) return;
-    entryTicketRef.current = id;
-    setEntryIds(new Set(messagesRef.current.map((m) => m.id)));
-    try {
-      setDismissedLastId(localStorage.getItem(dismissedKey));
-    } catch {
-      /* ignore */
-    }
-  }, [loaded, ticket, id, dismissedKey]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
@@ -610,7 +656,7 @@ export function TicketChatPage() {
    * 与主聊天 autoDigest 同款节流，但只记票聊里的对话。
    */
   const maybeExtractMemories = useCallback(
-    (all: TicketMessage[], receiptMsgId?: string) => {
+    (all: TicketMessage[]) => {
       memCountRef.current += 1;
       if (memCountRef.current % 3 !== 0) return;
       const recent = all.slice(-4);
@@ -619,17 +665,7 @@ export function TicketChatPage() {
       const text = recent
         .map((m) => `${m.role === 'user' ? '用户' : who}：${m.content}`)
         .join('\n');
-      void extractMemories(text)
-        .then((r) => {
-          const created = r?.created ?? [];
-          if (created.length && receiptMsgId) {
-            setMemoryReceipts((prev) => ({
-              ...prev,
-              [receiptMsgId]: created.map((c) => ({ id: c.id, content: c.content })),
-            }));
-          }
-        })
-        .catch(() => {});
+      void extractMemories(text).catch(() => {});
     },
     [ticket?.charName],
   );
@@ -759,6 +795,14 @@ export function TicketChatPage() {
     /** 本轮回复递来的船票（SSE ticket_sent）：结束时和短句一起进 meta.ticket（中止也带） */
     let ticketCard: TicketCard | undefined;
     let streamErr: string | null = null;
+    // R9-B：节奏开启时由 createTicketPacer 控制「首条延迟 → 单段增长 → 流结束后贴图 +1 gap」
+    const pacer = isPacingEnabled()
+      ? createTicketPacer({
+          resolve: resolveTicketSticker,
+          onChange: (view) => setPaced({ key: STREAMING_PACED_KEY, ...view }),
+        })
+      : null;
+    if (pacer) setPaced({ key: STREAMING_PACED_KEY, text: '', stickers: [] });
     try {
       await streamChat(
         // 长线小剧场：只带最近 80 条给模型，避免请求体无限增长；完整记录仍在 ticket_messages
@@ -766,11 +810,16 @@ export function TicketChatPage() {
         {
           ticketId: id,
           signal: controller.signal,
+          // R9-A：告诉模型当前可用表情名字（内置 + 自定义）
+          stickerNames: collectStickerNames(STICKERS, useStickerStore.getState().stickers),
           ...(opts.intent ? { intent: opts.intent } : {}),
           ...(opts.userMessageId ? { userMessageId: opts.userMessageId } : {}),
           onDelta: (delta) => {
             acc += delta;
-            setStreaming(acc);
+            // R9-A：流式展示层隐藏表情标记；落库/定稿以流结束后的 stripStickerDirectives 为准
+            const masked = maskStickerDirectives(acc);
+            setStreaming(masked);
+            pacer?.push(acc);
           },
           onTicketSent: (card) => {
             ticketCard = card;
@@ -782,19 +831,36 @@ export function TicketChatPage() {
         },
       );
       let appended = false;
-      if (acc.trim()) {
+      // R9-A：清洗表情指令 → 纯文本 + 最多 1 个贴图 key（未知名字只删标记不显示）
+      const { text: cleanText, stickers } = stripStickerDirectives(acc, resolveTicketSticker);
+      const stickerKeys = stickers.slice(0, 2);
+      // 纯贴图回复：票聊后端要求 content 非空 → 落占位，渲染时按 meta.stickers 隐藏占位文字
+      const savedContent =
+        stickerKeys.length > 0 && !cleanText.trim() ? TICKET_STICKER_ONLY_CONTENT : cleanText;
+      if (savedContent) {
         try {
-          const meta = ticketCard ? { ticket: ticketCard } : null;
-          const saved = await postTicketMessageWithMeta(id, 'assistant', acc, meta);
+          const meta: NonNullable<TicketMessage['meta']> | null =
+            ticketCard || stickerKeys.length
+              ? {
+                  ...(ticketCard ? { ticket: ticketCard } : {}),
+                  ...(stickerKeys.length ? { stickers: stickerKeys } : {}),
+                }
+              : null;
+          const saved = await postTicketMessageWithMeta(id, 'assistant', savedContent, meta);
           const savedMsg: TicketMessage = {
             id: saved.id,
             role: 'assistant',
-            content: acc,
+            content: savedContent,
             meta,
             createdAt: saved.createdAt,
           };
+          // R9-B：等节奏把文字/贴图揭示完再落列表，避免先闪现全文再跳变；离开页面中止或失败时不等待
+          if (pacer && !controller.signal.aborted && !streamErr) {
+            pacer.finish(acc);
+            await pacer.whenRevealed();
+          }
           setMessages((prev) => [...prev, savedMsg]);
-          maybeExtractMemories([...history, savedMsg], savedMsg.id);
+          maybeExtractMemories([...history, savedMsg]);
           appended = true;
         } catch (e) {
           // 正文生成好了但没存进库：保留 err，最后一条仍是 user → 重试会重新生成
@@ -822,6 +888,8 @@ export function TicketChatPage() {
         setRetryable(true);
       }
     } finally {
+      pacer?.dispose();
+      setPaced(null);
       setStreaming('');
       setBusy(false);
       if (abortRef.current === controller) abortRef.current = null;
@@ -929,6 +997,14 @@ export function TicketChatPage() {
     setRetryable(false);
     setBusy(true);
     setRewriteStreaming({ id: m.id, text: '' });
+    // R9-B：节奏开启时原地按「首条延迟 → 单段增长 → 流结束后贴图 +1 gap」揭示
+    const pacer = isPacingEnabled()
+      ? createTicketPacer({
+          resolve: resolveTicketSticker,
+          onChange: (view) => setPaced({ key: m.id, ...view }),
+        })
+      : null;
+    if (pacer) setPaced({ key: m.id, text: '', stickers: [] });
     let acc = '';
     let ticketCard: TicketCard | undefined;
     let streamErr: string | null = null;
@@ -940,9 +1016,14 @@ export function TicketChatPage() {
         {
           ticketId: id,
           signal: controller.signal,
+          // R9-A：重写也要把可用表情名字带给模型
+          stickerNames: collectStickerNames(STICKERS, useStickerStore.getState().stickers),
           onDelta: (delta) => {
             acc += delta;
-            setRewriteStreaming({ id: m.id, text: acc });
+            // R9-A：流式展示层隐藏表情标记；节奏开启时由 pacer 决定揭示时机
+            const masked = maskStickerDirectives(acc);
+            if (pacer) pacer.push(acc);
+            else setRewriteStreaming({ id: m.id, text: masked });
           },
           onTicketSent: (card) => {
             ticketCard = card;
@@ -964,23 +1045,36 @@ export function TicketChatPage() {
         setRetryable(true);
         return;
       }
-      if (!acc.trim()) {
+      // R9-A：清洗表情指令 → 纯文本 + 最多 1 个贴图 key（未知名字只删标记不显示）
+      const { text: cleanText, stickers } = stripStickerDirectives(acc, resolveTicketSticker);
+      const stickerKeys = stickers.slice(0, 2);
+      // 纯贴图回复：票聊后端要求 content 非空 → 落占位，渲染时按 stickers 隐藏占位文字
+      const savedContent =
+        stickerKeys.length > 0 && !cleanText.trim() ? TICKET_STICKER_ONLY_CONTENT : cleanText;
+      if (!savedContent) {
         setErr('这一轮没发出去');
         setRetryable(true);
         return;
       }
+      // 节奏关闭：收尾即现（定稿文本 + 贴图立即进流式行，PATCH 期间不闪旧内容）
+      if (!pacer) setRewriteStreaming({ id: m.id, text: cleanText, stickers: stickerKeys });
       const prevRewrites: TicketMessageVersion[] = Array.isArray(oldMeta?.rewrites) ? oldMeta.rewrites : [];
+      // R9-A：旧版保留自己的贴图；当前槽位对齐「重写前」时同步旧贴图（切版本时顶层 meta.stickers 跟着走）
+      const oldStickers = cleanStickerKeys(oldMeta?.stickers);
+      const oldVersion: TicketMessageVersion = {
+        content: oldContent,
+        ...(oldStickers.length ? { stickers: oldStickers } : {}),
+        ...(oldTicket ? { ticket: oldTicket } : {}),
+      };
       const newVersion: TicketMessageVersion = {
-        content: acc,
+        content: savedContent,
+        ...(stickerKeys.length ? { stickers: stickerKeys } : {}),
         ...(ticketCard ? { ticket: ticketCard } : {}),
       };
       let rewrites: TicketMessageVersion[];
       if (prevRewrites.length === 0) {
         // 首次重写：旧版 + 新版两版都在，rewriteIndex 指向新版
-        rewrites = [
-          { content: oldContent, ...(oldTicket ? { ticket: oldTicket } : {}) },
-          newVersion,
-        ];
+        rewrites = [oldVersion, newVersion];
       } else {
         // 已有旧版：先把当前槽位对齐成「重写前」的内容，再 push 新版；超上限丢最旧
         const curIdx =
@@ -989,9 +1083,7 @@ export function TicketChatPage() {
           oldMeta.rewriteIndex < prevRewrites.length
             ? oldMeta.rewriteIndex
             : prevRewrites.length - 1;
-        const base = prevRewrites.map((v, i) =>
-          i === curIdx ? { content: oldContent, ...(oldTicket ? { ticket: oldTicket } : {}) } : v,
-        );
+        const base = prevRewrites.map((v, i) => (i === curIdx ? oldVersion : v));
         rewrites = [...base, newVersion];
         if (rewrites.length > MAX_REWRITE_VERSIONS) {
           rewrites = rewrites.slice(rewrites.length - MAX_REWRITE_VERSIONS);
@@ -999,16 +1091,18 @@ export function TicketChatPage() {
       }
       const rewriteIndex = rewrites.length - 1;
       const curVersion = rewrites[rewriteIndex];
-      // 顶层 meta.ticket 同步当前版本：当前版有票就带，没有就去掉旧的
-      const { ticket: _oldTopTicket, ...restMeta } = oldMeta ?? {};
+      // 顶层 meta.ticket / meta.stickers 同步当前版本：当前版有就带，没有就去掉旧的
+      const { ticket: _oldTopTicket, stickers: _oldTopStickers, ...restMeta } = oldMeta ?? {};
+      const curStickers = cleanStickerKeys(curVersion.stickers);
       const meta: NonNullable<TicketMessage['meta']> = {
         ...restMeta,
         rewrites,
         rewriteIndex,
         ...(curVersion.ticket ? { ticket: curVersion.ticket } : {}),
+        ...(curStickers.length ? { stickers: curStickers } : {}),
       };
       try {
-        await patchTicketMessage(id, m.id, { content: acc, meta });
+        await patchTicketMessage(id, m.id, { content: savedContent, meta });
       } catch (e) {
         // 没落库就不动本地：旧内容原样还在，显示 err + 可重试
         if (!controller.signal.aborted) {
@@ -1017,7 +1111,12 @@ export function TicketChatPage() {
         }
         return;
       }
-      setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, content: acc, meta } : x)));
+      // R9-B：等节奏把文字/贴图揭示完再落列表，避免先闪现全文再跳变；中止/失败不等待
+      if (pacer && !controller.signal.aborted) {
+        pacer.finish(acc);
+        await pacer.whenRevealed();
+      }
+      setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, content: savedContent, meta } : x)));
       setErr('');
       setRetryable(false);
     } catch (e) {
@@ -1026,6 +1125,8 @@ export function TicketChatPage() {
         setRetryable(true);
       }
     } finally {
+      pacer?.dispose();
+      setPaced(null);
       setRewriteStreaming(null);
       setStreaming('');
       setBusy(false);
@@ -1064,12 +1165,15 @@ export function TicketChatPage() {
     const next = cur + dir;
     if (next < 0 || next >= rewrites.length) return;
     const target = rewrites[next];
-    const { ticket: _oldTopTicket, ...restMeta } = m.meta ?? {};
+    // R9-A：切版本时顶层 meta.ticket / meta.stickers 一起同步到目标版本（目标版没贴图就去掉旧的）
+    const { ticket: _oldTopTicket, stickers: _oldTopStickers, ...restMeta } = m.meta ?? {};
+    const targetStickers = cleanStickerKeys(target.stickers);
     const meta: NonNullable<TicketMessage['meta']> = {
       ...restMeta,
       rewrites,
       rewriteIndex: next,
       ...(target.ticket ? { ticket: target.ticket } : {}),
+      ...(targetStickers.length ? { stickers: targetStickers } : {}),
     };
     setSwitching(true);
     setErr('');
@@ -1238,58 +1342,8 @@ export function TicketChatPage() {
   const finishEmptyChat =
     !proposal && !finishBusy && ((messages.length === 0 && !streaming) || /还没有聊过/.test(finishErr));
 
-  /* ------------------------- A4 续接卡派生值 ------------------------- */
-
   const lastMsg = messages.length ? messages[messages.length - 1] : null;
   const menuMsg = menu ? (messages.find((m) => m.id === menu.id) ?? null) : null;
-  const draftValue = text.trim();
-  const draftSummary = oneLineSummary(text, 30);
-  const recentLines = messages
-    .slice(-3)
-    .map((m) => ({
-      who: m.role === 'user' ? '我' : ticket?.charName || 'TA',
-      text: oneLineSummary(m.content, 28),
-    }))
-    .filter((line) => line.text);
-  // 最后一条是否是「进入本页之后新发的/新生成的」：是 → 续接卡自然消失
-  const lastIsSessionNew = entryIds ? !entryIds.has(lastMsg?.id ?? '') : true;
-  const showContinue =
-    loaded &&
-    !!ticket &&
-    !busy &&
-    !streaming &&
-    !rewriteStreaming &&
-    !!lastMsg &&
-    !lastIsSessionNew &&
-    (!!draftValue || lastMsg.role === 'assistant') &&
-    dismissedLastId !== lastMsg.id;
-
-  /** 「接着演」：关掉卡 + 滚到底 + focus 输入框（不发送、不调模型、不写库） */
-  const onContinueGo = () => {
-    if (lastMsg) setDismissedLastId(lastMsg.id);
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-    inputRef.current?.focus();
-    window.requestAnimationFrame(() => {
-      const el = inputRef.current;
-      if (!el) return;
-      try {
-        el.setSelectionRange(el.value.length, el.value.length);
-      } catch {
-        /* ignore */
-      }
-    });
-  };
-
-  /** 关闭 ×：把最后一条 id 记进 localStorage，同一 lastMsgId 不再弹 */
-  const onContinueClose = () => {
-    if (!lastMsg) return;
-    setDismissedLastId(lastMsg.id);
-    try {
-      localStorage.setItem(dismissedKey, lastMsg.id);
-    } catch {
-      /* 隐身模式/存储不可用时仅本次会话关闭 */
-    }
-  };
 
   /* ------------------------- P2-10：无效票不渲染整页壳 ------------------------- */
 
@@ -1408,26 +1462,9 @@ export function TicketChatPage() {
         </div>
       )}
 
-      {/* M7：开船回执（从开船页跳来带 openMemoryId → scope="open"；票卡回执由 ChatTicketCard 各自负责） */}
-      {openReceipt && (
-        <div className="flex shrink-0 items-center gap-2 border-b bg-surface/70 px-3 py-1.5">
-          <MemoryReceipt scope="open" ids={[openReceipt]} />
-        </div>
-      )}
-
       <>
       {/* 消息流 */}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4">
-        {/* A4 续接卡：列表顶部；不改变默认滚到底部的行为 */}
-        {showContinue && lastMsg && (
-          <ContinueCard
-            draft={draftSummary}
-            recent={recentLines}
-            goLabel="接着演"
-            onGo={onContinueGo}
-            onClose={onContinueClose}
-          />
-        )}
         {messages.length === 0 && !streaming && (
           <div className="mx-auto mt-16 max-w-[260px] text-center">
             <p className="display text-[17px] text-foreground">{ticket?.title || '这出剧'}</p>
@@ -1442,6 +1479,9 @@ export function TicketChatPage() {
         <div className="space-y-5">
           {messages.map((m) => {
             const isRewriting = rewriteStreaming?.id === m.id;
+            // R9-B：正在流式 / 重写的行按节奏展示态渲染；其余行按自身持久化内容渲染
+            const pacedRow = paced && paced.key === m.id ? paced : null;
+            const isAssistant = m.role === 'assistant';
             const rewrites = m.meta?.rewrites;
             const versionCount = rewrites?.length ?? 0;
             const versionIndex = versionCount
@@ -1454,13 +1494,32 @@ export function TicketChatPage() {
             const currentVersion = versionCount && rewrites ? rewrites[versionIndex] : null;
             // 当前版本的票卡：有 rewrites 时以当前版本为准，否则兼容旧数据顶层 meta.ticket
             const card = currentVersion ? currentVersion.ticket : m.meta?.ticket;
+            // R9-A：贴图 keys 走「流式态（节奏 / 重写）→ 否则顶层 meta.stickers（已随当前版本同步）」
+            const frozenStickers = isAssistant ? cleanStickerKeys(m.meta?.stickers) : [];
+            const rowStickers = isRewriting
+              ? pacedRow
+                ? pacedRow.stickers
+                : (rewriteStreaming?.stickers ?? [])
+              : frozenStickers;
+            const rawRowContent = isRewriting
+              ? pacedRow
+                ? pacedRow.text
+                : (rewriteStreaming?.text ?? '')
+              : m.content;
+            // 纯贴图占位：assistant 带贴图且正文是占位 → 只显示贴图气泡，不显示占位文字
+            const rowContent =
+              isAssistant && rowStickers.length > 0 && rawRowContent.trim() === TICKET_STICKER_ONLY_CONTENT
+                ? ''
+                : rawRowContent;
+            const rowPending = isRewriting ? !rowContent && rowStickers.length === 0 : false;
             return (
               <TicketMessageRow
                 key={m.id}
                 msgId={m.id}
                 role={m.role}
-                content={isRewriting ? (rewriteStreaming?.text ?? '') : m.content}
-                pending={isRewriting && !rewriteStreaming?.text}
+                content={rowContent}
+                pending={rowPending}
+                stickers={rowStickers}
                 ticket={isRewriting ? undefined : card}
                 onPressStart={startPress}
                 onPressMove={movePress}
@@ -1503,15 +1562,6 @@ export function TicketChatPage() {
                           </button>
                         </div>
                       )}
-                      {/* M7：本次票聊自动提炼的记忆回执（挂在写入的那条 assistant 消息下） */}
-                      {(memoryReceipts[m.id]?.length ?? 0) > 0 && (
-                        <MemoryReceipt
-                          scope="ticket"
-                          ids={(memoryReceipts[m.id] ?? []).map((it) => it.id)}
-                          items={memoryReceipts[m.id] ?? []}
-                          className="mt-2"
-                        />
-                      )}
                     </>
                   ) : undefined
                 }
@@ -1519,9 +1569,22 @@ export function TicketChatPage() {
             );
           })}
           {/* 新回复 pending 行（send / 继续写 / 重试重流）；重写时原地流式，不额外加行 */}
-          {(streaming || (busy && !rewriteStreaming)) && (
-            <TicketMessageRow key="streaming" role="assistant" content={streaming} pending={!streaming} />
-          )}
+          {(streaming || (busy && !rewriteStreaming)) &&
+            (() => {
+              // R9-B：节奏开启时按 paced 显示（首条延迟内 Loader → 单段增长 → 贴图 +1 gap）；关闭时按旧行为直出 streaming
+              const pacedRow = paced && paced.key === STREAMING_PACED_KEY ? paced : null;
+              const rowContent = pacedRow ? pacedRow.text : streaming;
+              const rowStickers = pacedRow ? pacedRow.stickers : [];
+              return (
+                <TicketMessageRow
+                  key="streaming"
+                  role="assistant"
+                  content={rowContent}
+                  stickers={rowStickers}
+                  pending={!rowContent && rowStickers.length === 0}
+                />
+              );
+            })()}
         </div>
       </div>
 

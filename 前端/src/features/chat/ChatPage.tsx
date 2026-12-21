@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import {
@@ -99,7 +99,20 @@ import { InlineStamp } from './InlineStamp';
 import type { CallResult } from './CallOverlay';
 import { useCallSession, triggerIncomingCall } from './callSession';
 import { callStatusWord, type CallKind } from '@/lib/api/calls';
-import { resolveSticker } from './stickers';
+import { STICKERS, resolveSticker } from './stickers';
+import { useStickerStore } from '@/stores/stickerStore';
+import {
+  collectStickerNames,
+  createReplyPacer,
+  isLongReplyText,
+  isPacingEnabled,
+  maskStickerDirectives,
+  resolveStickerKey,
+  splitReplySegments,
+  stripStickerDirectives,
+  type ReplyPacer,
+  type ReplyPacingSnapshot,
+} from './replyFx';
 import { BottomSheet } from '@/components/BottomSheet';
 import { useGiftStore, type NewGift } from '@/features/gifts/giftStore';
 import { BOUQUET_PRESETS } from '@/features/gifts/bouquetPresets';
@@ -121,7 +134,6 @@ import { usePlayerStore } from '@/stores/playerStore';
 import { CodeBubble } from './CodeBubble';
 import { TodoReceiptSheet } from './TodoReceiptSheet';
 import { ChatTicketCard } from '@/features/tickets/ChatTicketCard';
-import { MemoryReceipt } from '@/features/memory/MemoryReceipt';
 import './chatTicket.css';
 import './chat-polish.css';
 
@@ -201,11 +213,10 @@ let extractCounter = 0;
 
 /**
  * 回复完成后的后台消化：模型提取记忆 + 到阈值时滚动摘要（fire-and-forget，失败静默）。
- * `onMemory`：本次提取真写入了记忆时回调（M7 回执）；触发时取路径最后一条 assistant 消息挂回执。
+ * 2026-12-21：聊天记录里不再显示「已记住 N 条」回执（用户要求记住类提示不要出现在聊天记录里），
+ * 这里只负责后台写入；写入的记忆仍可在记忆中心查看/管理。
  */
-function autoDigest(
-  onMemory?: (msgId: string, items: { id: string; content: string }[]) => void,
-): void {
+function autoDigest(): void {
   const conv = useChatStore.getState().conversation;
   if (!conv) return;
   const path = activePath(conv);
@@ -217,19 +228,7 @@ function autoDigest(
       const text = recent
         .map((m) => `${m.role === 'user' ? '用户' : '木星'}：${m.content}`)
         .join('\n');
-      const last = path[path.length - 1];
-      const receiptMsgId = last?.role === 'assistant' ? last.id : null;
-      void extractMemories(text)
-        .then((r) => {
-          const created = r?.created ?? [];
-          if (created.length && receiptMsgId && onMemory) {
-            onMemory(
-              receiptMsgId,
-              created.map((c) => ({ id: c.id, content: c.content })),
-            );
-          }
-        })
-        .catch(() => {});
+      void extractMemories(text).catch(() => {});
     }
   }
 
@@ -270,77 +269,6 @@ function saveDraft(key: string, value: string): void {
   } catch {
     /* ignore */
   }
-}
-
-/** A4 续接卡摘要：压空白 / 去 `$` 开头 / 去简单 markdown 标记，截到 max 字加 `…` */
-function oneLineSummary(raw: string, max: number): string {
-  let s = (raw ?? '').replace(/\s+/g, ' ').trim();
-  s = s.replace(/^\$+\s*/, '');
-  s = s.replace(/[*_#>`~]/g, '');
-  s = s.replace(/\s+/g, ' ').trim();
-  if (!s) return '';
-  return s.length > max ? `${s.slice(0, max)}…` : s;
-}
-
-/**
- * A4「上次停在这里」续接卡（主聊）：草稿 + 最近 3 条各一句 + 「接着聊」/关闭。
- * 只负责展示与回调；显示条件、关闭记忆在页面里算。点「接着聊」不发送、不调模型、不写库。
- */
-function ContinueCard({
-  draft,
-  recent,
-  goLabel,
-  onGo,
-  onClose,
-}: {
-  draft: string;
-  recent: { who: string; text: string }[];
-  goLabel: string;
-  onGo: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <div
-      data-testid="continue-card"
-      className="mx-auto mb-4 w-full rounded-2xl border border-chat-line bg-surface px-3.5 py-3 text-left shadow-sm"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-[12px] font-semibold tracking-wide text-foreground">上次停在这里</p>
-        <button
-          type="button"
-          data-testid="continue-close"
-          aria-label="关闭"
-          title="关闭"
-          onClick={onClose}
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-surface-2 hover:text-foreground active:scale-95"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-      </div>
-      <div className="mt-2 space-y-1">
-        {draft && (
-          <p data-testid="continue-draft" className="break-words text-[11.5px] leading-relaxed text-foreground/85">
-            <span className="text-muted-foreground">没发完的半句：</span>
-            {draft}
-          </p>
-        )}
-        {recent.map((line, i) => (
-          <p key={i} className="break-words text-[11.5px] leading-relaxed text-muted-foreground">
-            <span className="text-foreground/70">{line.who}</span>：{line.text}
-          </p>
-        ))}
-      </div>
-      <button
-        type="button"
-        data-testid="continue-go"
-        onClick={onGo}
-        className="mt-2.5 inline-flex h-8 items-center gap-1 rounded-full bg-foreground px-3.5 text-[11.5px] font-medium text-background transition active:scale-95"
-      >
-        {goLabel}
-        <ArrowDown className="h-3 w-3" />
-      </button>
-    </div>
-  );
 }
 
 /** 贴图气泡：显示大贴图，未知贴图回退为 emoji 字符 */
@@ -1234,16 +1162,6 @@ export function ChatPage() {
   const [thoughtReasoning, setThoughtReasoning] = useState<string | null>(null);
   /** 忌口 / 过敏档案（人设 + 备忘录动态解析，空 = 没配） */
   const dietProfile = useDietStore((s) => s.profile);
-  const [memoAdded, setMemoAdded] = useState<
-    Record<string, { id?: string; title: string; fromWho?: string; toWho?: string }[]>
-  >({});
-  /** M7：本次会话里新写入的记忆回执（消息 id → 条数）；纯本地、不持久化 */
-  const [memoryReceipts, setMemoryReceipts] = useState<
-    Record<string, { id: string; content: string }[]>
-  >({});
-  const onMemoryReceipt = (msgId: string, items: { id: string; content: string }[]) => {
-    setMemoryReceipts((prev) => ({ ...prev, [msgId]: items }));
-  };
   const abortRef = useRef<AbortController | null>(null);
   const streamMsgRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -1254,6 +1172,21 @@ export function ChatPage() {
   const fileDocRef = useRef<HTMLInputElement>(null);
   const pressTimerRef = useRef<number | null>(null);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
+  /**
+   * R9 回复节奏（pacing）：当前正在按节奏展示的助手消息 + 应显示的气泡/贴图快照。
+   * 只在 `blueberry.pacing !== 'off'` 且该条回复处于展示节奏中时非空；`done` 后清空，回退到 store 全文。
+   */
+  const [pacing, setPacing] = useState<(ReplyPacingSnapshot & { id: string }) | null>(null);
+  const pacerRef = useRef<{ id: string; pacer: ReplyPacer } | null>(null);
+  /** 停掉当前节奏控制器并清空快照（卸载 / 切会话 / 删消息 / 错误态 / 新回复开始时调用） */
+  const stopPacer = useCallback(() => {
+    const cur = pacerRef.current;
+    if (cur) {
+      cur.pacer.dispose();
+      pacerRef.current = null;
+    }
+    setPacing(null);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -1402,6 +1335,8 @@ export function ChatPage() {
   useEffect(
     () => () => {
       abortRef.current?.abort();
+      pacerRef.current?.pacer.dispose();
+      pacerRef.current = null;
     },
     [],
   );
@@ -1415,6 +1350,37 @@ export function ChatPage() {
   // 对白风格存在 localStorage，store 初始化时就已读好，这里不需要再拉一次
 
   const path = useMemo(() => (conversation ? activePath(conversation) : []), [conversation]);
+
+  /**
+   * R9 回复节奏：store 每次更新（content / status / stickers 变化）→ 重算这条回复的分段喂给 pacer。
+   *  - 分段：intimate 按空行；daily 非长回复按换行；长回复/代码/列表不拆（单气泡，首条延迟后照常流式增长）；
+   *  - 消息被删 / 切走 / 报错 / 挂上语音 → 立刻停掉节奏并清空快照；
+   *  - pacer 报告 done → 清空快照，渲染回退到 store 里的完整正文（视觉一致）。
+   */
+  useEffect(() => {
+    const cur = pacerRef.current;
+    if (!cur) return;
+    const pmsg = path.find((x) => x.id === cur.id);
+    if (!pmsg || pmsg.status === 'error' || pmsg.voiceMs) {
+      stopPacer();
+      return;
+    }
+    const masked = maskStickerDirectives(pmsg.content ?? '');
+    const mode = msgChatMode(pmsg);
+    const segments =
+      mode === 'intimate'
+        ? splitReplySegments(masked, 'intimate')
+        : isLongReplyText(masked)
+          ? masked.trim()
+            ? [masked]
+            : []
+          : splitReplySegments(masked, 'daily');
+    cur.pacer.update({
+      segments,
+      done: pmsg.status !== 'streaming',
+      hasStickers: !!pmsg.stickers?.length,
+    });
+  }, [path, stopPacer]);
 
   /* ---------------- 微信式引用：把「引用卡 ↔ 原消息」接起来（2026-12-20，task-48） ----------------
    * 发送时只把 `{ label: '谁：原文摘要' }` 存进消息里，并没有原消息 id。这里按 label 在当前
@@ -1501,45 +1467,66 @@ export function ChatPage() {
     quoteHitTimer.current = window.setTimeout(() => setQuoteHitId(null), 1400);
   }, []);
 
-  /* ---------------- A4 续接卡（主聊） ----------------
-   * 返回页面时：有草稿或最后一条是 assistant → 消息区顶部弹「上次停在这里」。
-   * 「进入本页时已存在的最后一条 id」作为基线：本次会话新发/新生成的 id 不在基线里，
-   * 卡片自然消失（发新消息后不再弹）。关闭 × 把 lastMsgId 记进 localStorage，同一 id 不再弹；
-   * 「接着聊」只本地关，不写库。 */
-  const lastMsg = path.length ? path[path.length - 1] : null;
-  const continueDismissedKey = `blueberry.continueCardDismissed.conv-${conversation?.id ?? 'new'}`;
-  const [continueDismissedId, setContinueDismissedId] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem(continueDismissedKey);
-    } catch {
-      return null;
-    }
-  });
-  const [continueEntryIds, setContinueEntryIds] = useState<Set<string> | null>(null);
-  const continueEntryRef = useRef<string | null>(null);
-  // 换会话：关闭记录按新会话读，基线重置
-  useEffect(() => {
-    continueEntryRef.current = null;
-    setContinueEntryIds(null);
-    try {
-      setContinueDismissedId(localStorage.getItem(continueDismissedKey));
-    } catch {
-      setContinueDismissedId(null);
-    }
-  }, [continueDismissedKey]);
-  // 会话加载完成后拍一次基线（进入页面时已存在的消息 id 集合）
-  useEffect(() => {
-    if (!loaded || !conversation) return;
-    if (continueEntryRef.current === conversation.id) return;
-    continueEntryRef.current = conversation.id;
-    setContinueEntryIds(new Set(path.map((m) => m.id)));
-    try {
-      setContinueDismissedId(localStorage.getItem(continueDismissedKey));
-    } catch {
-      /* ignore */
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, conversation, continueDismissedKey]);
+  /* ---------------- 进入聊天页：直接停在最后一条（2026-12-21） ----------------
+   * 用户要求：「默认界面显示在最后聊天的那一句，不要接着聊那个提示」。
+   * 原「上次停在这里 / 接着聊」续接卡整套删除；每次进入 /chat（含首次加载完成、从别的页面返回）
+   * 都用 useLayoutEffect 在浏览器绘制前直接贴到最后一条，避免先闪一下顶部再跳到底。
+   * 注意：ChatPage 在 AppLayout 里是常驻挂载的（非 /chat 时 display:none），所以不能只在
+   * loaded 变化时做一次——必须等 isChatView 为真、布局可见时再贴底。
+   * 之后的新消息/流式增长仍走下面的「平滑贴底（仅当原本就近底部时）」逻辑，不抢上翻阅读。 */
+  const conversationId = conversation?.id ?? null;
+  useLayoutEffect(() => {
+    if (!loaded || !conversationId || !isChatView) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    /* 2026-12-21 二修（qa-m7 C.4 实测：48 行长会话刷新后差 539px）：
+     * [data-msg-row] 用了 content-visibility:auto + contain-intrinsic-size:auto 96px，
+     * 屏幕外的行先按 96px 估算参与布局。第一次 scrollTop=scrollHeight 之后，视口附近的行
+     * 才按真实高度重排（长气泡/语音条 119~121px+），scrollHeight 变大而 scrollTop 留在旧值，
+     * 于是「贴底」变成差几百像素；旧的 180ms 一次、且只在 gap<240 时补的写法兜不住。
+     * 现在：进入后的头 ~1.8s 内逐帧钉在底部，直到连续几帧 gap≈0 布局稳定为止；
+     * 用户一旦自己滚轮/触摸/按键/点按，立即让出控制权（不再钉住）。 */
+    let raf = 0;
+    let cancelled = false;
+    let stableFrames = 0;
+    let lastPinnedTop = -1;
+    const startedAt = performance.now();
+    const pin = () => {
+      if (cancelled) return;
+      const cur = scrollRef.current;
+      if (!cur) return;
+      const maxTop = Math.max(0, cur.scrollHeight - cur.clientHeight);
+      cur.scrollTop = maxTop;
+      setAtBottom(true);
+      // 连续 4 帧 scrollHeight 不再变化且已贴底 → 认为布局稳定，停止逐帧钉底
+      if (maxTop === lastPinnedTop) stableFrames += 1;
+      else stableFrames = 0;
+      lastPinnedTop = maxTop;
+      const gap = cur.scrollHeight - cur.scrollTop - cur.clientHeight;
+      if (gap <= 2 && stableFrames >= 4) return;
+      if (performance.now() - startedAt > 1800) return;
+      raf = window.requestAnimationFrame(pin);
+    };
+    const release = () => {
+      cancelled = true;
+      if (raf) window.cancelAnimationFrame(raf);
+      raf = 0;
+    };
+    el.scrollTop = el.scrollHeight;
+    setAtBottom(true);
+    raf = window.requestAnimationFrame(pin);
+    el.addEventListener('wheel', release, { passive: true });
+    el.addEventListener('touchstart', release, { passive: true });
+    el.addEventListener('pointerdown', release, { passive: true });
+    el.addEventListener('keydown', release);
+    return () => {
+      release();
+      el.removeEventListener('wheel', release);
+      el.removeEventListener('touchstart', release);
+      el.removeEventListener('pointerdown', release);
+      el.removeEventListener('keydown', release);
+    };
+  }, [loaded, conversationId, isChatView]);
 
   /** 通话整屏中间那颗引用气泡：对方最后说的一句话（跳过通话卡那条占位文案） */
   const lastAssistantLine = useMemo(() => {
@@ -1602,43 +1589,6 @@ export function ChatPage() {
   const scrollToBottom = () => {
     setAtBottom(true);
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  };
-
-  /* ---------------- A4 续接卡派生值 / 行为 ---------------- */
-  const continueDraftText = input.trim();
-  const continueDraftSummary = oneLineSummary(input, 30);
-  const continueRecent = path
-    .slice(-3)
-    .map((m) => ({
-      who: m.role === 'user' ? '我' : displayName || 'TA',
-      text: oneLineSummary(m.content ?? '', 28),
-    }))
-    .filter((line) => line.text);
-  // 最后一条是否是「进入本页之后新发的/新生成的」：是 → 续接卡自然消失
-  const continueLastIsNew = continueEntryIds ? !continueEntryIds.has(lastMsg?.id ?? '') : true;
-  const showContinue =
-    loaded &&
-    !!lastMsg &&
-    !busy &&
-    lastMsg.status !== 'streaming' &&
-    !continueLastIsNew &&
-    (!!continueDraftText || lastMsg.role === 'assistant') &&
-    continueDismissedId !== lastMsg.id;
-  /** 「接着聊」：关掉卡 + 滚到底 + focus 输入框（不发送、不调模型、不写库） */
-  const onContinueGo = () => {
-    if (lastMsg) setContinueDismissedId(lastMsg.id);
-    scrollToBottom();
-    inputRef.current?.focus();
-  };
-  /** 关闭 ×：把最后一条 id 记进 localStorage，同一 lastMsgId 不再弹 */
-  const onContinueClose = () => {
-    if (!lastMsg) return;
-    setContinueDismissedId(lastMsg.id);
-    try {
-      localStorage.setItem(continueDismissedKey, lastMsg.id);
-    } catch {
-      /* 隐身模式/存储不可用时仅本次会话关闭 */
-    }
   };
 
   /**
@@ -1876,6 +1826,30 @@ export function ChatPage() {
     }
   };
 
+  /**
+   * R9 收尾：把助手消息当前正文清洗成纯文本 + 最多 1 个贴图 key 后落定（done / error 共用）。
+   *  - 落库 content 不再含 `[表情:…]` 指令；未知名字只删标记、不出贴图；
+   *  - stickers 随 meta 落库（空数组会覆盖旧值，重写/重试后不会残留上一版贴图）；
+   *  - TTS（attachVoiceReply）与自动消化读到的都是清洗后的正文。
+   */
+  const finalizeAssistantReply = async (
+    assistantId: string,
+    status: 'done' | 'error',
+    errorText?: string,
+  ) => {
+    const curMsg = useChatStore.getState().conversation?.messages.find((m) => m.id === assistantId);
+    if (!curMsg) return;
+    const custom = useStickerStore.getState().stickers;
+    const { text, stickers } = stripStickerDirectives(curMsg.content ?? '', (name) =>
+      resolveStickerKey(name, STICKERS, custom),
+    );
+    const content = errorText ? `${text ? `${text}\n\n` : ''}${errorText}` : text;
+    await finalizeMessage(
+      assistantId,
+      status === 'done' ? { content, stickers, status } : { content, status },
+    );
+  };
+
   /** 把一段录音转成文字并作为用户语音消息发出去，然后让助手用语音回复。 */
   const sendVoiceRecording = async (rec: VoiceRecording) => {
     if (busy || voiceBusy) return;
@@ -2032,6 +2006,23 @@ export function ChatPage() {
     const controller = new AbortController();
     abortRef.current = controller;
     streamMsgRef.current = assistantId;
+    // R9 回复节奏：本轮从进入 runStream 即开始计时（首条 800–2200ms）；pacing='off' 时不启用，保持旧行为直出流
+    stopPacer();
+    if (isPacingEnabled()) {
+      const pacer = createReplyPacer({
+        onChange: (snap) => {
+          if (pacerRef.current?.id !== assistantId) return;
+          if (snap.done) {
+            pacerRef.current?.pacer.dispose();
+            pacerRef.current = null;
+            setPacing(null);
+          } else {
+            setPacing({ ...snap, id: assistantId });
+          }
+        },
+      });
+      pacerRef.current = { id: assistantId, pacer };
+    }
     setToolStatus(null);
     // 新的一轮：清掉上一轮的工具进度（进度卡随本轮实时重建）
     setToolEvents([]);
@@ -2109,6 +2100,8 @@ export function ChatPage() {
         );
       });
     };
+    // R9 表情包：本轮可用的表情名字（内置 12 个 emoji + 自定义表情包 name）随请求带给后端
+    const stickerNames = collectStickerNames(STICKERS, useStickerStore.getState().stickers);
     await streamChat(payload, {
       signal: controller.signal,
       conversationId: convId,
@@ -2132,6 +2125,7 @@ export function ChatPage() {
       research: researchMode || undefined,
       // 本轮附件：后端注入系统上下文，带页码/工作表引用
       documents: documents?.length ? documents : undefined,
+      stickerNames,
       onDelta: (delta) => {
         touchStream();
         deltaBuf += delta;
@@ -2152,13 +2146,6 @@ export function ChatPage() {
           );
           return [...settled, { id: uid(), name, args, status: 'running' as const }];
         });
-      },
-      onMemoAdded: (id, title, fromWho, toWho) => {
-        touchStream();
-        setMemoAdded((prev) => ({
-          ...prev,
-          [assistantId]: [...(prev[assistantId] ?? []), { id, title, fromWho, toWho }],
-        }));
       },
       onIncomingCall: () => {
         touchStream();
@@ -2202,7 +2189,8 @@ export function ChatPage() {
         flushStream();
         setToolStatus(null);
         settleToolEvents(false);
-        void finalizeMessage(assistantId, { status: 'done' });
+        // R9：收尾前把 `[表情:名字]` 指令清洗掉，贴图 key 随 meta 落库
+        void finalizeAssistantReply(assistantId, 'done');
         refreshWorkAfterStream();
       },
       onError: (msg) => {
@@ -2210,9 +2198,7 @@ export function ChatPage() {
         flushStream();
         setToolStatus(null);
         settleToolEvents(true);
-        const cur = useChatStore.getState().conversation?.messages.find((m) => m.id === assistantId);
-        const content = (cur?.content ? cur.content + '\n\n' : '') + `⚠️ ${msg}`;
-        void finalizeMessage(assistantId, { content, status: 'error' });
+        void finalizeAssistantReply(assistantId, 'error', `⚠️ ${msg}`);
       },
     });
 
@@ -2229,14 +2215,11 @@ export function ChatPage() {
     // 看门狗超时：后端已随客户端断开而中止上游；把这条回复落成错误态（可点下方「重试」）
     if (idleTimedOut) {
       settleToolEvents(true);
-      const curIdle = useChatStore.getState().conversation?.messages.find((m) => m.id === assistantId);
-      const content =
-        (curIdle?.content ? curIdle.content + '\n\n' : '') + '⚠️ 等了很久没有回应，已自动停止（可点「重试」）';
-      await finalizeMessage(assistantId, { content, status: 'error' });
+      await finalizeAssistantReply(assistantId, 'error', '⚠️ 等了很久没有回应，已自动停止（可点「重试」）');
     }
     const cur = useChatStore.getState().conversation?.messages.find((m) => m.id === assistantId);
     if (cur?.status === 'streaming') {
-      await finalizeMessage(assistantId, { status: 'done' });
+      await finalizeAssistantReply(assistantId, 'done');
     }
     // 收尾兜底：流结束还没落定的工具调用统一标 done（错误路径已在 onError 里标 error）
     settleToolEvents(false);
@@ -2256,7 +2239,7 @@ export function ChatPage() {
     }
 
     // 阶段 6：回复完成后后台消化（提取记忆 + 到阈值滚动摘要）；M7：真写入时挂回执
-    autoDigest(onMemoryReceipt);
+    autoDigest();
   };
 
   // 生成回复：本地意图优先 → 模型流式。context 为模型所见线性历史（以 user 结尾）。
@@ -2357,7 +2340,8 @@ export function ChatPage() {
     // 复用 m：清掉旧错误文案与旧推理，回到 streaming（不新增节点）
     // 2026-12-20：重试沿用这条回复原本的模式（旧消息/无字段沿用父消息 → 都没有按 daily），不随当前全局模式变
     const replyMode: ChatMode = m.chatMode ?? (parentMsg ? msgChatMode(parentMsg) : 'daily');
-    await finalizeMessage(m.id, { content: '', reasoning: '', status: 'streaming', chatMode: replyMode });
+    // R9：重试清掉上一轮的贴图（否则新回复流式期间会先闪出旧贴图）
+    await finalizeMessage(m.id, { content: '', reasoning: '', status: 'streaming', chatMode: replyMode, stickers: [] });
 
     try {
       // 幂等补建父 user 消息（父是 assistant 时，即「继续写」失败的重试，父消息本就在库里，不用补）
@@ -2747,7 +2731,8 @@ export function ChatPage() {
   const stop = () => {
     abortRef.current?.abort();
     if (streamMsgRef.current) {
-      void finalizeMessage(streamMsgRef.current, { status: 'done' });
+      // R9：手动停止也走统一收尾（清洗表情指令 + 贴图落库）
+      void finalizeAssistantReply(streamMsgRef.current, 'done');
     }
     setToolStatus(null);
     setBusy(false);
@@ -3044,16 +3029,6 @@ export function ChatPage() {
               onArtifactOpen={(aid) => setArtifactDrawer({ openId: aid })}
             />
           )}
-          {/* A4 续接卡：消息列表顶部；不改变默认滚到底部的行为 */}
-          {showContinue && lastMsg && (
-            <ContinueCard
-              draft={continueDraftSummary}
-              recent={continueRecent}
-              goLabel="接着聊"
-              onGo={onContinueGo}
-              onClose={onContinueClose}
-            />
-          )}
           {path.map((m, i) => {
             // 跨天时在气泡之间插入居中日期分隔
             const prev = i > 0 ? path[i - 1] : null;
@@ -3089,29 +3064,35 @@ export function ChatPage() {
              * 只有 AI 文本消息才拆（用户消息、表情、语音、通话卡都不动），
              * 而且至少要两段才拆 —— 一段话拆成一个组没意义，还会多包一层 DOM。
              */
-            const isLongReply =
-              m.role === 'assistant' &&
-              ((m.content?.length ?? 0) > 140 ||
-                /(^|\n)\s*(?:#{1,3}\s|[-*•]\s|\d+[.、]\s)/.test(m.content ?? '') ||
-                /```/.test(m.content ?? ''));
+            /**
+             * R9 表情包 / 回复节奏的展示口径：
+             *  - maskedContent：流式期间先隐藏 `[表情:名字]` 指令（含末尾未收全的标记）；
+             *  - pacing 命中本条时，正文只显示节奏已放出的气泡（pacing.bubbles）；等待首条时为空；
+             *  - 定稿后 store 里的 content 已清洗、pacing 清空 → 直接显示完整正文。
+             */
+            const pacingActive = !!pacing && pacing.id === m.id;
+            const maskedContent =
+              m.role === 'assistant' && (m.status === 'streaming' || pacingActive)
+                ? maskStickerDirectives(m.content ?? '')
+                : (m.content ?? '');
+            const content = pacingActive
+              ? pacing.bubbles.join(msgMode === 'intimate' ? '\n\n' : '\n')
+              : maskedContent;
+            const isLongReply = m.role === 'assistant' && isLongReplyText(content);
             const bubbleSegs =
               m.role === 'assistant' && !isEditing && !m.voiceMs && !m.sticker
-                ? msgMode === 'intimate'
-                  ? m.content
-                      .split(/\n{2,}/)
-                      .map((s) => s.trim())
-                      .filter(Boolean)
-                  : !isLongReply
-                    ? m.content
-                        .split(/\n+/)
-                        .map((s) => s.trim())
-                        .filter(Boolean)
-                    : []
+                ? pacingActive
+                  ? pacing.bubbles
+                  : msgMode === 'intimate'
+                    ? splitReplySegments(content, 'intimate')
+                    : !isLongReply
+                      ? splitReplySegments(content, 'daily')
+                      : []
                 : [];
             const multiBubble = bubbleSegs.length > 1;
             const codeMessage =
               !isEditing && !m.gift && !m.task && !m.call && !m.sticker && !m.voiceMs && !(m.images?.length)
-                ? parseCodeMessage(m.content ?? '')
+                ? parseCodeMessage(content)
                 : null;
             /** 刚发出、正文还没到的 AI 消息：只留上方「{称呼}在想…」，不再给一个空气泡 */
             const waitingFirstToken =
@@ -3121,11 +3102,38 @@ export function ChatPage() {
              * 之前会留下一个空白的 [data-bubble] 空气泡；现在不留空气泡，改成一条「只想了没答上来」+ 重新生成。
              * 错误态（status=error）仍走下方 chat-retry，不在这里处理。
              */
+            /**
+             * R9 表情包：助手回复末尾追加的贴图气泡。
+             *  - 节奏中：`pacing.stickers` 为 true 才显示（文字全部出现后再晚 1 个 gap）；
+             *  - 非节奏：随 meta 一起显示（纯贴图回复没有文字气泡，只有贴图）；
+             *  - 用户贴图消息（m.sticker）/ 语音 / 编辑中不参与。
+             */
+            const stickerKeys =
+              m.role === 'assistant' && !m.sticker && !m.voiceMs && !isEditing ? (m.stickers ?? []) : [];
+            const pendingStickerKeys = pacingActive ? (pacing.stickers ? stickerKeys : []) : stickerKeys;
+            const showStickers = pendingStickerKeys.length > 0;
+            /** 带动画的贴图气泡组里同时要显示的文字气泡（代码卡另走 CodeBubble，不按行拆） */
+            const stickerTextSegs = showStickers
+              ? bubbleSegs.length
+                ? bubbleSegs
+                : !codeMessage && content.trim()
+                  ? [content]
+                  : []
+              : [];
+            /** 节奏等待首条（或纯贴图的延迟）期间：不渲染空气泡 / 空贴图组 */
+            const paceWaiting = pacingActive && pacing.bubbles.length === 0 && !showStickers;
+            /**
+             * 2026-12-20（真实 DeepSeek 测试发现）：流结束时模型只产出了思考、没给正文（content 为空）。
+             * 之前会留下一个空白的 [data-bubble] 空气泡；现在不留空气泡，改成一条「只想了没答上来」+ 重新生成。
+             * 错误态（status=error）仍走下方 chat-retry，不在这里处理。
+             * R9：只回了贴图（content 为空但有 stickers）不算「没答上来」，走贴图气泡而不是空态。
+             */
             const emptyFinished =
               m.role === 'assistant' &&
               m.status !== 'streaming' &&
               m.status !== 'error' &&
               !m.content?.trim() &&
+              !(m.stickers?.length) &&
               !!m.reasoning?.trim();
             /**
              * 设计稿：对方每条**消息组的第一条**上方都有「〉{称呼}想说」。
@@ -3159,7 +3167,14 @@ export function ChatPage() {
             const quoteHit = quoteHitId === m.id;
             /** 引用卡嵌在气泡内部顶部；礼物/任务/通话/代码卡/空气泡等非气泡形态仍挂 above 槽位 */
             const quoteInBubble =
-              !!m.quote && !m.gift && !m.task && !m.call && !waitingFirstToken && !emptyFinished && !codeMessage;
+              !!m.quote &&
+              !m.gift &&
+              !m.task &&
+              !m.call &&
+              !waitingFirstToken &&
+              !emptyFinished &&
+              !codeMessage &&
+              !(showStickers && !maskedContent.trim());
 
             return (
               <div
@@ -3201,7 +3216,7 @@ export function ChatPage() {
                       ) : null
                     }
                     label={senderLabel}
-                    stamp={needStamp && !waitingFirstToken ? <InlineStamp ts={m.createdAt} /> : null}
+                    stamp={needStamp && !waitingFirstToken && !paceWaiting ? <InlineStamp ts={m.createdAt} /> : null}
                     above={
                       quotingIds.length > 0 || (m.quote && !quoteInBubble) ? (
                         <>
@@ -3247,7 +3262,7 @@ export function ChatPage() {
                         ts={m.createdAt}
                         onClick={() => setCallDetail({ call: m.call!, ts: m.createdAt })}
                       />
-                    ) : waitingFirstToken ? null : emptyFinished ? (
+                    ) : waitingFirstToken || paceWaiting ? null : emptyFinished ? (
                       <div
                         data-testid="chat-empty-reply"
                         className="flex flex-wrap items-center gap-2 rounded-[18px] border border-dashed border-chat-line bg-chat-pill/60 px-3 py-2 text-[12px] text-chat-meta"
@@ -3263,6 +3278,50 @@ export function ChatPage() {
                           <RefreshCw className="h-3 w-3" />
                           重新生成
                         </button>
+                      </div>
+                    ) : showStickers ? (
+                      /* R9 表情包：助手回复末尾的贴图气泡，与文字气泡同组左对齐、逐条晚一个节奏出现。
+                         纯贴图回复（无文字）走这里：只有贴图气泡，不出现空气泡 / chat-empty-reply。 */
+                      <div className="flex min-w-0 flex-col items-start gap-1" data-testid="bubble-group" data-bubble>
+                        {stickerTextSegs.map((seg, si) => (
+                          <div
+                            key={si}
+                            data-testid="chat-bubble"
+                            className="select-none rounded-[22px] bg-chat-ai px-3.5 py-2 text-[15px] leading-6 text-chat-ai-fg shadow-[0_1px_2px_hsl(var(--shadow-color)/0.05)]"
+                            style={
+                              {
+                                '--foreground': 'var(--chat-ai-fg)',
+                                '--muted-foreground': 'var(--chat-meta)',
+                              } as React.CSSProperties
+                            }
+                          >
+                            {si === 0 && m.quote ? (
+                              <QuoteCard label={m.quote.label} targetId={quoteTargetId} onJump={jumpToMessage} />
+                            ) : null}
+                            {msgMode !== 'intimate' ? <span className="whitespace-pre-wrap">{seg}</span> : <Markdown>{seg}</Markdown>}
+                          </div>
+                        ))}
+                        {codeMessage ? (
+                          <CodeBubble
+                            code={codeMessage.code}
+                            language={codeMessage.language}
+                            caption={codeMessage.caption}
+                            streaming={m.status === 'streaming'}
+                          />
+                        ) : null}
+                        {pendingStickerKeys.map((key, ki) => (
+                          <div
+                            key={`st-${ki}`}
+                            data-testid="chat-sticker-bubble"
+                            data-sticker-key={key}
+                            data-role="assistant"
+                            aria-label="表情包"
+                            className="select-none"
+                          >
+                            <StickerBubble emoji={key} />
+                          </div>
+                        ))}
+                        <ArtifactChips content={m.content} onOpen={setArtifactOpen} />
                       </div>
                     ) : codeMessage ? (
                       /* 纯代码/短说明+代码：单独一张终端风代码卡，不套普通气泡 */
@@ -3373,7 +3432,7 @@ export function ChatPage() {
                         />
                       ) : m.role === 'assistant' ? (
                         <>
-                          <AssistantBody content={m.content} streaming={m.status === 'streaming'} owner={ownerName} plain={msgMode !== 'intimate' && !isLongReply} />
+                          <AssistantBody content={content} streaming={m.status === 'streaming'} owner={ownerName} plain={msgMode !== 'intimate' && !isLongReply} />
                           <ArtifactChips content={m.content} onOpen={setArtifactOpen} />
                         </>
                       ) : m.sticker ? (
@@ -3447,46 +3506,6 @@ export function ChatPage() {
                     </div>
                   )}
                 </div>
-
-                {/* M7：自动提炼的记忆回执（挂在这条 assistant 消息下方；查看 / 忘掉） */}
-                {m.role === 'assistant' && (memoryReceipts[m.id]?.length ?? 0) > 0 && (
-                  <div className="mt-1 pl-1">
-                    <MemoryReceipt
-                      scope="main"
-                      ids={(memoryReceipts[m.id] ?? []).map((it) => it.id)}
-                      items={memoryReceipts[m.id] ?? []}
-                    />
-                  </div>
-                )}
-
-                {/* 已记入备忘录提示 */}
-                {m.role === 'assistant' && (memoAdded[m.id]?.length ?? 0) > 0 && (
-                  <div className="mt-1 flex flex-wrap gap-1.5 pl-1">
-                    {memoAdded[m.id].map((mm, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => navigate(mm.id ? `/memo?highlight=${mm.id}` : '/memo')}
-                        title="查看备忘录"
-                        className="flex items-center gap-1 rounded-full bg-chat-accent/10 px-2 py-0.5 text-[11px] text-chat-accent transition hover:bg-chat-accent/20"
-                      >
-                        {!mm.toWho ? (
-                          <>📝 已记入备忘录：{mm.title}</>
-                        ) : mm.fromWho && mm.fromWho !== mm.toWho ? (
-                          <>
-                            📝 {mm.fromWho}为<span className="font-medium">{mm.toWho}</span>记下：
-                            <span className="text-chat-accent">{mm.title}</span>
-                          </>
-                        ) : (
-                          <>
-                            📝 已为<span className="font-medium">{mm.toWho}</span>记下：
-                            <span className="text-chat-accent">{mm.title}</span>
-                          </>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                )}
 
                 {/* 气泡下方：分支切换 + ⋯ */}
                 <div

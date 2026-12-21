@@ -6,7 +6,7 @@ import { env } from '../config/env.js';
 import { newId, now } from '../utils/id.js';
 import { PERSONA_ANNIVERSARY_FALLBACK, PERSONA_DEFAULT_VARS } from '../persona/modules.js';
 import { seedPersonaModules } from '../persona/seed.js';
-import { enabledStyleRules } from './styleRules.js';
+import { enabledDepthStyleRules, enabledStyleRules, type DepthRole } from './styleRules.js';
 import { buildTimeSense } from '../emotion/timeSense.js';
 import { chatStyleBlock, normalizeChatStyle, type ChatStyleMode } from '../persona/chatStyle.js';
 import { getChatStyleMode } from './settings.js';
@@ -149,6 +149,89 @@ export function buildSystemPrompt(
     .map((b) => b.join('\n\n'))
     .join('\n\n')
     .trim();
+}
+
+/* ============================================================================
+ * R9（2026-12-21）：世界书 @深度（参考小手机 / SillyTavern「聊天记录中 @深度」）
+ *
+ * `injectAt='depth'` 的世界书**不进 system prompt**，而是在最终发给模型的会话
+ * 消息里按 `depth` 插入：
+ *   index = clamp(N - depth, 0, N)   （N = 上下文消息条数）
+ *   - depth=0 → 最后一条之后（index N）
+ *   - depth=1 → 最后一条之前（N-1）
+ *   - depth=4 → 倒数第 4 条之前
+ *   - depth ≥ N → 最前（index 0）
+ * 同一 (depth, depthRole) 的多条用 \n\n 合成一条消息（内容按 priority 顺序），
+ * 角色取 depthRole。条目挑选 / 预算 / 变量渲染在下面完成后交给 injectDepthWorldbook。
+ * 注入只发生在后端组装阶段，不改库里的消息，也不显示在聊天记录里。
+ * ========================================================================== */
+
+export interface DepthWorldbookMessage {
+  depth: number;
+  role: DepthRole;
+  content: string;
+}
+
+/** 组好的「注入消息组」：同一 (depth, role) 已合并，顺序 = 优先级从高到低 */
+export function buildDepthWorldbookMessages(model: string, recentMessages: string[] = []): DepthWorldbookMessage[] {
+  const entries = enabledDepthStyleRules(recentMessages ?? []);
+  if (!entries.length) return [];
+  // 变量表与 buildSystemPrompt 同源：跨模块共享 + 自定义覆盖内置
+  const rows = db
+    .select()
+    .from(prompts)
+    .all()
+    .filter((p) => p.deletedAt == null && p.enabled)
+    .filter((p) => p.type === 'global' || (p.type === 'model' && p.model === model))
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt);
+  const shared: Record<string, string> = {};
+  for (const p of rows) Object.assign(shared, parseVariables(p.variables) ?? {});
+
+  const groups = new Map<string, DepthWorldbookMessage>();
+  for (const e of entries) {
+    const text = renderVariables(e.content, shared, model);
+    const key = `${e.depth}|${e.depthRole}`;
+    const hit = groups.get(key);
+    if (hit) hit.content += '\n\n' + text;
+    else groups.set(key, { depth: e.depth, role: e.depthRole, content: text });
+  }
+  return [...groups.values()];
+}
+
+/**
+ * 把 @深度 世界书插入最终上下文消息（纯函数，不修改入参）。
+ * - `messages` 是 decorateMessages 之后、已带 system 前缀的完整列表（system 不动）；
+ * - `depth` 相对的是**上下文消息条数**：ticket 聊天为最近 80 条，主聊为全部；
+ * - 同一 index 的多组按「priority 从高到低」的组序排列（即越重要的越靠前）；
+ * - 注入的消息是普通 {role, content}，不加时间戳前缀。
+ */
+export function injectDepthWorldbook<T extends { role: string; content: unknown }>(
+  messages: T[],
+  model: string,
+  recentMessages: string[] = [],
+  ctxCount?: number,
+): (T | { role: DepthRole; content: string })[] {
+  const groups = buildDepthWorldbookMessages(model, recentMessages ?? []);
+  if (!groups.length) return messages;
+  const n = Math.max(0, Math.min(ctxCount ?? messages.length, messages.length));
+  const offset = messages.length - n; // 上下文消息在列表中的起点（主聊=0；票聊可能前面有 system）
+  const buckets = new Map<number, DepthWorldbookMessage[]>();
+  for (const g of groups) {
+    const pos = Math.max(0, Math.min(n, n - g.depth));
+    const arr = buckets.get(pos) ?? [];
+    arr.push(g);
+    buckets.set(pos, arr);
+  }
+  const out: (T | { role: DepthRole; content: string })[] = [];
+  // system 前缀等非上下文消息原样放最前（它们不参与 depth 计数）
+  for (let i = 0; i < offset; i++) out.push(messages[i]);
+  for (let i = 0; i <= n; i++) {
+    // 先放 pos=i 之前的原始消息：pos 表示「插在上下文第 pos 条之前」
+    if (i > 0) out.push(messages[offset + i - 1]);
+    const inj = buckets.get(i);
+    if (inj) for (const g of inj) out.push({ role: g.role, content: g.content });
+  }
+  return out;
 }
 
 export async function promptRoutes(app: FastifyInstance): Promise<void> {

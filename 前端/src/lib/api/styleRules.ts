@@ -3,6 +3,11 @@ import { request } from './conversations';
 /** 插入位置：前 / 中 / 后（相对「角色设定」整块正文） */
 export type StylePosition = 'before' | 'middle' | 'after';
 
+/** 注入位置：prompt = 拼进系统提示词（沿用 position 前/中/后）；depth = 按深度插进聊天记录（小手机 / ST 式） */
+export type StyleInjectAt = 'prompt' | 'depth';
+/** 深度注入时，那条注入消息以谁的身份出现 */
+export type StyleDepthRole = 'system' | 'user' | 'assistant';
+
 export interface StyleRuleDTO {
   id: string;
   name: string;
@@ -17,6 +22,14 @@ export interface StyleRuleDTO {
   constant: boolean;
   caseSensitive: boolean;
   scanDepth: number;
+  /** 注入位置：prompt（系统提示词）/ depth（聊天记录中按深度插入） */
+  injectAt: StyleInjectAt;
+  /** 深度 0–20：0 = 最后一条之后，1 = 最后一条之前，4 = 倒数第 4 条之前；越大越靠前（仅 depth 生效） */
+  depth: number;
+  /** 深度注入时的角色：system / user / assistant */
+  depthRole: StyleDepthRole;
+  /** 优先级：越大越先（默认 100）；用于 depth 条目的排序与预算挑选 */
+  priority: number;
   createdAt: number;
 }
 
@@ -31,6 +44,10 @@ export interface StyleRuleInput {
   constant?: boolean;
   caseSensitive?: boolean;
   scanDepth?: number;
+  injectAt?: StyleInjectAt;
+  depth?: number;
+  depthRole?: StyleDepthRole;
+  priority?: number;
 }
 
 /** 位置标签：UI 与验收都用这一份，别在别处再写一遍文案 */
@@ -41,6 +58,29 @@ export const POSITION_LABEL: Record<StylePosition, string> = {
 };
 
 export const STYLE_POSITIONS: StylePosition[] = ['before', 'middle', 'after'];
+
+export const STYLE_INJECT_ATS: StyleInjectAt[] = ['prompt', 'depth'];
+export const STYLE_DEPTH_ROLES: StyleDepthRole[] = ['system', 'user', 'assistant'];
+
+/** 注入位置选项文案（UI 与验收共用） */
+export const INJECT_AT_LABEL: Record<StyleInjectAt, string> = {
+  prompt: '系统提示词（前/中/后）',
+  depth: '聊天记录中（按深度）',
+};
+
+/** 深度角色短标签；摘要里拼成「系统角色 / 用户角色 / 助手角色」 */
+export const DEPTH_ROLE_LABEL: Record<StyleDepthRole, string> = {
+  system: '系统',
+  user: '用户',
+  assistant: '助手',
+};
+
+export const DEFAULT_INJECT_AT: StyleInjectAt = 'prompt';
+export const DEFAULT_DEPTH = 4;
+export const DEFAULT_DEPTH_ROLE: StyleDepthRole = 'system';
+export const DEFAULT_PRIORITY = 100;
+export const DEPTH_MIN = 0;
+export const DEPTH_MAX = 20;
 
 export const listStyleRules = () => request<StyleRuleDTO[]>('/api/style-rules');
 

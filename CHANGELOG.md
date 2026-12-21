@@ -4,6 +4,26 @@
 
 > **补记说明（2026-12-21 稳定轮）**：2026-11-24 之后到 12-20 的几十次提交没有逐条回写本文件（只更新了代码与 `导出/` 里的轮次报告）。这里按「轮次」补一份摘要，逐条细节见各轮报告与 `git log --since=2026-11-24`。从稳定轮起恢复约定：**每轮收口四步 = 更新本文件与 README → 跑 `npm run qa:all` → `npm run backup` + git tag → 构建部署并做线上验收**。
 
+### 2026-12-21（第九轮）助手表情包 + 气泡节奏 + 世界书 @深度 / JSON 导入导出 / 长文档用量提示
+
+- **助手表情包**：模型回复里可写 `[表情:名字]`（全角 / `【表情：名字】` 也认），前端清洗标记、正文照常落库，贴图另起一颗气泡排在文字之后（`chat-sticker-bubble`）；整轮最多一张、只在合适场景发；名字 = 内置 12 个 emoji + 我的表情包；名字不可用则只删标记不显示；TTS / 引用 / 自动记忆 / 复制都用清洗后的正文；续写 / 重写 / 刷新 / 切会话后贴图仍在。可用名字由前端每轮带给后端（`stickerNames`），为空的普通请求不多出提示词块。用户自己的表情包、语音、礼物、票卡不受影响。
+- **回复气泡节奏**（默认开）：首条气泡 0.8–2.2 秒才出（期间思考链 / 在想照常）；段间 0.6–1.2 秒，要等该段文字到齐（日常按换行、私密按空行，末段以流结束为准）；长回复 / 代码 / 列表仍一个气泡不硬拆、到点照旧流式长出来；贴图在文字段全部显示后 +1 个停顿弹出；流式期间未写完的标记（如 `[表情:`）先隐藏；节奏定时器在删消息 / 切会话 / 中断时清掉。票聊一条消息仍是一整块：首条延迟 + 照旧流式，贴图在文本流结束后 +1 停顿。`localStorage.setItem('blueberry.pacing','off')` 后刷新回到旧行为、`removeItem` 恢复。
+- **世界书 @深度**：`style_rules` 自动幂等补列 `inject_at`（默认 `prompt`）/ `depth`（默认 4）/ `depth_role`（默认 `system`）/ `priority`（默认 100）；`GET/POST/PATCH /style-rules` 接受并校验（`injectAt` 只认 `prompt`/`depth`、`depthRole` 只认 system/user/assistant、非法 400；depth 取整限 0–20）。每条可选注入位置「系统提示词（前 / 中 / 后）」或「聊天记录中（按深度）」；深度 0 = 最后一条之后、1 = 最后一条之前、≥ 当前条数放最前；角色 system/user/assistant；优先级越大越先。深度条目不再进 system，而是作为一条对话消息插进上下文；关键词 / 常驻 / scanDepth / 启用判定照旧；一轮最多 8 条、总长 ≤ 6000 字，超预算跳过继续看后面的，同（深度,角色）多条用空行合成一条。票聊深度相对最近 80 条上下文计算；模块以「剧目 · 」开头的剧目专属条目仍只整本进 system。
+- **面板 / 导入导出**：新增 / 编辑可选项（`srule-inject-at` / `srule-depth-fields` / `srule-depth` / `srule-depth-role` / `srule-priority`），列表显示「深度 N · X角色」「优先级 N」徽标；「从文档导入」支持 `.json` 或粘贴——ST World Info（`entries` 对象 / 数组）、小手机 `{type:'world_book'}`、通用条目数组、**SillyTavern 角色卡 v2 / v3 JSON 的 `character_book`**（PNG 图片角色卡不解析）；按字段保留深度 / 角色 / 优先级 / 启用 / 排序 / 扫描条数；不认识的 JSON 回退文档切条；「导出为 JSON」导出 ST 风格 `worldbook-YYYYMMDD.json` 可回导。
+- **长文档用量提示**：面板顶部用量条（`worldbook-usage`：已启用 N 条 · 系统提示词约 X 字 · 深度 N 条 X 字）与琥珀提醒（`worldbook-usage-warn`）：系统提示词合计 > 20000 字 / 有已启用深度单条 > 6000 字 / 已启用深度条目 > 8 条；只提醒不拦截。
+- **文档**：新增 `导出/木星-世界书怎么放-使用说明-2026-12-21.md`（含「七、如果要开好多好长的（小红书下载的那些）」）与 `导出/木星-第九轮-聊天氛围与世界书-2026-12-21.md`；README 世界书段落 / 聊天段同步更新。
+- **测试**：`后端/tests/r9-worldbook.test.ts`（API 新字段校验 / 深度注入位置·角色·命中·排序合并·预算·变量·票聊 80 条 / 表情包提示词块）、`后端/tests/r9-worldbook-usage.test.ts`（用量纯函数）；`qa-m27.mjs`（R9 浏览器验收，挂进 `scripts/qa-all.mjs` 后共 16 套浏览器 + 后端 = 17 项）；旧 15 套浏览器回归初始化时设 `blueberry.pacing='off'` 跑旧行为。
+- 改动文件：后端 `src/db/schema.ts`、`src/db/client.ts`、`src/routes/styleRules.ts`、`src/routes/prompts.ts`、`src/routes/chat.ts`、`tests/r9-worldbook*.test.ts`；前端 `src/features/chat/replyFx.ts`（新）、`ChatPage.tsx`、`chatStore.ts`、`src/features/tickets/TicketChatPage.tsx`、`src/features/prompts/StyleRulesPanel.tsx`、`src/features/prompts/WorldbookImport.tsx`、`src/lib/worldbookJson.ts`（新）、`src/lib/worldbookUsage.ts`（新）、`src/lib/api/styleRules.ts`、`chatStream.ts`、`tickets.ts`。
+- 验证：`node scripts/qa-all.mjs --out=qa-out/r9` → **17/17 套件全绿，1792/1792 项（100%）**，0 失败 / 0 超时，26 分 09 秒（报告 `qa-out/r9/20261221-184344/report.md`）；后端单测 455/455（含 R9 40 条）；前端构建 `index-BxHHmw80.js` + `index-DB2T5PMF.js` + `index-BfqzcYgs.css`；线上验收 {{ONLINE}}。详见 `导出/木星-第九轮-聊天氛围与世界书-2026-12-21.md`。
+
+### 2026-12-21（第八轮 / 补丁）聊天页去续接卡、聊天记录不再出现记忆回执
+
+- **去掉续接卡**：主聊 `/chat` 与原票聊 `/tickets/chat/:id` 顶部的「上次停在这里 / 接着聊」（票聊叫「接着演」）卡片整套删除，连同关闭记忆（`localStorage` `blueberry.continueCardDismissed.*`）一并移除；**输入框草稿恢复保留**。主聊进入 / 刷新后默认直接滚到最后一条（新增首次加载贴底逻辑），票聊原有贴底保留——打开看到的就是最后聊的那一句，不再先看到续接提示。
+- **聊天记录不再出现「记住」痕迹**：主聊不再在助手消息下显示「已记住 N 条（查看 / 忘掉）」`MemoryReceipt`，也不再显示「📝 已记入备忘录：… / 📝 …为…记下：… / 📝 已为…记下：…」chips；票聊不再显示 `scope=ticket` 回执与开船后的顶部 `scope=open` 回执条；主聊 / 票聊的票卡不再显示票卡下的 `scope=ticket-card` 记忆回执，票卡信息行 `chat-ticket-info` 从「小剧场 · 约 3,200 字 · 已记入记忆」变为「小剧场 · 约 3,200 字」（对戏仍是「对戏」）。
+- **后台与其它页面保留**：自动提炼记忆（每 3 条回复一次）、`memo` 工具写备忘录、开船 / 小剧场写回记忆均照旧；记忆中心、票内页「写回的记忆」/ 开船回执、小剧场阅读页的「已记入记忆」标识与回执保留（不在聊天记录里）；长按菜单的「记进灵感库 / 收进心动」属用户主动操作 + 1.8s 轻提示，保留。
+- 改动文件：`前端/src/features/chat/ChatPage.tsx`、`前端/src/features/tickets/TicketChatPage.tsx`、`前端/src/features/tickets/ChatTicketCard.tsx`（无后端改动）。
+- 验证：与第九轮同一次 `qa:all`（`qa-out/r9/20261221-184344/report.md`）：17/17 套件全绿、1792/1792 项，其中 `qa-m7` 53/53 复验聊天记录无回执、无续接卡，票内页与阅读页回执保留；前端构建 `index-BxHHmw80.js` + `index-DB2T5PMF.js` + `index-BfqzcYgs.css`（与第九轮同包）；线上验收 {{ONLINE}}。详见 `导出/木星-第八轮-聊天页清爽收尾-2026-12-21.md`。
+
 ### 2026-12-21（稳定轮 / 第七轮）`qa:all` 一把尺子、`backup` 一份保险、ChatPage 拆分、仓库与文档大扫除（无可见新功能）
 
 - **`npm run qa:all`**：新增根 `package.json` 与 `scripts/qa-all.mjs`（零新依赖）——一条命令依次跑 15 套浏览器 QA + 后端单测（16 项），逐套写日志，结束出中文 `qa-out/<时间戳>/report.md` + `summary.json`；支持 `--list / --only / --skip / --no-backend / --extended / --timeout / --out`，全绿退出 0。

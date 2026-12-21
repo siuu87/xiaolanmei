@@ -1510,6 +1510,19 @@ export function initDatabase(): void {
   if (!styleCols.some((c) => c.name === 'scan_depth')) {
     sqlite.exec(`ALTER TABLE style_rules ADD COLUMN scan_depth INTEGER NOT NULL DEFAULT 6`);
   }
+  // R9（2026-12-21）：世界书 @深度（小手机 / ST 式注入）
+  if (!styleCols.some((c) => c.name === 'inject_at')) {
+    sqlite.exec(`ALTER TABLE style_rules ADD COLUMN inject_at TEXT NOT NULL DEFAULT 'prompt'`);
+  }
+  if (!styleCols.some((c) => c.name === 'depth')) {
+    sqlite.exec(`ALTER TABLE style_rules ADD COLUMN depth INTEGER NOT NULL DEFAULT 4`);
+  }
+  if (!styleCols.some((c) => c.name === 'depth_role')) {
+    sqlite.exec(`ALTER TABLE style_rules ADD COLUMN depth_role TEXT NOT NULL DEFAULT 'system'`);
+  }
+  if (!styleCols.some((c) => c.name === 'priority')) {
+    sqlite.exec(`ALTER TABLE style_rules ADD COLUMN priority INTEGER NOT NULL DEFAULT 100`);
+  }
 
   migrateDietPersonaVars(sqlite);
   // M6（2026-12-19）：任务卡 / 产出物 / 项目空间（新表 + 补列，全部幂等）
